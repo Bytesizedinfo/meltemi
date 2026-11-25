@@ -1,0 +1,89 @@
+// Simulation tests. The same code runs under Node (node js/test/node.mjs) and in the page (?test=all).
+// Each test: { name, tag, covers?, run() -> { pass, info } }
+//   tag 'V' verifies a model against an exact or analytic answer
+//       'S' asserts a sourced real-world behaviour
+//       'F' is a functional or consistency check
+//   covers: ids from params.js whose sourced behaviour the test asserts
+import { P, SRC } from '../sim/params.js';
+import { makeRng, valueNoise } from '../sim/rng.js';
+
+// Rapier is injected so the pure sim never imports it by a bare name (Node cannot resolve the page's importmap).
+let RAPIER = null;
+export function useRapier(r) { RAPIER = r; }
+
+export const near = (a, b, tol) => Math.abs(a - b) <= tol;
+export const within = (a, lo, hi) => a >= lo && a <= hi;
+
+const CORE = [
+  {
+    name: 'registry_sources', tag: 'F',
+    run() {
+      const bad = Object.entries(P).filter(([, p]) => !SRC[p.src] || !/^https?:\/\//.test(SRC[p.src].u)).map(([k]) => k);
+      return { pass: bad.length === 0, info: { params: Object.keys(P).length, missingSource: bad } };
+    },
+  },
+  {
+    name: 'registry_calibrated_in_range', tag: 'F',
+    run() {
+      const bad = Object.entries(P).filter(([, p]) => p.kind === 'calibrated' && !(p.range && p.v >= p.range[0] && p.v <= p.range[1])).map(([k]) => k);
+      return { pass: bad.length === 0, info: { outOfRangeOrNoRange: bad } };
+    },
+  },
+  {
+    name: 'registry_coverage', tag: 'F',
+    run() {
+      const covered = new Set(ALL().flatMap((t) => t.covers || []));
+      const unknown = [...covered].filter((k) => !P[k]);
+      const uncovered = Object.entries(P).filter(([k, p]) => p.kind !== 'constant' && !covered.has(k)).map(([k]) => k);
+      return { pass: uncovered.length === 0 && unknown.length === 0, info: { uncovered, unknown } };
+    },
+  },
+  {
+    name: 'rng_deterministic', tag: 'F',
+    run() {
+      const a = makeRng(42), b = makeRng(42), c = makeRng(43);
+      let same = true, diff = false, sum = 0, sq = 0; const n = 20000;
+      for (let i = 0; i < 500; i++) { const x = a.next(); if (x !== b.next()) same = false; if (x !== c.next()) diff = true; }
+      for (let i = 0; i < n; i++) { const z = a.normal(1.34, 0.26); sum += z; sq += z * z; }
+      const mean = sum / n, sd = Math.sqrt(sq / n - mean * mean);
+      const v = valueNoise(3.7, -2.2);
+      return { pass: same && diff && near(mean, 1.34, 0.01) && near(sd, 0.26, 0.01) && v >= 0 && v <= 1, info: { mean: +mean.toFixed(4), sd: +sd.toFixed(4) } };
+    },
+  },
+  {
+    name: 'rapier_freefall', tag: 'V',
+    async run() {
+      if (!RAPIER) return { pass: false, info: { error: 'Rapier not injected' } };
+      const drop = () => {
+        const w = new RAPIER.World({ x: 0, y: -P.g.v, z: 0 }); w.timestep = 1 / 60;
+        const b = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 10, 0));
+        w.createCollider(RAPIER.ColliderDesc.ball(0.5), b);
+        for (let i = 0; i < 60; i++) w.step();
+        const y = b.translation().y; w.free(); return y;
+      };
+      const y1 = drop(), y2 = drop(), exact = 10 - 0.5 * P.g.v;
+      return { pass: near(y1, exact, 0.1) && y1 === y2, info: { y: +y1.toFixed(4), exact: +exact.toFixed(4), repeatable: y1 === y2, rapier: RAPIER.version() } };
+    },
+  },
+];
+
+// Test groups from later phases are appended here.
+const GROUPS = [CORE];
+export function addTests(list) { GROUPS.push(list); }
+const ALL = () => GROUPS.flat();
+
+export async function runAll(write, filter) {
+  const results = [];
+  const clock = typeof performance !== 'undefined' ? performance : Date;
+  for (const t of ALL()) {
+    if (filter && !filter.test(t.name)) continue;
+    const t0 = clock.now();
+    let r;
+    try { r = await t.run(); } catch (e) { r = { pass: false, info: { error: String((e && e.stack) || e) } }; }
+    const ms = clock.now() - t0;
+    results.push({ name: t.name, tag: t.tag, ...r, ms });
+    write(`${r.pass ? 'PASS' : 'FAIL'} [${t.tag}] ${t.name} (${(ms / 1000).toFixed(1)} s) ${JSON.stringify(r.info)}`);
+  }
+  write(`SUMMARY ${results.filter((r) => r.pass).length}/${results.length} passed`);
+  return results;
+}
