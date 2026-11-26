@@ -78,6 +78,17 @@ What it took:
 | Physics heights taken from the worker's chunks as soon as they arrive | Sim 95th percentile 29 ms to 3 ms (it was computing chunks itself) |
 | MSAA off (`&noaa`, measured, not adopted) | Saves about 5 ms of GPU time; kept on for the facades' edges |
 
+### End of P2b, everything on
+
+The same soak once vegetation (leaf-card crowns, two rings), street lamps (329 fittings, glow, pools, three real lights), both leads and the styled car were in (`drive-p2b-final.json`):
+
+| Minute | GPU p50 / p95 | Main thread p50 / p95 | Frames over 50 ms | Sim p50 / p95 | Draw calls | Triangles |
+|---|---|---|---|---|---|---|
+| 1 | 19.07 / 25.32 ms | 8.4 / 13.4 ms | 0 | 1.9 / 3.4 ms | 154 | 723k |
+| 2 | 18.93 / 27.01 ms | 7.7 / 11.6 ms | 2 | 1.2 / 2.4 ms | 115 | 801k |
+
+All three gates hold on the frame's own costs: GPU 95th percentile 25 to 27 ms, main thread 12 to 13 ms, simulation under 3.5 ms, at most 154 draw calls.
+
 ## Next levers
 
 - Dynamic resolution driven by the GPU timer (the scale now adapts to the frame interval).

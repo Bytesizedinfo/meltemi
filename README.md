@@ -2,7 +2,16 @@
 
 An original open-world crime game set on a small fictional Mediterranean island, running in the browser with three.js. Two playable leads, driving, a living town, police, a story with a romance. Behaviour is grounded in cited real-world data: every number lives in `js/sim/params.js` with its source, and `SOURCES.md` is generated from it.
 
-Status: character and materials check (phase P1). `mockup/index.html` is the approved look target; `check.html` is the same harbour slice with real CC0 materials, the Rocketbox cast, leaf-card vegetation, an instanced car fleet, a close-up dialogue view and a stress test (25 cars, 40 people) with a live frame-time readout. Measurement switches: `?view=harbour|drive|lane|night|close|stress`, `&scale=0.75` (render scale), `&norefl`, `&noshadow`, `&noleaves`, `&noprepass`, `&nochars`.
+Status: phase P2b, the first playable island. `index.html` is the game: Isola di Vessara, a 4.5 km² island fitted to Procida's terrain statistics, with 108 streets (main roads routed so no climb needs a deep cutting, lanes grown through the settlements), 2,966 buildings laid out to Procida's measured footprints and density, detailed facades near the camera, vegetation planted by land use, street lamps to the European lighting classes, sky, sun and sea by the clock, and two leads who walk, drive and swap. `mockup/index.html` is the approved look target and `check.html` the P1 character and materials check.
+
+## Play
+
+- **W A S D** or arrows: drive or walk (relative to the camera on foot); **Shift**: run; **Space**: handbrake
+- **E**: get in or out of a car (Lena's supermini or Nico's 4x4); **Tab**: switch between Lena and Nico
+- **R**: put the car back on the road; **M**: sound on or off; **click**: look around with the mouse
+- The game saves itself every 20 s and when the page is hidden; `?fresh` starts a new game.
+
+Switches for testing and screenshots: `?debug` (status panel), `?time=21:30` and `?timescale=30` (clock), `?at=x,z,heading` (start point), `?foot`, `?auto` (scripted driver laps the test loop), `?scale=0.75` (fixed render scale), `?cap=30` (frame cap for the soak), `?notown`, `?noflora`, `?norefl`, `?noaa`.
 
 ## Run
 
@@ -21,7 +30,10 @@ node js/test/node.mjs [regex]                          # simulation tests under 
 python -I tools/pw.py "test=all&norender" out.png      # the same tests in headless Edge
 python -I tools/pw.py "debug" out.png 1920 1080 120 --gpu --wait=6000   # screenshot on the real GPU
 node tools/sources.mjs > SOURCES.md                    # regenerate the sources table
-python -I tools/soak.py "view=stress&scale=0.75" 300 1920 1080 --out=docs/perf/x.json   # 5-minute frame-time soak, frame cap off
+python -I tools/play.py                                 # scripted play check with real keyboard input
+python -I tools/soak.py "auto&debug&scale=0.75&cap=30" 120 1920 1080 --page=index.html --out=docs/perf/x.json   # frame-time soak (docs/perf)
+node tools/bake_town.mjs                                # re-bake data/town.js after changing the island or the town rules
+node tools/route_road.mjs x0 z0 x1 z1                   # route a road at the 12 % grade limit (prints control points)
 ```
 
 Asset tools: `tools/fbx2glb.py` (FBX characters and clips to GLB, in headless Edge), `tools/atlas.py` (one texture atlas per character), `tools/fetch_polyhaven.py` (CC0 materials to WebP), `tools/textures.py` (resize and convert textures).

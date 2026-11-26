@@ -18,6 +18,7 @@ import { createWalker } from '../game/foot.js';
 import { chunkFlora, footprintIndex, SPECIES } from '../sim/world/flora.js';
 import { unpackTown } from '../sim/world/town.js';
 import { placeLamps, lampLevel } from '../sim/world/lamps.js';
+import { save as saveGame, load as loadGame, SAVE_VERSION } from '../game/save.js';
 
 register({
   wiki_procida: { t: 'Wikipedia (it): Isola di Procida (area 4.26 km2, highest point 91 m)', u: 'https://it.wikipedia.org/wiki/Isola_di_Procida' },
@@ -367,6 +368,23 @@ export const TESTS_WORLD = [
       const k = (T) => { const t = T / 100; return [255, 99.47 * Math.log(t) - 161.12, 138.52 * Math.log(t - 10) - 305.04]; }, [r, g, b] = k(pv('lamp_cct'));
       const pass = L.length > 200 && tooClose === 0 && onDisc === 0 && outside === 0 && classes.join() === [P[0], P[1], P[3]].join() && lampLevel(60) === 1 - pv('lamp_dim') && lampLevel(22 * 60) === 1 && L.every((l) => l.h === (l.wall ? pv('bracket_h') : pv('pole_h'))) && r > g && g > b;
       return { pass, info: { lamps: L.length, poles: L.filter((l) => !l.wall).length, wallBrackets: L.filter((l) => l.wall).length, luxClasses: classes, tooClose, onDisc, outsideSettlements: outside, levelAt0100: lampLevel(60), levelAt2200: lampLevel(1320) } };
+    },
+  },
+  {
+    name: 'save_round_trip', tag: 'F', covers: [],
+    run() {
+      // with a stand-in for the browser's storage: a save comes back as written; saves from a newer version and
+      // broken data are refused rather than half-loaded
+      const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), store = new Map();
+      Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } });
+      try {
+        const st = { clock: 1234.5, active: 1, leads: [{ car: 0, x: 1, y: 2, z: 3, yaw: 0.5 }, { car: null, x: 4, y: 5, z: 6, yaw: -1 }], cars: [{ x: 7, y: 8, z: 9, q: [0, 0.38, 0, 0.92] }] };
+        const ok = saveGame(st), back = loadGame();
+        const same = back && back.v === SAVE_VERSION && back.clock === st.clock && back.active === 1 && JSON.stringify(back.leads) === JSON.stringify(st.leads) && JSON.stringify(back.cars) === JSON.stringify(st.cars);
+        store.set('meltemi.save', JSON.stringify({ ...st, v: SAVE_VERSION + 1 })); const newer = loadGame();
+        store.set('meltemi.save', '{broken'); const broken = loadGame();
+        return { pass: ok && !!same && newer === null && broken === null, info: { saved: ok, roundTrip: !!same, newerRefused: newer === null, brokenRefused: broken === null, version: SAVE_VERSION } };
+      } finally { if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
     },
   },
 ];

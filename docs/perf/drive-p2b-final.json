@@ -1,0 +1,121 @@
+{
+ "query": "auto&debug&scale=0.75&time=17:30&timescale=0.001&cap=30",
+ "size": [
+  1920,
+  1080
+ ],
+ "runs": [
+  {
+   "view": "drive-auto",
+   "frames": 900,
+   "draws": 154,
+   "tris": 722592,
+   "buffer": [
+    1440,
+    810
+   ],
+   "scale": 0.75,
+   "gpuTimer": true,
+   "laps": 0,
+   "kmh": 46.4,
+   "worstBuildsPerStep": 0,
+   "detailedChunks": 6,
+   "detailedVerts": 280850,
+   "pending": 0,
+   "facadeBuildMs": [
+    114,
+    124,
+    88,
+    101,
+    81,
+    92,
+    30,
+    45
+   ],
+   "plants": 4804,
+   "masses": 6011,
+   "chunks": 60,
+   "buildingChunks": 12,
+   "programs": 27,
+   "interval": {
+    "p50": 32.8,
+    "p95": 48.9,
+    "p99": 56.3
+   },
+   "cpu": {
+    "p50": 8.4,
+    "p95": 13.4,
+    "p99": 19
+   },
+   "sim": {
+    "p50": 1.9,
+    "p95": 3.4,
+    "p99": 4.7
+   },
+   "gpu": {
+    "p50": 19.07,
+    "p95": 25.32,
+    "p99": 29.15
+   },
+   "worstFrame": 58.5,
+   "cpuOver50": 0,
+   "t": 60
+  },
+  {
+   "view": "drive-auto",
+   "frames": 900,
+   "draws": 115,
+   "tris": 801188,
+   "buffer": [
+    1440,
+    810
+   ],
+   "scale": 0.75,
+   "gpuTimer": true,
+   "laps": 0,
+   "kmh": 50.6,
+   "worstBuildsPerStep": 0,
+   "detailedChunks": 6,
+   "detailedVerts": 14022,
+   "pending": 0,
+   "facadeBuildMs": [
+    1,
+    6,
+    2,
+    1,
+    1,
+    1,
+    8,
+    5
+   ],
+   "plants": 9082,
+   "masses": 11491,
+   "chunks": 44,
+   "buildingChunks": 13,
+   "programs": 27,
+   "interval": {
+    "p50": 32.8,
+    "p95": 49.5,
+    "p99": 56.8
+   },
+   "cpu": {
+    "p50": 7.7,
+    "p95": 11.6,
+    "p99": 28.9
+   },
+   "sim": {
+    "p50": 1.2,
+    "p95": 2.4,
+    "p99": 3
+   },
+   "gpu": {
+    "p50": 18.93,
+    "p95": 27.01,
+    "p99": 33.09
+   },
+   "worstFrame": 458.1,
+   "cpuOver50": 2,
+   "t": 120
+  }
+ ]
+}

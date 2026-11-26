@@ -29,6 +29,9 @@ import { footprintIndex } from '../sim/world/flora.js';
 import { createBuildingColliders } from '../phys/buildings.js';
 import { loadCharacter } from '../render/characters.js';
 import { createWalker } from './foot.js';
+import { createAudio } from './audio.js';
+import { save as saveGame, load as loadGame } from './save.js';
+import { createMinimap } from '../ui/minimap.js';
 import { TOWN } from '../../data/town.js';
 import { unpackTown } from '../sim/world/town.js';
 import { litWindowShare } from '../sim/daily.js';
@@ -104,6 +107,20 @@ export async function startDrive({ RAPIER, canvas, hud, say, q }) {
   }
   let active = 0;
   const lead = () => leads[active];
+  // ---- saved game: restore unless this is a scripted run, a chosen start, or ?fresh ----
+  const restorable = !auto && !at && !q.has('foot') && !q.has('fresh') && !q.has('time');
+  const saved = restorable ? loadGame() : null;
+  if (saved) {
+    clock = saved.clock; active = saved.active ? 1 : 0;
+    saved.cars.forEach((s, i) => { const c = cars[i]; if (!c) return; c.body.rb.setTranslation({ x: s.x, y: s.y + 0.3, z: s.z }, true); c.body.rb.setRotation({ x: s.q[0], y: s.q[1], z: s.q[2], w: s.q[3] }, true); c.body.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); c.body.rb.setAngvel({ x: 0, y: 0, z: 0 }, true); snap(c); });
+    saved.leads.forEach((s, i) => { const L = leads[i]; if (!L) return; L.car = s.car !== null && cars[s.car] ? cars[s.car] : null; L.walker.place(s.x, s.y, s.z, s.yaw); L.walker.setEnabled(!L.car); L.look.root.visible = !L.car; L.prev = L.walker.feet(); L.cur = { ...L.prev }; });
+    terrain.update(playerStart().x, playerStart().z, 99); walls.update(playerStart().x, playerStart().z); land.update(playerStart().x, playerStart().z, true);
+  }
+  function playerStart() { const L = leads[active]; return L.car ? L.car.body.rb.translation() : L.walker.feet(); }
+  const snapshot = () => ({ clock, active, leads: leads.map((L) => { const f = L.car ? L.car.body.rb.translation() : L.walker.feet(); return { car: L.car ? cars.indexOf(L.car) : null, x: f.x, y: L.car ? isl.height(f.x, f.z) : f.y, z: f.z, yaw: L.walker.state.yaw }; }),
+    cars: cars.map((c) => { const t = c.body.rb.translation(), r = c.body.rb.rotation(); return { x: t.x, y: t.y - c.spec.cgHeight, z: t.z, q: [r.x, r.y, r.z, r.w] }; }) });
+  if (restorable) { setInterval(() => saveGame(snapshot()), 20000); addEventListener('pagehide', () => saveGame(snapshot())); document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(snapshot()); }); }
+  const audio = createAudio(), minimap = hud.map ? createMinimap(hud.map, isl, buildings) : null;
   const driverOf = (c) => leads.find((L) => L.car === c);
   // the car the camera and HUD follow: the active lead's, else the first
   const focusCar = () => lead().car || cars[0];
@@ -117,6 +134,7 @@ export async function startDrive({ RAPIER, canvas, hud, say, q }) {
     if (e.repeat) return;
     if (e.code === 'KeyR' && lead().car) reset(lead().car);
     if (e.code === 'KeyE') toggleCar();
+    if (e.code === 'KeyM') audio.toggleMute();
     if (e.code === 'Tab') { active = 1 - active; camInit = false; if (!lead().car) camYaw = lead().walker.state.yaw; }   // the view starts behind the lead
   });
   addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
@@ -244,7 +262,7 @@ export async function startDrive({ RAPIER, canvas, hud, say, q }) {
     camera.position.copy(camPos); camera.up.copy(up); camera.lookAt(camTgt);
     clock = (clock + dt * timeScale / 60) % 1440;
     if (frames % 10 === 0) { env.setClock(...DATE, clock); town.setLights(env.night, litWindowShare(clock)); for (const c of cars) c.view.setNight(env.night, !!driverOf(c) || (auto && c === cars[0])); }
-    const focus = C ? C.ip : feet;
+    const focus = C ? C.ip : feet; audio.update(C ? C.sim : null);
     env.update(dt, focus, camera); land.update(focus.x, focus.z); town.update(camera.position.x, camera.position.z); if (flora) flora.update(camera.position.x, camera.position.z); lampView.update(camera, env.night, lampLevel(clock));
     let qq = null; if (tq) { qq = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, qq); }
     renderer.info.reset(); if (!q.has('norefl')) { town.reflect(true); env.renderReflection(camera); town.reflect(false); } renderer.render(scene, camera);
@@ -266,6 +284,8 @@ export async function startDrive({ RAPIER, canvas, hud, say, q }) {
       const near = C ? null : carNear(L), who = near && driverOf(near);
       const prompt = near ? (who ? `${who.name} is in the car` : `<span class="key">E</span> Get in the ${near.spec.name === 'small4x4' ? '4x4' : 'car'}`) : '';
       hud.prompt.innerHTML = prompt; hud.prompt.hidden = !prompt;
+      if (minimap) { const d = new THREE.Vector3(); camera.getWorldDirection(d); const pp2 = C ? C.cur.p : L.cur;
+        minimap.draw(pp2.x, pp2.z, Math.atan2(d.x, -d.z), [...leads.filter((W) => W !== L && !W.car).map((W) => ({ x: W.cur.x, z: W.cur.z, kind: 'lead' })), ...cars.filter((c) => c !== C).map((c) => ({ x: c.cur.p.x, z: c.cur.p.z, kind: 'car' }))]); }
     }
     if (frames === 20 || (frames > 30 && frames % 60 === 0)) { const s = window.__perf.summary();
       say(`RENDER ok | frame ${s.interval.p50 ?? '-'} ms (95%: ${s.interval.p95 ?? '-'}) | GPU ${s.gpu.p50 ?? 'n/a'} | sim ${s.sim.p50 ?? '-'} ms | ${s.draws} draws | ${Math.round(s.tris / 1000)}k tris | scale ${s.scale} | ${s.kmh} km/h | laps ${s.laps}`, true); }
