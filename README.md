@@ -2,7 +2,7 @@
 
 An original open-world crime game set on a small fictional Mediterranean island, running in the browser with three.js. Two playable leads, driving, a living town, police, a story with a romance. Behaviour is grounded in cited real-world data: every number lives in `js/sim/params.js` with its source, and `SOURCES.md` is generated from it.
 
-Status: project foundation and look mockup. See `mockup/index.html` for the look target.
+Status: character and materials check (phase P1). `mockup/index.html` is the approved look target; `check.html` is the same harbour slice with real CC0 materials, the Rocketbox cast, leaf-card vegetation, an instanced car fleet, a close-up dialogue view and a stress test (25 cars, 40 people) with a live frame-time readout. Measurement switches: `?view=harbour|drive|lane|night|close|stress`, `&scale=0.75` (render scale), `&norefl`, `&noshadow`, `&noleaves`, `&noprepass`, `&nochars`.
 
 ## Run
 
@@ -21,7 +21,10 @@ node js/test/node.mjs [regex]                          # simulation tests under 
 python -I tools/pw.py "test=all&norender" out.png      # the same tests in headless Edge
 python -I tools/pw.py "debug" out.png 1920 1080 120 --gpu --wait=6000   # screenshot on the real GPU
 node tools/sources.mjs > SOURCES.md                    # regenerate the sources table
+python -I tools/soak.py "view=stress&scale=0.75" 300 1920 1080 --out=docs/perf/x.json   # 5-minute frame-time soak, frame cap off
 ```
+
+Asset tools: `tools/fbx2glb.py` (FBX characters and clips to GLB, in headless Edge), `tools/atlas.py` (one texture atlas per character), `tools/fetch_polyhaven.py` (CC0 materials to WebP), `tools/textures.py` (resize and convert textures).
 
 ## Layout
 
