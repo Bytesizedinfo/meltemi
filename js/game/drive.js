@@ -4,6 +4,7 @@
 //   ?scale=0.75  fixed render scale (otherwise the scale adapts to hold the frame time)
 //   ?time=17:30  starting clock (local time, 15 July 2026)   ?timescale=30  game seconds per real second
 //   ?notown      leave the buildings out (performance comparisons)
+//   ?cap=30      at most 30 frames a second (performance soak)
 //   ?at=x,z,deg  start at (x, z) facing a compass heading (screenshots)
 import * as THREE from 'three';
 import { ISLAND } from '../../data/island.js';
@@ -94,11 +95,16 @@ export function startDrive({ RAPIER, canvas, hud, say, q }) {
   window.__perf = { reset() { for (const k in buf) buf[k].length = 0; }, raw: () => buf,
     summary() { const info = renderer.info.render, v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); const o = { view: auto ? 'drive-auto' : 'drive', frames: buf.interval.length, draws: info.calls, tris: info.triangles, buffer: [v.x, v.y], scale: +scale.toFixed(2), gpuTimer: !!tq, laps: driver.laps, kmh: +car.kmh().toFixed(1), worstBuildsPerStep: maxBuilt, ...town.stats(), buildingChunks: walls.count(), programs: renderer.info.programs.length };
       for (const k of ['interval', 'cpu', 'sim', 'gpu']) o[k] = { p50: pct(buf[k], 0.5), p95: pct(buf[k], 0.95), p99: pct(buf[k], 0.99) }; o.worstFrame = buf.interval.length ? +Math.max(...buf.interval).toFixed(1) : null; return o; } };
-  window.__game = { car, isl, body, driver, reset, town, buildings, env, camera, renderer, scene };
+  window.__game = { car, isl, body, driver, reset, town, buildings, env, camera, renderer, scene, land, walls, terrain };
 
+  // ?cap=30 renders at most 30 frames a second (as a 60 Hz display does when a frame takes longer than 16.7 ms);
+  // the performance soak uses it so that frame times measure the game's own cost and hitches, not the pacing jitter
+  // of a GPU driven flat out with vsync off
+  const cap = q.has('cap') ? 1000 / +q.get('cap') : 0;
   let last = performance.now(), acc = 0, frames = 0, ema = 16.7, scaleTimer = 0;
   function frame(now) {
     requestAnimationFrame(frame);
+    if (cap && now - last < cap - 1.5) return;
     const t0 = performance.now(), interval = now - last; last = now; acc += Math.min(0.1, interval / 1000);
     const ts = performance.now(); let steps = 0;
     while (acc >= DT && steps < 4) { simStep(); acc -= DT; steps++; }

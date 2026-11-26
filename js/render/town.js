@@ -133,10 +133,10 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     }
     c.verts = c.meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0);
   };
-  let worker = null, inFlight = 0; const buildMs = [];
+  let worker = null, inFlight = 0, arrivedN = 0; const buildMs = [];
   try { worker = new Worker(new URL('./town_worker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
   if (worker) {
-    worker.onmessage = (e) => { inFlight--; const d = e.data, c = chunks.get(key(d.ci, d.cj)); buildMs.push(Math.round(d.ms)); if (!c) return; c.pending = false; addChunk(c, d.parts); };
+    worker.onmessage = (e) => { inFlight--; arrivedN++; const d = e.data, c = chunks.get(key(d.ci, d.cj)); buildMs.push(Math.round(d.ms)); if (!c) return; c.pending = false; addChunk(c, d.parts); };
     worker.onerror = (e) => { console.warn('town worker failed, building facades on the main thread', e.message); worker = null; inFlight = 0; for (const c of chunks.values()) c.pending = false; };
   }
   let reflecting = false, shownKeys = [];
@@ -171,6 +171,7 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
       }
       applyDet();
     },
+    arrived: () => arrivedN,
     setLights(darkness, share) { night.value = darkness; lit.value = share; },
     reflect(on) { reflecting = on; applyDet(); },
     stats() { let shown = 0, verts = 0; for (const c of chunks.values()) if (c.meshes && c.meshes[0] && c.meshes[0].visible) { shown++; verts += c.verts; } return { detailedChunks: shown, detailedVerts: verts, pending: inFlight, facadeBuildMs: buildMs.slice(-8) }; },

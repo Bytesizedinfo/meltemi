@@ -109,7 +109,8 @@ ${sh.fragmentShader.replace('void main() {', `void main() {
   // detailed chunks are built by a worker; results arrive a frame or two later and replace the coarser mesh
   let worker = null, inFlight = 0;
   try { worker = new Worker(new URL('./chunk_worker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
-  if (worker) { worker.onmessage = (e) => { inFlight--; const d = e.data, c = chunks.get(d.ci + ',' + d.cj); if (!c) return; c.pending[d.lod] = false; if (!d.empty && !c.meshes[d.lod]) addMesh(c, d.lod, d); };
+  let arrived = 0;
+  if (worker) { worker.onmessage = (e) => { inFlight--; arrived++; const d = e.data, c = chunks.get(d.ci + ',' + d.cj); if (!c) return; c.pending[d.lod] = false; if (!d.empty && !c.meshes[d.lod]) addMesh(c, d.lod, d); };
     worker.onerror = () => { worker = null; }; }
   const queue = [];
   const show = (c, lod) => { if (lod === c.shown) return; if (c.shown >= 0) c.meshes[c.shown].visible = false; if (lod >= 0) c.meshes[lod].visible = true; c.shown = lod; };
@@ -135,6 +136,7 @@ ${sh.fragmentShader.replace('void main() {', `void main() {
       }
     },
     pending: () => queue.length + inFlight,
+    arrived: () => arrived,
     heights(i, j) { const c = chunks.get(i + ',' + j); return c ? c.H || null : null; },
   };
 }
