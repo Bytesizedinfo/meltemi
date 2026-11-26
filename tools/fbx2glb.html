@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FBX to GLB (tool)</title>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<pre id="diag">working</pre>
+<script type="module">
+// Converts FBX characters and animation clips to GLB inside the browser, using three.js's own FBX reader.
+// Driven by tools/fbx2glb.py. Textures are converted separately (tools/textures.py), so every texture
+// request is answered with a one-pixel image and materials are exported without maps but with their names.
+//   ?mode=inspect&in=<fbx url>
+//   ?mode=avatar&in=<fbx url>
+//   ?mode=anims&in=<fbx url>,<fbx url>,...&names=a,b,...     (the first file supplies the skeleton)
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// Weld shared vertices, then reorder the index so each material is one contiguous group (one draw call each).
+function compact(geo) {
+  const g = mergeVertices(geo, 1e-4), idx = g.index.array, byMat = new Map();
+  const groups = g.groups.length ? g.groups : [{ start: 0, count: idx.length, materialIndex: 0 }];
+  for (const gr of groups) {
+    if (!byMat.has(gr.materialIndex)) byMat.set(gr.materialIndex, []);
+    const arr = byMat.get(gr.materialIndex);
+    for (let i = gr.start; i < gr.start + gr.count; i++) arr.push(idx[i]);
+  }
+  const out = []; g.clearGroups();
+  for (const [mi, arr] of [...byMat].sort((a, b) => a[0] - b[0])) { g.addGroup(out.length, arr.length, mi); for (const v of arr) out.push(v); }
+  g.setIndex(out);
+  return g;
+}
+
+const q = new URLSearchParams(location.search), diag = document.getElementById('diag');
+const PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const manager = new THREE.LoadingManager();
+manager.setURLModifier((url) => (/\.(tga|png|jpe?g|bmp|tiff?|dds|psd)$/i.test(url) ? PX : url));
+manager.addHandler(/\.tga$/i, { load: (url, onLoad) => { const t = new THREE.Texture(); t.name = url; if (onLoad) setTimeout(() => onLoad(t), 0); return t; }, setPath() { return this; } });
+const load = (url) => new Promise((res, rej) => new FBXLoader(manager).load(url, res, undefined, rej));
+const toB64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const exportGLB = (root, animations) => new Promise((res, rej) => new GLTFExporter().parse(root, res, rej, { binary: true, animations, onlyVisible: false }));
+const matName = (m) => (m.name || 'mat').replace(/\s+/g, '_');
+
+async function main() {
+  const mode = q.get('mode'), ins = (q.get('in') || '').split(',').filter(Boolean);
+  if (mode === 'inspect') {
+    const fbx = await load(ins[0]), out = { objects: [], bones: [], clips: [] };
+    const box = new THREE.Box3().setFromObject(fbx);
+    out.size = box.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)); out.min = box.min.toArray().map((v) => +v.toFixed(2));
+    fbx.traverse((o) => {
+      if (o.isBone) out.bones.push(o.name);
+      else if (o.isMesh) out.objects.push({ name: o.name, skinned: !!o.isSkinnedMesh, verts: o.geometry.attributes.position.count, tris: (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3,
+        groups: o.geometry.groups.length, attrs: Object.keys(o.geometry.attributes), morphs: Object.keys(o.geometry.morphAttributes || {}).length ? (o.geometry.morphAttributes.position || []).length : 0,
+        mats: [].concat(o.material).map((m) => ({ name: m.name, type: m.type, map: m.map && m.map.name, transparent: m.transparent, opacity: m.opacity })), bonesInSkeleton: o.skeleton ? o.skeleton.bones.length : 0 });
+      else out.objects.push({ name: o.name, type: o.type, pos: o.position.toArray().map((v) => +v.toFixed(2)), scale: o.scale.toArray().map((v) => +v.toFixed(3)) });
+    });
+    out.clips = fbx.animations.map((c) => ({ name: c.name, duration: +c.duration.toFixed(3), tracks: c.tracks.length, sample: c.tracks.slice(0, 6).map((t) => t.name + ':' + t.times.length) }));
+    return JSON.stringify(out);
+  }
+  if (mode === 'avatar') {
+    const fbx = await load(ins[0]);
+    fbx.traverse((o) => {
+      if (!o.isMesh) return;
+      const conv = (m) => { const s = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 }); s.name = matName(m); return s; };
+      o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+      o.geometry.deleteAttribute('color');   // the source vertex colours are not meant for shading
+      const before = o.geometry.attributes.position.count, groupsBefore = o.geometry.groups.length;
+      o.geometry = compact(o.geometry);
+      console.log(`compact ${o.name}: ${before} -> ${o.geometry.attributes.position.count} vertices, ${groupsBefore} -> ${o.geometry.groups.length} groups`);
+      o.frustumCulled = false;
+    });
+    fbx.animations = [];
+    return toB64(await exportGLB(fbx, []));
+  }
+  if (mode === 'anims') {
+    const names = (q.get('names') || '').split(','), clips = [], meta = {};
+    let root = null;
+    for (let i = 0; i < ins.length; i++) {
+      const fbx = await load(ins[i]);
+      if (!root) { root = fbx; const dead = []; root.traverse((o) => { if (o.isMesh) dead.push(o); }); dead.forEach((o) => o.parent.remove(o)); }
+      const src = fbx.animations[0]; if (!src) { meta[names[i]] = { error: 'no clip' }; continue; }
+      // keep rotations for every bone; keep translation only for the root bone, with its horizontal travel removed
+      const tracks = []; let speed = 0;
+      for (const t of src.tracks) {
+        const [node, prop] = [t.name.slice(0, t.name.lastIndexOf('.')), t.name.slice(t.name.lastIndexOf('.') + 1)];
+        if (prop === 'quaternion') tracks.push(t);
+        else if (prop === 'position' && /^Bip01$/i.test(node)) {
+          const v = t.values, n = t.times.length, dx = v[(n - 1) * 3] - v[0], dy = v[(n - 1) * 3 + 1] - v[1], dz = v[(n - 1) * 3 + 2] - v[2];
+          // the avatar stands along the largest-extent axis; travel is the net displacement in the other two
+          const dur = t.times[n - 1] - t.times[0] || 1; const d = [dx, dy, dz];
+          const travel = Math.hypot(dx, dy, dz); speed = travel / dur; meta[names[i]] = { travel: d.map((x) => +x.toFixed(2)), duration: +dur.toFixed(3) };
+          if (travel > 5) { for (let k = 0; k < n; k++) { const a = (t.times[k] - t.times[0]) / dur; v[k * 3] -= dx * a; v[k * 3 + 1] -= dy * a; v[k * 3 + 2] -= dz * a; } }
+          tracks.push(t);
+        }
+      }
+      const clip = new THREE.AnimationClip(names[i] || src.name, src.duration, tracks);
+      meta[names[i]] = { ...(meta[names[i]] || {}), tracks: tracks.length, speed: +speed.toFixed(2), duration: +src.duration.toFixed(3) };
+      clips.push(clip);
+    }
+    root.userData = { clips: meta };
+    const glb = toB64(await exportGLB(root, clips));
+    return JSON.stringify({ meta, glb });
+  }
+  throw new Error('unknown mode ' + mode);
+}
+main().then((r) => { window.__result = r; diag.textContent = 'DONE'; }).catch((e) => { window.__result = null; diag.textContent = 'ERROR ' + ((e && e.stack) || e); });
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Character check (tool)</title>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/examples/jsm/" } }
+</script>
+<style>html,body{margin:0;height:100%;background:#20262a;overflow:hidden}canvas{display:block;width:100%;height:100%}#diag{position:fixed;left:8px;bottom:8px;color:#eee;font:12px monospace;margin:0}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<pre id="diag">loading</pre>
+<script type="module">
+// Shows both leads side by side under daylight. ?shot=full|face  ?clip=idle|walk|run|talk|listen  ?t=<seconds into clip>
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { loadCharacter } from '../js/render/characters.js';
+const q = new URLSearchParams(location.search), diag = document.getElementById('diag');
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true });
+r.setSize(innerWidth, innerHeight, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.9; r.shadowMap.enabled = true;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8fa4b4);
+scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.5;
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.2); sun.position.set(3, 6, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -1, near: 0.5, far: 20 }); scene.add(sun);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0xb7ab97, roughness: 0.9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 100);
+const shot = q.get('shot') || 'full';
+if (shot === 'face') { cam.position.set(0, 1.62, 1.6); cam.lookAt(0, 1.58, 0); } else { cam.position.set(0, 1.0, 5.8); cam.lookAt(0, 0.9, 0); }
+const clip = q.get('clip') || 'idle', t = +(q.get('t') || 0.5);
+Promise.all([loadCharacter('f07'), loadCharacter('m08')]).then(([f, m]) => {
+  f.root.position.set(-0.45, 0, 0); m.root.position.set(0.45, 0, 0);
+  if (shot === 'face') { f.root.position.x = -0.16; m.root.position.x = 0.2; m.root.position.y = -0.1; }
+  scene.add(f.root, m.root);
+  for (const c of [f, m]) { const name = c.actions[clip] ? clip : (clip === 'talk' ? 'listen' : 'idle'); c.play(name, 0); c.update(t); }
+  r.render(scene, cam);
+  const info = r.info.render;
+  diag.textContent = `RENDER ok | ${info.calls} draws | ${info.triangles} tris | speeds f ${JSON.stringify(f.speeds)} m ${JSON.stringify(m.speeds)}`;
+  requestAnimationFrame(function loop() { r.render(scene, cam); requestAnimationFrame(loop); });
+}).catch((e) => { diag.textContent = 'ERROR ' + (e.stack || e); });
+</script>
+</body>
+</html>
