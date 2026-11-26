@@ -1,0 +1,12 @@
+white_stucco | White Stucco | CC0 | https://polyhaven.com/a/white_stucco
+volcanic_rock_tiles | Volcanic Rock Tiles | CC0 | https://polyhaven.com/a/volcanic_rock_tiles
+cobblestone_pavement | Cobblestone Pavement | CC0 | https://polyhaven.com/a/cobblestone_pavement
+asphalt_02 | Asphalt 02 | CC0 | https://polyhaven.com/a/asphalt_02
+seaworn_sandstone_brick | Seaworn Sandstone Brick | CC0 | https://polyhaven.com/a/seaworn_sandstone_brick
+sandstone_blocks_08 | Sandstone Blocks 08 | CC0 | https://polyhaven.com/a/sandstone_blocks_08
+concrete_floor_worn_001 | Concrete Floor Worn 001 | CC0 | https://polyhaven.com/a/concrete_floor_worn_001
+wood_shutter | Wood Shutter | CC0 | https://polyhaven.com/a/wood_shutter
+rocky_terrain_02 | Rocky Terrain 02 | CC0 | https://polyhaven.com/a/rocky_terrain_02
+dry_ground_rocks | Dry Ground Rocks | CC0 | https://polyhaven.com/a/dry_ground_rocks
+coast_sand_01 | Coast Sand 01 | CC0 | https://polyhaven.com/a/coast_sand_01
+pine_bark | Pine Bark | CC0 | https://polyhaven.com/a/pine_bark

@@ -72,6 +72,24 @@ async function main() {
       const before = o.geometry.attributes.position.count, groupsBefore = o.geometry.groups.length;
       o.geometry = compact(o.geometry);
       console.log(`compact ${o.name}: ${before} -> ${o.geometry.attributes.position.count} vertices, ${groupsBefore} -> ${o.geometry.groups.length} groups`);
+      if (q.has('atlas')) {
+        // Pack body, head and opacity textures into one 2x2 atlas (tools/textures.py --atlas) so the avatar is one draw call.
+        // Cells (column, row from the image top): body (0,0), head (1,0), opacity (0,1). Texture flipY is true.
+        const mats = [].concat(o.material), uv = o.geometry.attributes.uv, idx = o.geometry.index.array, done = new Uint8Array(uv.count);
+        let lo = Infinity, hi = -Infinity;
+        for (const gr of o.geometry.groups) {
+          const name = mats[gr.materialIndex].name, cell = /_head$/.test(name) ? [1, 0] : /_opacity$/.test(name) ? [0, 1] : [0, 0];
+          for (let i = gr.start; i < gr.start + gr.count; i++) {
+            const v = idx[i]; if (done[v]) continue; done[v] = 1;
+            const u0 = uv.getX(v), v0 = uv.getY(v); lo = Math.min(lo, u0, v0); hi = Math.max(hi, u0, v0);
+            uv.setXY(v, 0.5 * u0 + 0.5 * cell[0], 0.5 * v0 + 0.5 * (1 - cell[1]));
+          }
+        }
+        console.log(`compact atlas uv range before remap ${lo.toFixed(3)}..${hi.toFixed(3)}`);
+        o.geometry.clearGroups();
+        const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 }); m.name = 'atlas';
+        o.material = m;
+      }
       o.frustumCulled = false;
     });
     fbx.animations = [];

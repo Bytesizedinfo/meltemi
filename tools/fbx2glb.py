@@ -14,6 +14,7 @@ if mode == 'inspect':
     query = {'mode': 'inspect', 'in': '/' + sys.argv[2].replace('\\', '/')}
 elif mode == 'avatar':
     query = {'mode': 'avatar', 'in': '/' + sys.argv[2].replace('\\', '/')}
+    if '--atlas' in sys.argv: query['atlas'] = '1'
 elif mode == 'anims':
     pairs = [a.split('=', 1) for a in sys.argv[3:]]
     query = {'mode': 'anims', 'in': ','.join('/' + p.replace('\\', '/') for _, p in pairs), 'names': ','.join(n for n, _ in pairs)}

@@ -1,6 +1,7 @@
-// Character loading: Rocketbox avatars converted to GLB (tools/fbx2glb.py), textures as WebP (tools/textures.py).
+// Character loading: Rocketbox avatars converted to GLB (tools/fbx2glb.py avatar --atlas) with one 2x2 texture
+// atlas each (tools/atlas.py), so every character is a single draw call (plus one for its shadow).
 // Avatars are authored in centimetres with a 3ds Max Biped skeleton ("Bip01_*"); clips bind by bone name,
-// so every avatar can play every clip of its sex without retargeting.
+// so every avatar plays every clip of its sex without retargeting.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -9,11 +10,20 @@ const BASE = new URL('../../assets/characters/', import.meta.url).href;
 const gltf = new GLTFLoader(), texLoader = new THREE.TextureLoader();
 const cache = new Map();
 
-// Each avatar: file, texture prefix, animation set, and its walk/run speeds come from the clips themselves.
+// id -> glb file, atlas prefix, sex (selects the animation set), rough age band for casting
 export const AVATARS = {
-  f07: { file: 'f07.glb', tex: 'f007', anims: 'anim_f.glb' },
-  m08: { file: 'm08.glb', tex: 'm014', anims: 'anim_m.glb' },
+  f07: { tex: 'f007', sex: 'f', age: 'adult', note: 'Lena (lead)' },
+  m08: { tex: 'm014', sex: 'm', age: 'adult', note: 'Nico (lead)' },
+  f02: { tex: 'f002', sex: 'f', age: 'adult' },
+  f09: { tex: 'f009', sex: 'f', age: 'middle' },
+  f15: { tex: 'f018', sex: 'f', age: 'adult' },
+  f17: { tex: 'f006', sex: 'f', age: 'young' },
+  m01: { tex: 'm002', sex: 'm', age: 'young' },
+  m03: { tex: 'm004', sex: 'm', age: 'older' },
+  m14: { tex: 'm012', sex: 'm', age: 'older' },
+  m20: { tex: 'm027', sex: 'm', age: 'adult' },
 };
+export const ANIMS = { f: 'anim_f.glb', m: 'anim_m.glb' };
 
 function tex(name, srgb) {
   const key = 'tex:' + name;
@@ -26,41 +36,40 @@ function tex(name, srgb) {
   return cache.get(key);
 }
 
-function materialsFor(prefix, renderer) {
-  const key = 'mats:' + prefix;
-  if (cache.has(key)) return cache.get(key);
-  const skin = new THREE.MeshPhysicalMaterial({
-    map: tex(prefix + '_head_color', true), normalMap: tex(prefix + '_head_normal', false),
-    roughness: 0.52, sheen: 0.25, sheenRoughness: 0.6, sheenColor: new THREE.Color(0.9, 0.55, 0.45),
-  });
-  const body = new THREE.MeshStandardMaterial({ map: tex(prefix + '_body_color', true), normalMap: tex(prefix + '_body_normal', false), roughness: 0.78 });
-  const hair = new THREE.MeshStandardMaterial({ map: tex(prefix + '_opacity_color', true), roughness: 0.6, alphaTest: 0.45, side: THREE.DoubleSide, alphaToCoverage: true });
-  const out = { body, head: skin, opacity: hair };
-  cache.set(key, out);
-  return out;
+function materialFor(prefix) {
+  const key = 'mat:' + prefix;
+  if (!cache.has(key)) {
+    // Double-sided so hair cards show from behind; shadows use back faces only, which stops the body
+    // shadowing itself in fine stripes (shadow acne).
+    cache.set(key, new THREE.MeshStandardMaterial({
+      map: tex(prefix + '_atlas', true), normalMap: tex(prefix + '_atlas_nor', false),
+      roughness: 0.7, alphaTest: 0.45, side: THREE.DoubleSide, shadowSide: THREE.BackSide,
+    }));
+  }
+  return cache.get(key);
 }
 
-async function loadGLB(file) {
+function loadGLB(file) {
   if (!cache.has(file)) cache.set(file, gltf.loadAsync(BASE + file));
   return cache.get(file);
 }
 
-// Returns { root, mixer, actions, play(name, fade), update(dt), speeds }.
+// Returns { root, model, mixer, actions, speeds, play(name, fade), update(dt) }.
 // root is in metres, facing +Z, feet at y = 0.
 export async function loadCharacter(id) {
   const a = AVATARS[id];
-  const [g, anim] = await Promise.all([loadGLB(a.file), loadGLB(a.anims)]);
-  const mats = materialsFor(a.tex);
+  const [g, anim] = await Promise.all([loadGLB(id + '.glb'), loadGLB(ANIMS[a.sex])]);
+  const mat = materialFor(a.tex);
   const model = cloneSkinned(g.scene);
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
-    const pick = (m) => (/_head$/.test(m.name) ? mats.head : /_opacity$/.test(m.name) ? mats.opacity : mats.body);
-    o.material = Array.isArray(o.material) ? o.material.map(pick) : pick(o.material);
+    o.material = mat;
   });
   const root = new THREE.Group();
   model.scale.setScalar(0.01);
   root.add(model);
+  root.userData.avatar = id;
   const mixer = new THREE.AnimationMixer(model);
   const actions = {}, speeds = {};
   let meta = {};
