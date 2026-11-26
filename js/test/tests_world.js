@@ -14,6 +14,7 @@ import { buildTown, packTown } from '../sim/world/town.js';
 import { TOWN as BAKED } from '../../data/town.js';
 import { asleepShare, litWindowShare } from '../sim/daily.js';
 import { createBuildingColliders } from '../phys/buildings.js';
+import { createWalker } from '../game/foot.js';
 
 register({
   wiki_procida: { t: 'Wikipedia (it): Isola di Procida (area 4.26 km2, highest point 91 m)', u: 'https://it.wikipedia.org/wiki/Isola_di_Procida' },
@@ -299,6 +300,30 @@ export const TESTS_WORLD = [
       }
       const end = body.rb.translation(); world.free();
       return { pass: !inside && impactKmh > 20 && maxY < spec.cgHeight + 1.0 && minUp > 0.5, info: { impactKmh: +impactKmh.toFixed(1), stoppedAtX: +end.x.toFixed(2), wentInside: inside, maxCgHeight: +maxY.toFixed(2), minUpright: +minUp.toFixed(2) } };
+    },
+  },
+  {
+    name: 'foot_walk_run_kerb_wall', tag: 'S', covers: ['walk_speed_m', 'walk_speed_f', 'run_speed'],
+    async run() {
+      // on flat ground: a woman walks east over a 15 cm kerb into a building; a man runs alongside. Speeds are measured
+      // over the 3 s after they reach pace; the walker must step onto the kerb and stop at the wall
+      const R = await rapier(), world = new R.World({ x: 0, y: -pv('g'), z: 0 }); world.timestep = 1 / 60;
+      const ground = world.createRigidBody(R.RigidBodyDesc.fixed());
+      world.createCollider(R.ColliderDesc.cuboid(200, 0.5, 200).setTranslation(0, -0.5, 0), ground);
+      world.createCollider(R.ColliderDesc.cuboid(4, 0.075, 3).setTranslation(12, 0.075, 0), ground);   // kerb, x 8..16
+      const walls = createBuildingColliders(R, world, [{ x: 34, z: 0, yaw: 0, w: 12, d: 10, y0: -0.35, height: 9, chunk: [0, 0] }], 1); walls.update(0, 0);   // face at x = 28
+      const f = createWalker(R, world, { x: 0, y: 0, z: 0, sex: 'f' }), m = createWalker(R, world, { x: 0, y: 0, z: 30, sex: 'm' });
+      const fin = { fx: 1, fz: 0, run: false }, min = { fx: 1, fz: 0, run: true };
+      let fx2 = 0, fx5 = 0, mx2 = 0, mx5 = 0, onKerb = null;
+      for (let i = 1; i <= 60 * 30; i++) {
+        f.step(1 / 60, fin); m.step(1 / 60, min); world.step();
+        const t = i / 60, pf = f.feet(), pm = m.feet();
+        if (i === 120) { fx2 = pf.x; mx2 = pm.x; } if (i === 300) { fx5 = pf.x; mx5 = pm.x; }
+        if (onKerb === null && pf.x > 11 && pf.x < 13) onKerb = pf.y;
+      }
+      const vf = (fx5 - fx2) / 3, vm = (mx5 - mx2) / 3, end = f.feet(); world.free();
+      const pass = Math.abs(vf - pv('walk_speed_f')) < 0.03 * pv('walk_speed_f') && Math.abs(vm - pv('run_speed')) < 0.03 * pv('run_speed') && onKerb !== null && Math.abs(onKerb - 0.15) < 0.05 && end.x < 28 - 0.2 && end.x > 26.8;
+      return { pass, info: { walkMs: +vf.toFixed(3), walkRef: pv('walk_speed_f'), runMs: +vm.toFixed(3), runRef: pv('run_speed'), feetOnKerbM: onKerb === null ? null : +onKerb.toFixed(3), stoppedAtX: +end.x.toFixed(2), wallFaceX: 28, maleWalkRef: pv('walk_speed_m') } };
     },
   },
 ];

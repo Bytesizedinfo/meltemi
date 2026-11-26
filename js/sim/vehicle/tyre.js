@@ -32,9 +32,10 @@ export function lateralPeakMu(Fz, muScale = 1) { const fz = Fz / 1000; return ((
 // Combined forces: scale both components down onto the friction ellipse defined by each pure peak.
 // Grip comes from the surface table: the longitudinal peak equals the surface's friction coefficient at the 4 kN
 // reference load (Edy's dry set is normalised to 1); the Stanford lateral curve is for dry tarmac and scales by the
-// surface's ratio to dry tarmac.
-export function combined(kappa, alpha, Fz, surfaceMu) {
-  const sx = surfaceMu, sy = surfaceMu / pv('mu_asphalt_dry');
+// surface's ratio to dry tarmac. gx, gy: the vehicle's own tyres against that reference (longitudinal, lateral),
+// fitted to each car's measured stopping distance and cornering.
+export function combined(kappa, alpha, Fz, surfaceMu, gx = 1, gy = 1) {
+  const sx = surfaceMu * gx, sy = surfaceMu / pv('mu_asphalt_dry') * gy;
   let fx = longitudinal(kappa, Fz, sx), fy = lateral(alpha, Fz, sy);
   const fxMax = Fz * (1.0 - 0.030 * (Fz / 1000 - 4)) * sx, fyMax = lateralPeakMu(Fz, sy) * Fz;
   const e = (fx / fxMax) ** 2 + (fy / fyMax) ** 2;

@@ -23,7 +23,7 @@ async function boot() {
   const { startDrive } = await import('./game/drive.js');
   const $ = (id) => document.getElementById(id);
   document.getElementById('hud').hidden = false;
-  startDrive({ RAPIER, canvas: $('gl'), say, q, hud: { speed: $('h-speed'), gear: $('h-gear'), rpm: $('h-rpm'), road: $('h-road') } });
+  startDrive({ RAPIER, canvas: $('gl'), say, q, hud: { speed: $('h-speed'), gear: $('h-gear'), rpm: $('h-rpm'), road: $('h-road'), lead: $('h-lead'), clock: $('h-clock'), prompt: $('h-prompt'), keys: $('h-keys'), speedBox: $('h-speedbox') } });
 }
 
 boot().catch((e) => { diag.hidden = false; say('ERROR ' + ((e && e.stack) || e)); });

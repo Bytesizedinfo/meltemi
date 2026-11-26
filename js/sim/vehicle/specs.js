@@ -21,6 +21,12 @@ register({
   fmvss135: { t: 'FMVSS 135: light-vehicle brake systems (stop from 100 km/h within 70 m)', u: 'https://www.ecfr.gov/current/title-49/subtitle-B/chapter-V/part-571/subpart-B/section-571.135' },
   wiki_hillholder: { t: 'Wikipedia: Hill-holder (brakes hold a stopped car on a slope until the driver pulls away)', u: 'https://en.wikipedia.org/wiki/Hill-holder' },
   monster_car: { t: 'Marco Monster: Car Physics for Games (drivetrain structure, transmission efficiency about 0.7 to 0.9)', u: 'https://rsms.me/etc/car-physics/' },
+  tcs_panda: { t: 'TCS Fahrzeugtest Fiat Panda 1.2 Lounge (2013): braking from 100 km/h, mean of 10 stops 38.6 m; 0-100 km/h 14.2 s', u: 'https://www.tcs.ch/mam/Digital-Media/PDF/Auto-Test/TCS-Fahrzeugtest-Fiat-Panda-1-2-Lounge.pdf' },
+  suzuki_nz: { t: 'Suzuki New Zealand: Jimny 3-door specifications (wheelbase, track, power, torque, mass, tyres, turning radius, top speed)', u: 'https://www.suzuki.co.nz/Specifications/Jimny' },
+  suzuki_ye: { t: 'Suzuki Yemen: Jimny 1.5 K15B specification (gear ratios, final drive, transfer case)', u: 'https://suzukiyemen.com/?p=473' },
+  adac_jimny: { t: 'ADAC Autotest Suzuki Jimny NFZ 1.5 ALLGRIP PRO: weighed 1,094 kg, braking 100-0 km/h 44.0 m, 4,200 rpm at 130 km/h in 5th, handling notes', u: 'https://assets.adac.de/image/upload/Autodatenbank/Autotest/at6165-suzuki-jimny-nfz-15-comfort-allgrip-pro/suzuki-jimny-nfz-15-comfort-allgrip-pro.pdf' },
+  ams_jimny: { t: 'auto motor und sport: Suzuki Jimny 1.5 Allgrip test and technical data (dimensions, 0-100 km/h 12.8 s, braking 44.7 m)', u: 'https://www.auto-motor-und-sport.de/test/suzuki-jimny-allgrip-gelaendewagen/technische-daten/' },
+  km77_moose: { t: 'km77 moose test of the 2019 Jimny, reported by Driven Car Guide: failed at 71, 72 and 76 km/h, passed at 68 km/h with heavy roll and a lifted inside rear wheel', u: 'https://www.drivencarguide.co.nz/news/watch-turns-out-the-2019-suzuki-jimny-doesnt-like-the-moose-test/' },
 }, {
   // tyre
   tyre_relax_len: S(0.3, 'm', 'wiki_relax', 'first-order slip filter length; measured 0.12 to 0.45 m'),
@@ -49,6 +55,33 @@ register({
   panda_vmax: S(164, 'km/h', 'km77_panda', 'manufacturer claim'),
   panda_cg_h: C(0.58, 'm', 'psu_inertia', 'ESTIMATE from roof-height ratio 0.37 to 0.41 (research report)', [0.55, 0.60]),
   panda_front: C(0.61, '', 'monster_car', 'ESTIMATE: front-drive superminis carry about 60 % on the front axle', [0.58, 0.64]),
+  panda_brake_100: S(38.6, 'm', 'tcs_panda', 'measured stop from 100 km/h, mean of 10'),
+  panda_grip_x: C(1.235, '', 'tcs_panda', 'longitudinal tyre grip against the dry-tarmac reference, fitted to the 38.6 m stop (a peak near 1.05; the report derives 1.07 to 1.13)', [1.0, 1.35]),
+  // reference small 4x4 (Suzuki Jimny 1.5, JB74, manual, 2018-)
+  jimny_mass: C(1170, 'kg', 'adac_jimny', 'test mass: ADAC weighed 1,094 kg kerb, plus a 75 kg driver', [1094, 1200]),
+  jimny_wheelbase: S(2.25, 'm', 'suzuki_nz', ''),
+  jimny_track: S(1.40, 'm', 'suzuki_nz', 'mean of 1,395 front and 1,405 rear'),
+  jimny_power: S(75000, 'W', 'suzuki_nz', 'at 6,000 rpm'),
+  jimny_torque: S(130, 'N m', 'suzuki_nz', 'at 4,000 rpm (ADAC and AMS agree)'),
+  jimny_gears: S([4.425, 2.304, 1.674, 1.190, 1.000], '', 'suzuki_ye', '5-speed manual'),
+  jimny_final: S(4.090, '', 'suzuki_ye', 'final drive, manual (confirmed by ADAC engine speed)'),
+  jimny_reverse: S(5.151, '', 'suzuki_ye', ''),
+  jimny_tyre_r: S(0.336, 'm', 'adac_jimny', '195/80 R15 loaded radius: 346.5 mm unloaded x 0.97'),
+  jimny_rpm_130: S(4200, 'rpm', 'adac_jimny', 'engine speed at 130 km/h in 5th'),
+  jimny_vmax: S(145, 'km/h', 'suzuki_nz', 'manufacturer, manual; drag-limited (4,680 rpm in 5th)'),
+  jimny_0_100: S(12.8, 's', 'ams_jimny', 'AMS data box (unlabelled, presumably measured)'),
+  jimny_brake_100: S(44.0, 'm', 'adac_jimny', 'measured stop from 100 km/h (AMS: 44.7 m)'),
+  jimny_moose_pass: S(68, 'km/h', 'km77_moose', 'highest entry speed passed, with heavy roll and a lifted inside rear wheel'),
+  jimny_cg_h: C(0.63, 'm', 'psu_inertia', 'ESTIMATE: NHTSA centre-of-gravity to roof ratio 0.36 to 0.37 (Samurai, Tracker) on the 1.705 m roof', [0.61, 0.66]),
+  jimny_front: C(0.54, '', 'psu_inertia', 'ESTIMATE: the measured Samurai (50.5 %) and Tracker (54.3 %) bracket 52 to 56 % front', [0.52, 0.56]),
+  jimny_cd: C(0.50, '', 'adac_jimny', 'ESTIMATE: drag area 1.1 to 1.25 m2 balances 145 km/h; Cd 0.46 to 0.54 (not published)', [0.46, 0.54]),
+  jimny_area: C(2.4, 'm2', 'adac_jimny', 'ESTIMATE: 0.82 to 0.88 of the 1.645 x 1.705 m outline', [2.3, 2.5]),
+  jimny_steer_lock: C(31, 'deg', 'suzuki_nz', 'mean road-wheel lock from the 4.9 m minimum turning radius (outer wheel about 27 deg, inner 37 deg)', [27, 37]),
+  jimny_grip_x: C(1.08, '', 'adac_jimny', 'longitudinal grip of its all-terrain tyres, fitted to the 44.0 m stop (a peak near 0.92; the report derives 0.93 to 1.0)', [0.9, 1.2]),
+  jimny_grip_y: C(0.88, '', 'adac_jimny', 'ESTIMATE: ADAC found the tyres give little lateral grip; the report puts them at 0.80 to 0.85 of a hatchback', [0.8, 1.0]),
+  jimny_susp_f: C(1.1, 'Hz', 'ams_jimny', 'soft rigid-axle set-up (AMS), inside 0.8 to 1.6 Hz', [0.8, 1.6]),
+  jimny_susp_r: C(1.2, 'Hz', 'ams_jimny', 'rear slightly stiffer, inside 0.8 to 1.6 Hz', [0.8, 1.6]),
+  brake_front_rwd: S(0.65, '', 'wiki_brakebal', 'front share of brake torque, rear-drive car (60 to 70 %)'),
   yaw_inertia_k: C(0.95, '', 'psu_inertia', 'yaw inertia = m a b k, k fitted 0.9 to 1.05', [0.9, 1.05]),
   pitch_yaw_ratio: C(0.92, '', 'psu_inertia', 'pitch = 0.90 to 0.95 x yaw', [0.90, 0.95]),
   roll_k: C(0.65, '', 'psu_inertia', 'roll = m (track/2)^2 k, k 0.60 to 0.70', [0.60, 0.70]),
@@ -105,6 +138,29 @@ export function supermini() {
     eff: pv('drive_eff'), shiftTime: pv('shift_time'),
     brakeMax: 3600, brakeFront: pv('brake_front'), handbrakeMax: 1500,
     aero: { cd: pv('panda_cd'), area: pv('panda_area') },
-    abs: true, absSlip: pv('abs_slip'),
+    abs: true, absSlip: pv('abs_slip'), tyreGrip: [pv('panda_grip_x'), 1],
+    look: { style: 'hatch', paint: '#2f8f86', plate: 'VS 417 KL' },
+  };
+}
+
+// The reference small 4x4 in two-wheel drive (2H, rear axle), as it runs on tarmac.
+export function jimny() {
+  const m = pv('jimny_mass'), L = pv('jimny_wheelbase'), T = pv('jimny_track'), R = pv('jimny_tyre_r'), front = pv('jimny_front');
+  const a = (1 - front) * L, b = front * L, yaw = m * a * b * pv('yaw_inertia_k'), tq = pv('jimny_torque');
+  const tAtPeakP = pv('jimny_power') / (6000 * Math.PI / 30), fin = pv('jimny_final');   // 119 N m at 6,000 rpm
+  return {
+    name: 'small4x4', mass: m, wheelbase: L, track: T, cgHeight: pv('jimny_cg_h'), a, b,
+    inertia: { roll: m * (T / 2) ** 2 * pv('roll_k'), yaw, pitch: yaw * pv('pitch_yaw_ratio') },
+    body: { length: 3.48, width: 1.645, height: 1.705, groundClearance: 0.205 },   // AMS measured data
+    wheelR: R, wheelI: pv('wheel_inertia') * 1.6, drive: 'rear',
+    susp: { restLen: 0.34, travel: 0.24, freqF: pv('jimny_susp_f'), freqR: pv('jimny_susp_r'), zeta: pv('susp_zeta') },
+    steerLock: pv('jimny_steer_lock') * Math.PI / 180,
+    engine: { idle: 800, redline: 6400, inertia: pv('engine_inertia') * 1.3, torque: [[800, 0.8 * tq], [4000, tq], [6000, tAtPeakP], [6400, 0.85 * tAtPeakP]], drag: 0.12 * tq },
+    ratios: pv('jimny_gears').map((g) => g * fin), reverse: pv('jimny_reverse') * fin,
+    eff: pv('drive_eff') * 0.96, shiftTime: pv('shift_time'),
+    brakeMax: 3900, brakeFront: pv('brake_front_rwd'), handbrakeMax: 1600,
+    aero: { cd: pv('jimny_cd'), area: pv('jimny_area') },
+    abs: true, absSlip: pv('abs_slip'), tyreGrip: [pv('jimny_grip_x'), pv('jimny_grip_y')],
+    look: { style: 'boxy', paint: '#3f5a3a', plate: 'VS 208 TR' },
   };
 }

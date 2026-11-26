@@ -15,3 +15,11 @@ html, body { height: 100%; margin: 0; background: var(--ink); color: var(--paper
 .rpm { width: clamp(110px, 14vw, 180px); height: 6px; background: rgba(241, 236, 225, .2); border-radius: 3px; overflow: hidden; }
 .rpm i { display: block; height: 100%; width: 10%; background: linear-gradient(90deg, var(--sea), var(--sun)); }
 #diag { position: fixed; left: 12px; top: 54px; right: 12px; max-height: 60%; overflow: auto; margin: 0; padding: 8px 10px; background: rgba(11, 18, 22, .82); border: 1px solid rgba(241, 236, 225, .25); border-radius: 4px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+.hud-lead { position: absolute; left: 16px; top: 14px; display: flex; align-items: center; gap: 10px; }
+.hud-lead .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--sea); color: var(--ink); font: 700 16px var(--display); text-shadow: none; }
+.hud-lead b { display: block; font: 600 19px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.hud-lead small { display: block; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
+.hud-clock { position: absolute; right: 16px; top: 14px; font: 600 20px var(--display); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.hud-prompt { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); font: 600 15px var(--display); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.key { display: inline-block; min-width: 20px; padding: 1px 6px; margin-right: 6px; border: 1px solid rgba(241, 236, 225, .6); border-radius: 3px; text-align: center; }
+[hidden] { display: none !important; }
