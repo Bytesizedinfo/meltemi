@@ -80,11 +80,29 @@ function loadGLB(name) {
   return cache.get(file);
 }
 
+// Atlas cells (tools/atlas.py): body and clothes (0,0), head (1,0), hair and lashes (0,1). A triangle's cell comes
+// from its texture coordinates, so the parts of an avatar can be separated without any extra data.
+export const PART = { body: 0, head: 1, hair: 2 };
+function cellOf(u, v) { return u >= 0.5 ? PART.head : v < 0.5 ? PART.hair : PART.body; }
+function filterParts(geo, keep) {
+  const uv = geo.attributes.uv, idx = geo.index.array, out = [];
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+    const u = (uv.getX(a) + uv.getX(b) + uv.getX(c)) / 3, v = (uv.getY(a) + uv.getY(b) + uv.getY(c)) / 3;
+    if (keep.includes(cellOf(u, v))) out.push(a, b, c);
+  }
+  const g = geo.clone(); g.setIndex(out); return g;
+}
+const firstSkinned = (root) => { let m = null; root.traverse((o) => { if (!m && o.isSkinnedMesh) m = o; }); return m; };
+
 // Returns { root, model, mixer, actions, speeds, play(name, fade), update(dt) }.
 // root is in metres, facing +Z, feet at y = 0.
-export async function loadCharacter(id) {
+// Optional look = { body: avatar id whose clothes to wear, hair: avatar id whose hair to wear }. The extra parts are
+// bound to this avatar's own skeleton, so one animation drives every part. Costs one draw call per extra avatar used.
+export async function loadCharacter(id, look = {}) {
   const a = AVATARS[id];
-  const [g, anim] = await Promise.all([loadGLB(id), loadGLB(ANIMS[a.sex])]);
+  const bodyId = look.body && look.body !== id ? look.body : null, hairId = look.hair && look.hair !== id ? look.hair : null;
+  const [g, anim, gb, gh] = await Promise.all([loadGLB(id), loadGLB(ANIMS[a.sex]), bodyId ? loadGLB(bodyId) : null, hairId ? loadGLB(hairId) : null]);
   const mat = materialFor(a.tex);
   const model = cloneSkinned(g.scene);
   model.traverse((o) => {
@@ -92,6 +110,23 @@ export async function loadCharacter(id) {
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
     o.material = mat;
   });
+  if (bodyId || hairId) {
+    const own = firstSkinned(model), bones = new Map();
+    model.traverse((o) => { if (o.isBone) bones.set(o.name, o); });
+    const keep = [PART.head]; if (!bodyId) keep.push(PART.body); if (!hairId) keep.push(PART.hair);
+    own.geometry = filterParts(own.geometry, keep);
+    const graft = (gl, partId, avatarId) => {
+      const src = firstSkinned(gl.scene), missing = [];
+      const list = src.skeleton.bones.map((b) => { const t = bones.get(b.name); if (!t) missing.push(b.name); return t || bones.get('Bip01_Spine2') || own.skeleton.bones[0]; });
+      if (missing.length) console.warn(`look ${avatarId} on ${id}: ${missing.length} bones missing (${missing.slice(0, 4).join(', ')})`);
+      const m = new THREE.SkinnedMesh(filterParts(src.geometry, [partId]), materialFor(AVATARS[avatarId].tex));
+      m.bind(new THREE.Skeleton(list, src.skeleton.boneInverses.map((x) => x.clone())), src.bindMatrix.clone());
+      m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.name = `${avatarId}_${partId === PART.body ? 'body' : 'hair'}`;
+      own.parent.add(m);
+    };
+    if (bodyId) graft(gb, PART.body, bodyId);
+    if (hairId) graft(gh, PART.hair, hairId);
+  }
   const root = new THREE.Group();
   model.scale.setScalar(0.01);
   root.add(model);
