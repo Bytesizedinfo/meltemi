@@ -15,6 +15,8 @@ import { TOWN as BAKED } from '../../data/town.js';
 import { asleepShare, litWindowShare } from '../sim/daily.js';
 import { createBuildingColliders } from '../phys/buildings.js';
 import { createWalker } from '../game/foot.js';
+import { chunkFlora, footprintIndex, SPECIES } from '../sim/world/flora.js';
+import { unpackTown } from '../sim/world/town.js';
 
 register({
   wiki_procida: { t: 'Wikipedia (it): Isola di Procida (area 4.26 km2, highest point 91 m)', u: 'https://it.wikipedia.org/wiki/Isola_di_Procida' },
@@ -324,6 +326,27 @@ export const TESTS_WORLD = [
       const vf = (fx5 - fx2) / 3, vm = (mx5 - mx2) / 3, end = f.feet(); world.free();
       const pass = Math.abs(vf - pv('walk_speed_f')) < 0.03 * pv('walk_speed_f') && Math.abs(vm - pv('run_speed')) < 0.03 * pv('run_speed') && onKerb !== null && Math.abs(onKerb - 0.15) < 0.05 && end.x < 28 - 0.2 && end.x > 26.8;
       return { pass, info: { walkMs: +vf.toFixed(3), walkRef: pv('walk_speed_f'), runMs: +vm.toFixed(3), runRef: pv('run_speed'), feetOnKerbM: onKerb === null ? null : +onKerb.toFixed(3), stoppedAtX: +end.x.toFixed(2), wallFaceX: 28, maleWalkRef: pv('walk_speed_m') } };
+    },
+  },
+  {
+    name: 'flora_placement', tag: 'S', covers: ['maquis_h', 'pinea_h', 'pinea_crown', 'halepensis_h', 'olive_h', 'olive_per_ha', 'lemon_per_ha', 'vine_per_ha', 'spurge_h', 'oleander_h', 'grove_lemon_spacing', 'grove_olive_spacing'],
+    run() {
+      // a band of chunks across the island: every plant inside its species' sourced height range, none on a
+      // carriageway, in a building or in the sea; groves planted at densities inside the sourced ranges
+      const isl = island(), blocked = footprintIndex(unpackTown(BAKED)), H = { maquis: 'maquis_h', pinea: 'pinea_h', halepensis: 'halepensis_h', olive: 'olive_h', spurge: 'spurge_h', oleander: 'oleander_h' };
+      const count = {}, bad = { height: 0, road: 0, building: 0, sea: 0 }; let n = 0;
+      for (let i = -12; i <= 11; i += 2) for (let j = -8; j <= 7; j += 3) for (const p of chunkFlora(isl, blocked, i, j)) {
+        const sp = SPECIES[p.k]; count[sp] = (count[sp] || 0) + 1; n++;
+        if (H[sp]) { const [lo, hi] = pv(H[sp]); if (p.h < lo - 1e-6 || p.h > hi + 1e-6) bad.height++; }
+        if (sp === 'pinea' && 2 * p.r < pv('pinea_crown') - 1e-6) bad.height++;
+        const r = isl.road(p.x, p.z); if (r && r.excess < 0.3) bad.road++;
+        if (blocked(p.x, p.z, 0)) bad.building++;
+        if (isl.natural(p.x, p.z) < 1.5) bad.sea++;
+      }
+      const lemonHa = 10000 / pv('grove_lemon_spacing') ** 2, oliveHa = 10000 / pv('grove_olive_spacing') ** 2, vineHa = 10000 / (2.5 * 2);
+      const [l0, l1] = pv('lemon_per_ha'), [o0, o1] = pv('olive_per_ha');
+      const pass = n > 2000 && Object.values(bad).every((v) => v === 0) && lemonHa >= l0 && lemonHa <= l1 && oliveHa >= o0 && oliveHa <= o1 && vineHa >= pv('vine_per_ha') && Object.keys(count).length >= 6;
+      return { pass, info: { plants: n, bySpecies: count, problems: bad, lemonsPerHa: Math.round(lemonHa), olivesPerHa: Math.round(oliveHa), vinesPerHa: vineHa } };
     },
   },
 ];

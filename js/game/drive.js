@@ -4,7 +4,7 @@
 //   ?auto        the scripted driver laps the test loop in Lena's car (performance soak, scripted-play check)
 //   ?scale=0.75  fixed render scale (otherwise the scale adapts to hold the frame time)
 //   ?time=17:30  starting clock (local time, 15 July 2026)   ?timescale=30  game seconds per real second
-//   ?notown      leave the buildings out (performance comparisons)
+//   ?notown      leave the buildings out (performance comparisons)   ?noflora  leave the plants out
 //   ?cap=30      at most 30 frames a second (performance soak)
 //   ?at=x,z,deg  start at (x, z) facing a compass heading (screenshots)
 //   ?foot        start on foot beside the car
@@ -22,6 +22,7 @@ import { createWorld } from '../render/world.js';
 import { createEnv } from '../render/env.js';
 import { createCarVisual } from '../render/car.js';
 import { createTown } from '../render/town.js';
+import { createFlora } from '../render/flora.js';
 import { createBuildingColliders } from '../phys/buildings.js';
 import { loadCharacter } from '../render/characters.js';
 import { createWalker } from './foot.js';
@@ -51,7 +52,7 @@ export async function startDrive({ RAPIER, canvas, hud, say, q }) {
   // ---- rendering ----
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !q.has('noaa'), powerPreference: 'high-performance' });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.3, 9000);
-  const env = createEnv({ renderer, scene, isl }), land = createWorld(scene, isl), town = createTown(scene, buildings);
+  const env = createEnv({ renderer, scene, isl }), land = createWorld(scene, isl), town = createTown(scene, buildings), flora = q.has('noflora') ? null : createFlora(scene);
   camera.layers.enable(1); camera.layers.enable(2); renderer.info.autoReset = false;
   land.update(start.x, start.z, true); town.update(start.x, start.z);
 
@@ -182,7 +183,7 @@ export async function startDrive({ RAPIER, canvas, hud, say, q }) {
   const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2); };
   const gl = renderer.getContext(), tq = gl.getExtension('EXT_disjoint_timer_query_webgl2'), pending = [];
   window.__perf = { reset() { for (const k in buf) buf[k].length = 0; }, raw: () => buf,
-    summary() { const info = renderer.info.render, v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); const o = { view: auto ? 'drive-auto' : 'drive', frames: buf.interval.length, draws: info.calls, tris: info.triangles, buffer: [v.x, v.y], scale: +scale.toFixed(2), gpuTimer: !!tq, laps: autoDriver.laps, kmh: +focusCar().sim.kmh().toFixed(1), worstBuildsPerStep: maxBuilt, ...town.stats(), buildingChunks: walls.count(), programs: renderer.info.programs.length };
+    summary() { const info = renderer.info.render, v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); const o = { view: auto ? 'drive-auto' : 'drive', frames: buf.interval.length, draws: info.calls, tris: info.triangles, buffer: [v.x, v.y], scale: +scale.toFixed(2), gpuTimer: !!tq, laps: autoDriver.laps, kmh: +focusCar().sim.kmh().toFixed(1), worstBuildsPerStep: maxBuilt, ...town.stats(), ...(flora ? flora.stats() : {}), buildingChunks: walls.count(), programs: renderer.info.programs.length };
       for (const k of ['interval', 'cpu', 'sim', 'gpu']) o[k] = { p50: pct(buf[k], 0.5), p95: pct(buf[k], 0.95), p99: pct(buf[k], 0.99) }; o.worstFrame = buf.interval.length ? +Math.max(...buf.interval).toFixed(1) : null; o.cpuOver50 = buf.cpu.filter((c) => c > 50).length; return o; } };
   window.__game = { isl, driver: autoDriver, town, buildings, env, camera, renderer, scene, land, walls, terrain, leads, cars, toggleCar,
     get active() { return active; }, get car() { return focusCar().sim; }, get body() { return focusCar().body; }, reset: () => reset(focusCar()) };
@@ -240,7 +241,7 @@ export async function startDrive({ RAPIER, canvas, hud, say, q }) {
     clock = (clock + dt * timeScale / 60) % 1440;
     if (frames % 10 === 0) { env.setClock(...DATE, clock); town.setLights(env.night, litWindowShare(clock)); for (const c of cars) c.view.setNight(env.night, !!driverOf(c) || (auto && c === cars[0])); }
     const focus = C ? C.ip : feet;
-    env.update(dt, focus, camera); land.update(focus.x, focus.z); town.update(camera.position.x, camera.position.z);
+    env.update(dt, focus, camera); land.update(focus.x, focus.z); town.update(camera.position.x, camera.position.z); if (flora) flora.update(camera.position.x, camera.position.z);
     let qq = null; if (tq) { qq = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, qq); }
     renderer.info.reset(); if (!q.has('norefl')) { town.reflect(true); env.renderReflection(camera); town.reflect(false); } renderer.render(scene, camera);
     if (qq) { gl.endQuery(tq.TIME_ELAPSED_EXT); pending.push(qq); while (pending.length && gl.getQueryParameter(pending[0], gl.QUERY_RESULT_AVAILABLE)) { const q0 = pending.shift(); if (!gl.getParameter(tq.GPU_DISJOINT_EXT)) push('gpu', gl.getQueryParameter(q0, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(q0); } }
