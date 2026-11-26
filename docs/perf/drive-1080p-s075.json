@@ -1,0 +1,83 @@
+{
+ "query": "auto&scale=0.75",
+ "size": [
+  1920,
+  1080
+ ],
+ "runs": [
+  {
+   "view": "drive-auto",
+   "frames": 900,
+   "draws": 118,
+   "tris": 110548,
+   "buffer": [
+    1440,
+    810
+   ],
+   "scale": 0.75,
+   "gpuTimer": true,
+   "laps": 0,
+   "kmh": 46.8,
+   "worstBuildsPerStep": 0,
+   "interval": {
+    "p50": 7.9,
+    "p95": 15.5,
+    "p99": 19.7
+   },
+   "cpu": {
+    "p50": 6.3,
+    "p95": 10,
+    "p99": 13
+   },
+   "sim": {
+    "p50": 0.3,
+    "p95": 2.2,
+    "p99": 4.6
+   },
+   "gpu": {
+    "p50": 5.2,
+    "p95": 5.71,
+    "p99": 6.15
+   },
+   "worstFrame": 35.1,
+   "t": 60
+  },
+  {
+   "view": "drive-auto",
+   "frames": 900,
+   "draws": 90,
+   "tris": 112340,
+   "buffer": [
+    1440,
+    810
+   ],
+   "scale": 0.75,
+   "gpuTimer": true,
+   "laps": 0,
+   "kmh": 50.9,
+   "worstBuildsPerStep": 0,
+   "interval": {
+    "p50": 7.2,
+    "p95": 15.9,
+    "p99": 24.9
+   },
+   "cpu": {
+    "p50": 5.6,
+    "p95": 10.1,
+    "p99": 14.6
+   },
+   "sim": {
+    "p50": 0,
+    "p95": 2.5,
+    "p99": 5.9
+   },
+   "gpu": {
+    "p50": 5.57,
+    "p95": 6.29,
+    "p99": 7.25
+   },
+   "worstFrame": 187.9,
+   "t": 120
+  }
+ ]
+}

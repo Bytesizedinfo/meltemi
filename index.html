@@ -11,6 +11,15 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="hud" hidden>
+  <div class="hud-road chip" id="h-road"></div>
+  <div class="hud-speed">
+    <div class="speed"><b id="h-speed">0</b><span>km/h</span></div>
+    <div class="rpm"><i id="h-rpm"></i></div>
+    <div class="gear">Gear <b id="h-gear">1</b></div>
+  </div>
+  <div class="hud-keys chip"><b>W A S D</b> or arrows: drive &nbsp; <b>Space</b>: handbrake &nbsp; <b>R</b>: back to the road</div>
+</div>
 <pre id="diag" hidden></pre>
 <script type="module" src="js/main.js"></script>
 </body>

@@ -36,6 +36,17 @@ Part of the 95th-percentile tail is scheduling jitter in headless Edge with the 
 | Off-view characters removed from the scene; their skeleton not walked by the renderer | Scene traversal cost about a third |
 | Separate materials for instanced meshes; lights on the pre-pass layer; reflection target rendered like the screen | Shader re-selection 15 % of CPU to about 1 % |
 
+## P2a driving core, 2026-11-26
+
+`index.html?auto&scale=0.75` at 1920x1080 (1440x810 buffer): grey-box island (terrain in three levels of detail, roads, sea), one car with the full handling model driven by the scripted driver round the 3.4 km test loop, physics ground streamed around the car. Two-minute soak (`drive-1080p-s075.json`):
+
+| Minute | Frame p50 | Frame p95 | Frame p99 | GPU p50 | Sim p50 / p95 | Draw calls |
+|---|---|---|---|---|---|---|
+| 1 | 7.9 ms | 15.5 ms | 19.7 ms | 5.2 ms | 0.3 / 2.2 ms | 118 |
+| 2 | 7.2 | 15.9 | 24.9 | 5.6 | 0.0 / 2.5 | 90 |
+
+Moving terrain-chunk building into a worker (`js/render/chunk_worker.js`) took the 99th percentile from 30 to 130 ms down to 20 to 25 ms; the physics reuses the worker's height grids. This is the cheap grey-box world, so these numbers are a floor: buildings, vegetation and water arrive in P2b.
+
 ## Next levers (for P2)
 
 - Dynamic resolution driven by the GPU timer.

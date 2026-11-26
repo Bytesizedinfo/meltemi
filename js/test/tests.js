@@ -8,6 +8,7 @@ import { P, SRC } from '../sim/params.js';
 import { makeRng, valueNoise } from '../sim/rng.js';
 import { useRapier, rapier, near, within } from './util.js';
 import { TESTS_VEHICLE } from './tests_vehicle.js';
+import { TESTS_WORLD } from './tests_world.js';
 export { useRapier, near, within };
 
 const CORE = [
@@ -64,7 +65,7 @@ const CORE = [
 ];
 
 // Test groups from later phases are appended here.
-const GROUPS = [CORE, TESTS_VEHICLE];
+const GROUPS = [CORE, TESTS_VEHICLE, TESTS_WORLD];
 export function addTests(list) { GROUPS.push(list); }
 const ALL = () => GROUPS.flat();
 

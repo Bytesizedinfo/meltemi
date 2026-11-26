@@ -19,6 +19,7 @@ register({
   bmw_abs: { t: 'BMW Technical Training: ABS fundamentals (slip held at 20 to 25 %, 2 to 15 cycles a second)', u: 'https://archive.org/download/BMWTechnicalTrainingDocuments/ST056%20Chassis%20Dynamics%20%28Archive%201%29/02%2520ABS%2520Fundamentals%25201-20-03.pdf' },
   jolt_engine: { t: 'Jolt Physics VehicleEngine: default torque curve 80 % at idle, 100 % at 2/3 range, 80 % at redline', u: 'https://raw.githubusercontent.com/jrouwe/JoltPhysics/master/Jolt/Physics/Vehicle/VehicleEngine.h' },
   fmvss135: { t: 'FMVSS 135: light-vehicle brake systems (stop from 100 km/h within 70 m)', u: 'https://www.ecfr.gov/current/title-49/subtitle-B/chapter-V/part-571/subpart-B/section-571.135' },
+  wiki_hillholder: { t: 'Wikipedia: Hill-holder (brakes hold a stopped car on a slope until the driver pulls away)', u: 'https://en.wikipedia.org/wiki/Hill-holder' },
   monster_car: { t: 'Marco Monster: Car Physics for Games (drivetrain structure, transmission efficiency about 0.7 to 0.9)', u: 'https://rsms.me/etc/car-physics/' },
 }, {
   // tyre
@@ -64,6 +65,8 @@ register({
   fmvss135_stop: S(70, 'm', 'fmvss135', 'maximum stopping distance from 100 km/h'),
   // keyboard driver aids (game design, not physical properties)
   steer_assist_grip: C(1.5, '', 'wiki_steer', 'speed-sensitive lock allows 1.5 x the kinematic angle for the grip limit, so the tyres (with understeer) set the limit, not the assist', [1.0, 1.6]),
+  hill_hold_brake: C(0.5, '', 'wiki_hillholder', 'share of full brake pressure applied by hill-hold', [0.3, 1.0]),
+  hill_hold_speed: C(0.8, 'm/s', 'wiki_hillholder', 'hill-hold engages below this speed with no pedal pressed', [0.3, 1.5]),
   steer_min_deg: C(4, 'deg', 'wiki_steer', 'smallest lock at very high speed', [2, 8]),
   steer_rate: C(2.2, 'rad/s', 'wiki_steer', 'road-wheel steering rate at standstill (lock to lock in about 0.6 s)', [1.2, 3.5]),
 });

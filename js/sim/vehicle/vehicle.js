@@ -48,7 +48,10 @@ export class Vehicle {
     if (this.gear > 0 && this.vf < 0.5 && inp.brake > 0.1 && inp.throttle < 0.05 && !inp.handbrake && inp.allowReverse !== false) { this.revTimer += dt; if (this.revTimer > 0.3) { this.gear = -1; this.revTimer = 0; } }
     else if (this.gear < 0 && this.vf > -0.5 && inp.throttle > 0.1 && inp.brake < 0.05) { this.revTimer += dt; if (this.revTimer > 0.3) { this.gear = 1; this.revTimer = 0; } }
     else this.revTimer = 0;
-    const throttle = this.gear < 0 ? inp.brake : inp.throttle, brake = this.gear < 0 ? inp.throttle : inp.brake;
+    const throttle = this.gear < 0 ? inp.brake : inp.throttle;
+    let brake = this.gear < 0 ? inp.throttle : inp.brake;
+    // hill-hold: with no pedal pressed and the car nearly stopped, the brakes hold it (so it does not roll away)
+    if (inp.throttle < 0.02 && inp.brake < 0.02 && Math.abs(this.vf) < pv('hill_hold_speed')) brake = Math.max(brake, pv('hill_hold_brake'));
 
     // --- steering: rate-limited, speed-sensitive, Ackermann ---
     const target = clamp(inp.steer, -1, 1) * this.maxSteer(Math.abs(this.vf));

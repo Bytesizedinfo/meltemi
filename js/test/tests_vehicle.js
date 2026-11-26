@@ -131,6 +131,19 @@ export const TESTS_VEHICLE = [
     },
   },
   {
+    name: 'car_hill_hold', tag: 'F', covers: ['hill_hold_brake', 'hill_hold_speed'],
+    async run() {
+      // 12 % grade, every control released: hill-hold keeps the car in place; it still pulls away under throttle
+      const R = await rapier(), world = makeWorld(R, 0.12), car = makeCar(R, world, { y: 0 });
+      car.input = { throttle: 0, brake: 1, steer: 0, handbrake: 1 }; run(world, car, 2);     // parked on the handbrake
+      car.input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 }; const p0 = { ...pos(car) }; run(world, car, 6);
+      const p1 = { ...pos(car) }, drift = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+      car.input = { throttle: 1, brake: 0, steer: 0, handbrake: 0 }; run(world, car, 3);
+      const climbed = pos(car).x - p1.x;
+      return { pass: drift < 0.05 && climbed > 3, info: { driftMetres: +drift.toFixed(3), climbedIn3s: +climbed.toFixed(1), grade: '12 %' } };
+    },
+  },
+  {
     name: 'car_creep_to_stop', tag: 'F', covers: [],
     async run() {
       // roll at walking pace, brake gently: the car must stop, and once the body's pitch rebound has settled (1.5 s,

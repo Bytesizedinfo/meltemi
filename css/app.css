@@ -1,4 +1,17 @@
-:root { color-scheme: dark; --ink: #0b1216; --paper: #f1ece1; }
-html, body { height: 100%; margin: 0; background: var(--ink); color: var(--paper); font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; overflow: hidden; }
+:root { color-scheme: dark; --ink: #0b1216; --paper: #f1ece1; --mute: #a3b3b5; --sea: #3cc4b9; --sun: #ffc45a;
+  --display: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif; --body: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+html, body { height: 100%; margin: 0; background: var(--ink); color: var(--paper); font: 14px/1.4 var(--body); overflow: hidden; }
 #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-#diag { position: fixed; left: 12px; bottom: 12px; right: 12px; max-height: 60%; overflow: auto; margin: 0; padding: 10px 12px; background: rgba(11, 18, 22, .82); border: 1px solid rgba(241, 236, 225, .25); border-radius: 4px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, .75); }
+.chip { background: rgba(11, 18, 22, .62); border: 1px solid rgba(241, 236, 225, .22); border-radius: 3px; padding: 6px 10px; }
+.hud-road { position: absolute; left: 16px; bottom: 16px; font: 600 13px var(--display); letter-spacing: .1em; text-transform: uppercase; }
+.hud-keys { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); font-size: 12px; color: var(--mute); white-space: nowrap; }
+.hud-keys b { color: var(--paper); }
+.hud-speed { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-family: var(--display); }
+.speed { display: flex; align-items: baseline; gap: 8px; line-height: 1; }
+.speed b { font-size: clamp(40px, 5vw, 64px); font-weight: 700; font-variant-numeric: tabular-nums; }
+.speed span, .gear { font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+.gear b { color: var(--paper); font-size: 18px; }
+.rpm { width: clamp(110px, 14vw, 180px); height: 6px; background: rgba(241, 236, 225, .2); border-radius: 3px; overflow: hidden; }
+.rpm i { display: block; height: 100%; width: 10%; background: linear-gradient(90deg, var(--sea), var(--sun)); }
+#diag { position: fixed; left: 12px; top: 54px; right: 12px; max-height: 60%; overflow: auto; margin: 0; padding: 8px 10px; background: rgba(11, 18, 22, .82); border: 1px solid rgba(241, 236, 225, .25); border-radius: 4px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
