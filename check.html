@@ -682,7 +682,7 @@ const CAST = [], DAY = ['harbour', 'drive', 'lane'];
 const PEDS = ['f02', 'm03', 'f09', 'm01', 'f15', 'm14', 'f17', 'm20'], OLDER = new Set(['m03', 'm14', 'f09']);
 const walkY = (z) => z > -16 ? B : B + 0.24 * ((-16 - z) / 1.5);
 sun.shadow.camera.layers.enable(1);
-let castLoaded = 0;
+let castLoaded = 0, castError = '';
 function cast(id, x, z, dx, dz, views, clip = 'idle', walk = null){
   if (DBG.has('nochars') && views.includes('stress')) return null;   // measurement switch
   const e = { id, x, z, dx, dz, views, clip, walk, c: null, acc: 0, near: true, slot: CAST.length % 3 };
@@ -696,7 +696,7 @@ function cast(id, x, z, dx, dz, views, clip = 'idle', walk = null){
     if (walk){ const sp = c.speeds.walk || 1.3, ts = Math.min(1.2, Math.max(0.8, walk.v / sp)); c.actions.walk.timeScale = ts; walk.v = sp * ts; }
     c.play(walk ? 'walk' : name, 0); c.update(rnd() * 4);
     placeCast(e); castShow(e); castLoaded++;
-  }).catch((err) => { console.error(err); castLoaded++; });
+  }).catch((err) => { console.error(err); castError = castError || String((err && err.message) || err); castLoaded++; });
   return e;
 }
 // Characters not in the current view are taken out of the scene graph entirely: hidden objects still cost a
@@ -1000,7 +1000,7 @@ function frame(now){
   if (frames === 12 || (frames > 20 && frames % 40 === 0)){
     const s = window.__perf.summary(), ready = castLoaded >= CAST.length;
     const line = `${s.interval.p50 ? 'frame ' + s.interval.p50 + ' ms (95%: ' + s.interval.p95 + ')' : 'warming up'} | GPU ${s.gpu.p50 ?? 'n/a'} ms | CPU ${s.cpu.p50 ?? '-'} ms | sim ${s.sim.p50 ?? '-'} ms | ${perfDraws} draws | ${Math.round(perfTris / 1000)}k tris | ${bw} x ${bh}`;
-    diag.textContent = (ready ? 'RENDER ok | ' : `loading people ${castLoaded}/${CAST.length} | `) + line + ' | ' + gpu;
+    diag.textContent = (castError ? `CHARACTERS FAILED: ${castError} | ` : '') + (ready ? 'RENDER ok | ' : `loading people ${castLoaded}/${CAST.length} | `) + line + ' | ' + gpu;
     const pe = document.getElementById('perf'); if (pe) pe.innerHTML = `Frame ${s.interval.p50 ?? '-'} ms &middot; 95% under ${s.interval.p95 ?? '-'} ms<br>GPU ${s.gpu.p50 ?? 'n/a'} ms &middot; ${perfDraws} draws`;
   }
 }
