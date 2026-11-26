@@ -92,7 +92,7 @@ export function createEnv({ renderer, scene, isl }) {
   water.renderOrder = 5; scene.add(water);
 
   const mcam = new THREE.PerspectiveCamera(), dir = new THREE.Vector3(), lightDir = new THREE.Vector3();
-  let state = null, lastEnvSun = null, nightAmount = 0, timeSec = 0;
+  let state = null, lastEnvSun = null, nightAmount = 0, timeSec = 0, reflFrame = 0;
   const api = {
     sun, water, sky, rt,
     get night() { return nightAmount; },
@@ -123,7 +123,9 @@ export function createEnv({ renderer, scene, isl }) {
     },
     resize(bw, bh) { waterU.uRes.value.set(bw, bh); rt.setSize(Math.max(2, bw >> 1), Math.max(2, bh >> 1)); },
     // mirrored pass into the reflection target: everything on layer 0 seen from below the sea surface
-    renderReflection(camera) {
+    // the mirrored pass runs every other frame; in between the sea shows the previous one (its waves blur it anyway)
+    renderReflection(camera, force = false) {
+      reflFrame++; if (!force && (reflFrame & 1)) return;
       // the pass leaves shadows as they are, so it waits for the first main pass to create the sun's shadow map
       // (before that, shadow-receiving materials bind a placeholder and ANGLE rejects their draws)
       if (!sun.shadow.map) return;

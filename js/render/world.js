@@ -109,8 +109,9 @@ ${sh.fragmentShader.replace('void main() {', `void main() {
   // detailed chunks are built by a worker; results arrive a frame or two later and replace the coarser mesh
   let worker = null, inFlight = 0;
   try { worker = new Worker(new URL('./chunk_worker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
-  let arrived = 0;
-  if (worker) { worker.onmessage = (e) => { inFlight--; arrived++; const d = e.data, c = chunks.get(d.ci + ',' + d.cj); if (!c) return; c.pending[d.lod] = false; if (!d.empty && !c.meshes[d.lod]) addMesh(c, d.lod, d); };
+  // results wait in `ready` until the next update
+  let arrived = 0, dirty = true, lastCi = null, lastCj = null; const ready = [];
+  if (worker) { worker.onmessage = (e) => { inFlight--; arrived++; ready.push(e.data); };
     worker.onerror = () => { worker = null; }; }
   const queue = [];
   const show = (c, lod) => { if (lod === c.shown) return; if (c.shown >= 0) c.meshes[c.shown].visible = false; if (lod >= 0) c.meshes[lod].visible = true; c.shown = lod; };
@@ -119,7 +120,11 @@ ${sh.fragmentShader.replace('void main() {', `void main() {
     // choose each near chunk's level of detail from its distance to the camera. `sync` builds everything wanted now
     // (used once at start-up so the first frame is complete); otherwise missing chunks are requested from the worker.
     update(cx, cz, sync = false) {
-      const ci = Math.floor(cx / CHUNK), cj = Math.floor(cz / CHUNK); queue.length = 0;
+      // terrain chunks are small (about 200 KB), and the physics wants the full-detail heights at once: add them all
+      while (ready.length) { const d = ready.shift(), c = chunks.get(d.ci + ',' + d.cj); if (c) { c.pending[d.lod] = false; if (!d.empty && !c.meshes[d.lod]) addMesh(c, d.lod, d); } dirty = true; }
+      const ci = Math.floor(cx / CHUNK), cj = Math.floor(cz / CHUNK);
+      if (!sync && !dirty && ci === lastCi && cj === lastCj) return;
+      dirty = !!(ready.length || inFlight); lastCi = ci; lastCj = cj; queue.length = 0;
       nearRect.value.set((ci - NEAR) * CHUNK, (cj - NEAR) * CHUNK, (ci + NEAR + 1) * CHUNK, (cj + NEAR + 1) * CHUNK);
       for (const c of chunks.values()) {
         const d = Math.max(Math.abs(c.i - ci), Math.abs(c.j - cj));

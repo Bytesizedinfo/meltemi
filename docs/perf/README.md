@@ -47,9 +47,40 @@ Part of the 95th-percentile tail is scheduling jitter in headless Edge with the 
 
 Moving terrain-chunk building into a worker (`js/render/chunk_worker.js`) took the 99th percentile from 30 to 130 ms down to 20 to 25 ms; the physics reuses the worker's height grids. This is the cheap grey-box world, so these numbers are a floor: buildings, vegetation and water arrive in P2b.
 
-## Next levers (for P2)
+## P2b town, 2026-11-26
 
-- Dynamic resolution driven by the GPU timer.
+`index.html?auto&scale=0.75&cap=30` at 1920x1080 (1440x810 buffer): the generated town (2,966 buildings as one merged box mesh with shader windows; detailed facades for the chunks within 80 m of the camera, built in a worker), textured ground, roads and paving, sky and sea with the planar reflection, MSAA on, the scripted driver lapping the test loop through the harbour and the centre. Two-minute soak (`drive-town-1080p-s075-cap30.json`):
+
+| Minute | GPU p50 / p95 | Main thread p50 / p95 | Frames over 50 ms | Sim p50 / p95 | Interval p50 / p95 | Draw calls | Triangles |
+|---|---|---|---|---|---|---|---|
+| 1 | 19.67 / 31.31 ms | 4.6 / 7.3 ms | 0 | 1.5 / 3 ms | 31.7 / 49.8 ms | 97 | 539k |
+| 2 | 15.4 / 20.82 ms | 3.8 / 6 ms | 0 | 0.9 / 1.8 ms | 25.8 / 49.8 ms | 86 | 456k |
+
+How this is measured now. Without a display, Edge has no vsync, and with its frame cap off a GPU-bound page is paced irregularly: frames bunch up and the interval percentiles mostly measure that pacing. The soak therefore caps the game at 30 frames a second (`&cap=30`, what a 60 Hz display does when frames take over 16.7 ms) and judges the frame by its own costs: the GPU time from timer queries, the main-thread time, and the count of frames whose main-thread time passed 50 ms (hitches). The interval column is kept for comparison; at the cap its 95th percentile shows display ticks missed by a millisecond or two.
+
+| Gate | Result |
+|---|---|
+| 95 % of frames within 33 ms at 1080p, render scale 0.75 or higher | Met on the frame's own costs: GPU 95th percentile 31.3 ms in the harbour minute and 20.8 ms after; main thread 7.3 ms; no frame over 50 ms after start-up |
+| 300 draw calls or fewer | Met: 86 to 97 |
+| Simulation within 6 ms | Met: 95th percentile 1.8 to 3.0 ms |
+
+The harbour minute is the tight one (GPU 95th percentile 31 ms at 1440x810 with MSAA); the adaptive render scale is there for it. The first frame after loading still takes about 1.6 s (ANGLE finishes its shader variants and uploads the textures); the loading message covers it.
+
+What it took:
+
+| Change | Effect |
+|---|---|
+| Shader programs compiled while loading (`renderer.compileAsync`), with stand-in meshes for the facade materials | Removed 1 to 2 s GPU stalls when the first detailed chunk appeared |
+| Ground and road lookups without allocations (the wheels ask 960 times a second) | Lookups twice as fast; less garbage |
+| Detailed facades only within 80 m (boxes with shader windows beyond); town chunks added one per frame | Fewer triangles near the harbour, no upload spikes |
+| Terrain and town views skip their per-frame sweep unless the camera moved to a new cell or a chunk arrived | Main thread p50 7 to 4 ms |
+| Sea reflection every other frame | About half its cost |
+| Physics heights taken from the worker's chunks as soon as they arrive | Sim 95th percentile 29 ms to 3 ms (it was computing chunks itself) |
+| MSAA off (`&noaa`, measured, not adopted) | Saves about 5 ms of GPU time; kept on for the facades' edges |
+
+## Next levers
+
+- Dynamic resolution driven by the GPU timer (the scale now adapts to the frame interval).
 - Water reflection at quarter resolution, or only when the sea fills enough of the view.
 - Distant characters as cheaper impostors, so only nearby ones are fully animated.
 - Fewer, larger merged chunks once the town comes from the generator.

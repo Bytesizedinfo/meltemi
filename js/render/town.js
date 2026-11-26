@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import { CHUNK } from '../sim/world/town.js';
 import { PAL, SHUTC, DOORC, FRAMEC, LITW, chunkFacades } from './facades.js';
 
-const MAXDET = 16, RING = 1;
+// detailed facades for the chunks within DETAIL_R metres of the camera (one to five of the 128 m chunks); boxes beyond
+const MAXDET = 16, RING = 1, DETAIL_R = 80;
 const ROOF = [0.42, 0.36, 0.31];
 
 function canvasTex(w, h, draw, srgb = true) {
@@ -116,6 +117,10 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * step(vRank, uLit) * uNight;');
   };
   const MATS = { wall: wallMat, trim: trimMat, shut: shutMat, glass: glassMat, rail: railMat };
+  // one tiny mesh per facade material, far under the island, so renderer.compileAsync builds their programs while
+  // loading (otherwise they compile when the first detailed chunk appears, a stall of a second or more on Iris Xe)
+  const warm = Object.values(MATS).map((mat) => { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute([0, -500, 0, 0.1, -500, 0, 0, -500, 0.1], 3)); gg.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2)); gg.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3)); gg.setAttribute('aRank', new THREE.Float32BufferAttribute([0, 0, 0], 1));
+    const m = new THREE.Mesh(gg, mat); m.receiveShadow = true; m.frustumCulled = false; m.layers.set(2); scene.add(m); return m; });
 
   // ---- detailed chunks ----
   const byChunk = new Map(), key = (i, j) => i + ',' + j;
@@ -133,10 +138,10 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     }
     c.verts = c.meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0);
   };
-  let worker = null, inFlight = 0, arrivedN = 0; const buildMs = [];
+  let worker = null, inFlight = 0, arrivedN = 0, lastKey = null, dirty = true; const buildMs = [], ready = [];
   try { worker = new Worker(new URL('./town_worker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
   if (worker) {
-    worker.onmessage = (e) => { inFlight--; arrivedN++; const d = e.data, c = chunks.get(key(d.ci, d.cj)); buildMs.push(Math.round(d.ms)); if (!c) return; c.pending = false; addChunk(c, d.parts); };
+    worker.onmessage = (e) => { inFlight--; arrivedN++; buildMs.push(Math.round(e.data.ms)); if (buildMs.length > 16) buildMs.shift(); ready.push(e.data); };
     worker.onerror = (e) => { console.warn('town worker failed, building facades on the main thread', e.message); worker = null; inFlight = 0; for (const c of chunks.values()) c.pending = false; };
   }
   let reflecting = false, shownKeys = [];
@@ -150,8 +155,17 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     boxes, count: nb,
     update(x, z) {
       frameNo++;
-      const ci = Math.floor(x / CHUNK), cj = Math.floor(z / CHUNK), want = [];
-      for (let di = -RING; di <= RING; di++) for (let dj = -RING; dj <= RING; dj++) { const k = key(ci + di, cj + dj); if (byChunk.has(k)) want.push([ci + di, cj + dj, Math.abs(di) + Math.abs(dj)]); }
+      // one arrived chunk per frame (spreads the uploads); otherwise nothing to do until the camera changes chunk
+      if (ready.length) { const d = ready.shift(), c = chunks.get(key(d.ci, d.cj)); if (c && !c.meshes) { c.pending = false; addChunk(c, d.parts); } dirty = true; }
+      const ci = Math.floor(x / CHUNK), cj = Math.floor(z / CHUNK), here = key(Math.floor(x / 16), Math.floor(z / 16));
+      if (!dirty && here === lastKey) return;
+      lastKey = here; dirty = !!(ready.length || inFlight || !worker);
+      const want = [];
+      for (let di = -RING; di <= RING; di++) for (let dj = -RING; dj <= RING; dj++) {
+        const i = ci + di, j = cj + dj, k = key(i, j); if (!byChunk.has(k)) continue;
+        const dx = Math.max(i * CHUNK - x, 0, x - (i + 1) * CHUNK), dz = Math.max(j * CHUNK - z, 0, z - (j + 1) * CHUNK), d = Math.hypot(dx, dz);
+        if (d < DETAIL_R) want.push([i, j, d]);
+      }
       want.sort((a, b) => a[2] - b[2]);
       shownKeys = []; const wantSet = new Set();
       for (const [i, j] of want) {
@@ -174,6 +188,7 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     arrived: () => arrivedN,
     setLights(darkness, share) { night.value = darkness; lit.value = share; },
     reflect(on) { reflecting = on; applyDet(); },
+    warmed() { for (const m of warm) { scene.remove(m); m.geometry.dispose(); } warm.length = 0; },
     stats() { let shown = 0, verts = 0; for (const c of chunks.values()) if (c.meshes && c.meshes[0] && c.meshes[0].visible) { shown++; verts += c.verts; } return { detailedChunks: shown, detailedVerts: verts, pending: inFlight, facadeBuildMs: buildMs.slice(-8) }; },
   };
 }

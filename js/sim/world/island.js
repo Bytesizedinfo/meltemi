@@ -108,7 +108,8 @@ export function buildIsland(spec) {
   // lanes (a second generation), curving gently and stopping short of the shore, of slopes over 16 % and of other
   // streets (14 m apart, so a row of houses fits between). Procida has 42 km of drivable road (research report).
   const laneRng = makeRng(spec.seed * 7 + 3), zones = spec.zones || [];
-  const zoneW = (x, z) => { let w = 0, best = null; for (const Z of zones) { const d = Math.hypot(x - Z.x, z - Z.z), v = d < Z.r * 0.75 ? 1 : d < Z.r ? 1 - (d - Z.r * 0.75) / (Z.r * 0.25) : 0; if (v > w) { w = v; best = Z; } } return { w, Z: best }; };
+  let ZW = 0;   // weight of the zone zoneAt last returned
+  const zoneAt = (x, z) => { let w = 0, best = null; for (let i = 0; i < zones.length; i++) { const Z = zones[i], dx = x - Z.x, dz = z - Z.z, d = Math.sqrt(dx * dx + dz * dz), v = d < Z.r * 0.75 ? 1 : d < Z.r ? 1 - (d - Z.r * 0.75) / (Z.r * 0.25) : 0; if (v > w) { w = v; best = Z; } } ZW = w; return best; };
   const OCC = 16, occ = new Map(), ok = (i, j) => i * 92821 + j;
   const occAdd = (x, z, id) => { const k = ok(Math.floor(x / OCC), Math.floor(z / OCC)); if (!occ.has(k)) occ.set(k, []); occ.get(k).push(x, z, id); };
   const occNear = (x, z, d, skip) => { const i0 = Math.floor((x - d) / OCC), i1 = Math.floor((x + d) / OCC), j0 = Math.floor((z - d) / OCC), j1 = Math.floor((z + d) / OCC);
@@ -125,7 +126,7 @@ export function buildIsland(spec) {
         while (s < r.length - 18) {
           if (side > 0) { const near = starts.find((t) => Math.abs(t - s) < 12); if (near !== undefined) s = near; }
           const k = r.pts.findIndex(p => p.s >= s); if (k < 1) break;
-          const p = r.pts[k], q = r.pts[k - 1], L = Math.hypot(p.x - q.x, p.z - q.z) || 1, { w, Z } = zoneW(p.x, p.z);
+          const p = r.pts[k], q = r.pts[k - 1], L = Math.hypot(p.x - q.x, p.z - q.z) || 1, Z = zoneAt(p.x, p.z), w = ZW;
           if (w < minW || junctions.some((J) => Math.hypot(J.x - p.x, J.z - p.z) < J.r + 10)) { s += 18; continue; }
           // the road's normal, (-tz, tx) times the side; the step direction is (sin ang, cos ang)
           let ang = Math.atan2(-(p.z - q.z) / L * side, (p.x - q.x) / L * side) + laneRng.range(-0.18, 0.18);
@@ -133,7 +134,7 @@ export function buildIsland(spec) {
           for (let step = 0; step < maxSteps; step++) {
             ang += laneRng.range(-0.07, 0.07);
             const nx = x + Math.sin(ang) * 6, nz = z + Math.cos(ang) * 6, h = natural(nx, nz);
-            if (h < 2.2 || zoneW(nx, nz).w < 0.12 || Math.abs(h - hPrev) > 6 * 0.16) break;
+            if (h < 2.2 || (zoneAt(nx, nz), ZW) < 0.12 || Math.abs(h - hPrev) > 6 * 0.16) break;
             if (occNear(nx, nz, 14, step < 4 ? r.id : null) || occNear(nx, nz, 14, null) && step >= 4) break;
             x = nx; z = nz; hPrev = h; pts.push([x, z]);
           }
@@ -176,40 +177,49 @@ export function buildIsland(spec) {
     const i0 = Math.floor((Math.min(p.x, q.x) - reach) / CELL), i1 = Math.floor((Math.max(p.x, q.x) + reach) / CELL), j0 = Math.floor((Math.min(p.z, q.z) - reach) / CELL), j1 = Math.floor((Math.max(p.z, q.z) + reach) / CELL);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const kk = key(i, j); if (!grid.has(kk)) grid.set(kk, []); grid.get(kk).push(ri, k); }
   }));
-  const road = (x, z) => {
-    const list = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!list) return null;
-    let best = null;
+  // the nearest carriageway (by distance beyond its edge) is written into RQ: no allocation on the hot paths
+  const RQ = { r: null, k: 0, t: 0, d: 0, excess: Infinity };
+  const roadQuery = (x, z) => {
+    RQ.r = null; RQ.excess = Infinity;
+    const list = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!list) return false;
     for (let n = 0; n < list.length; n += 2) {
-      const r = roads[list[n]], p = r.pts[list[n + 1]], q = r.pts[list[n + 1] + 1];
+      const r = roads[list[n]], k = list[n + 1], p = r.pts[k], q = r.pts[k + 1];
       const dx = q.x - p.x, dz = q.z - p.z, L2 = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / L2));
-      const px = p.x + dx * t, pz = p.z + dz * t, d = Math.hypot(x - px, z - pz);
-      const excess = d - r.width / 2;           // compare by distance beyond the carriageway edge
-      if (!best || excess < best.excess) { const L = Math.sqrt(L2); best = { road: r, dist: d, excess, y: p.y + (q.y - p.y) * t, s: p.s + (q.s - p.s) * t, tangent: { x: dx / L, z: dz / L } }; }
+      const ex = x - p.x - dx * t, ez = z - p.z - dz * t, d = Math.sqrt(ex * ex + ez * ez), excess = d - r.width / 2;
+      if (excess < RQ.excess) { RQ.r = r; RQ.k = k; RQ.t = t; RQ.d = d; RQ.excess = excess; }
     }
-    return best;
+    return RQ.r !== null;
+  };
+  const roadY = () => { const p = RQ.r.pts[RQ.k], q = RQ.r.pts[RQ.k + 1]; return p.y + (q.y - p.y) * RQ.t; };
+  const road = (x, z) => {
+    if (!roadQuery(x, z)) return null;
+    const r = RQ.r, p = r.pts[RQ.k], q = r.pts[RQ.k + 1], t = RQ.t, dx = q.x - p.x, dz = q.z - p.z, L = Math.sqrt(dx * dx + dz * dz) || 1;
+    return { road: r, dist: RQ.d, excess: RQ.excess, y: p.y + (q.y - p.y) * t, s: p.s + (q.s - p.s) * t, tangent: { x: dx / L, z: dz / L } };
   };
 
   // ---- final ground: natural terrain graded into roads (flat carriageway, 1 m shoulder, 12 m embankment) ----
   const JC = 64, jgrid = new Map();
   for (const J of junctions) { const R = J.r + 12; for (let i = Math.floor((J.x - R) / JC); i <= Math.floor((J.x + R) / JC); i++) for (let j = Math.floor((J.z - R) / JC); j <= Math.floor((J.z + R) / JC); j++) { const kk = key(i, j); if (!jgrid.has(kk)) jgrid.set(kk, []); jgrid.get(kk).push(J); } }
+  let JD = 0;   // distance to the junction junctionAt last returned
   const junctionAt = (x, z) => {
     const list = jgrid.get(key(Math.floor(x / JC), Math.floor(z / JC))); if (!list) return null;
-    let best = null; for (const J of list) { const d = Math.hypot(x - J.x, z - J.z); if (d < J.r + 12 && (!best || d - J.r < best.d - best.J.r)) best = { J, d }; }
-    return best;
+    let best = null, bd = 0;
+    for (let i = 0; i < list.length; i++) { const J = list[i], dx = x - J.x, dz = z - J.z, d = Math.sqrt(dx * dx + dz * dz); if (d < J.r + 12 && (!best || d - J.r < bd - best.r)) { best = J; bd = d; } }
+    JD = bd; return best;
   };
   const height = (x, z) => {
-    const n = natural(x, z), r = road(x, z), j = junctionAt(x, z);
-    let w = 0, y = n;
-    if (r) { w = 1 - sstep(1, 13, r.excess); y = r.y; }
-    if (j) { const wj = 1 - sstep(j.J.r, j.J.r + 12, j.d); if (wj > w) { w = wj; y = discY(j.J, x, z); } }
+    const n = natural(x, z); let w = 0, y = n;
+    if (roadQuery(x, z)) { w = 1 - sstep(1, 13, RQ.excess); y = roadY(); }
+    const J = junctionAt(x, z);
+    if (J) { const wj = 1 - sstep(J.r, J.r + 12, JD); if (wj > w) { w = wj; y = discY(J, x, z); } }
     return n + (y - n) * w;
   };
-  const paved = (x, z) => { const j = junctionAt(x, z); return j && j.d < j.J.r ? j.J.surface : null; };
+  const paved = (x, z) => { const J = junctionAt(x, z); return J && JD < J.r ? J.surface : null; };
   // inside a dense settlement core the open ground is paved with volcanic stone slabs (lanes, yards, small squares)
-  const coreW = (x, z) => { const { w, Z } = zoneW(x, z); return Z && Z.infill && natural(x, z) > 1.2 ? Math.min(1, Math.max(0, (w - 0.5) / 0.1)) : 0; };
+  const coreW = (x, z) => { const Z = zoneAt(x, z), w = ZW; return Z && Z.infill && natural(x, z) > 1.2 ? Math.min(1, Math.max(0, (w - 0.5) / 0.1)) : 0; };
   const core = (x, z) => coreW(x, z) > 0.5;
   const surface = (x, z) => {
-    const r = road(x, z); if (r && r.excess < 0.2) return r.road.surface;
+    if (roadQuery(x, z) && RQ.excess < 0.2) return RQ.r.surface;
     const pj = paved(x, z); if (pj) return pj;
     if (core(x, z)) return 'cobble';
     const h = height(x, z), th = Math.atan2(z, x), gentle = tab(GT, th);
@@ -219,7 +229,7 @@ export function buildIsland(spec) {
   };
   // cheap surface lookup for wheels: road surface on a carriageway, sand on low gentle shores, otherwise earth
   const groundSurface = (x, z) => {
-    const r = road(x, z); if (r && r.excess < 0.2) return r.road.surface;
+    if (roadQuery(x, z) && RQ.excess < 0.2) return RQ.r.surface;
     const pj = paved(x, z); if (pj) return pj;
     if (core(x, z)) return 'cobble';
     if (tab(BT, Math.atan2(z, x)) > 0.5 && coastDist(x, z) < 60 && natural(x, z) < 2.5) return 'sand';

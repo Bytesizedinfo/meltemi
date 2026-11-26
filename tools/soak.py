@@ -2,6 +2,9 @@
 percentiles once a minute (from the page's window.__perf ring buffer of the last 900 frames).
 Serve the repo first:  python -I tools/serve.py 8951 .
 Usage: python -I tools/soak.py "<query>" [seconds=300] [width=1920] [height=1080] [--page=check.html] [--out=result.json]
+The game page (index.html) takes &cap=30: frames are then paced at 30 a second, and the measures that hold on this
+laptop are gpu (timer queries, the GPU's own time per frame), cpu (main-thread time per frame) and frames over 50 ms
+(hitches). With the frame-rate limit off, "frame" intervals include the browser's pacing of a GPU-bound page.
   e.g. python -I tools/soak.py "view=stress&scale=0.75" 300 1920 1080"""
 import sys, time, json
 from playwright.sync_api import sync_playwright
@@ -29,9 +32,9 @@ with sync_playwright() as p:
         s = pg.evaluate("() => window.__perf.summary()")
         s['t'] = round(time.time() - t0)
         results.append(s)
-        print("t=%4ds | frame p50 %s p95 %s p99 %s ms | gpu p50 %s p95 %s | cpu p50 %s | sim p50 %s p95 %s | draws %s | %sk tris | buffer %s" % (
+        print("t=%4ds | frame p50 %s p95 %s p99 %s ms | gpu p50 %s p95 %s | cpu p50 %s p95 %s, frames over 50 ms %s | sim p50 %s p95 %s | draws %s | %sk tris | buffer %s" % (
             s['t'], s['interval']['p50'], s['interval']['p95'], s['interval']['p99'], s['gpu']['p50'], s['gpu']['p95'],
-            s['cpu']['p50'], s['sim']['p50'], s['sim']['p95'], s['draws'], round(s['tris'] / 1000), s['buffer']), flush=True)
+            s['cpu']['p50'], s['cpu']['p95'], s.get('cpuOver50', '-'), s['sim']['p50'], s['sim']['p95'], s['draws'], round(s['tris'] / 1000), s['buffer']), flush=True)
         if 'refl' in s: print("        cpu by pass p50: reflection %s, pre-pass %s, main %s ms" % (s['refl']['p50'], s['pre']['p50'], s['main']['p50']), flush=True)
     b.close()
 if errs: print('page errors:', errs[:3])
