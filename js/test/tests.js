@@ -6,13 +6,9 @@
 //   covers: ids from params.js whose sourced behaviour the test asserts
 import { P, SRC } from '../sim/params.js';
 import { makeRng, valueNoise } from '../sim/rng.js';
-
-// Rapier is injected so the pure sim never imports it by a bare name (Node cannot resolve the page's importmap).
-let RAPIER = null;
-export function useRapier(r) { RAPIER = r; }
-
-export const near = (a, b, tol) => Math.abs(a - b) <= tol;
-export const within = (a, lo, hi) => a >= lo && a <= hi;
+import { useRapier, rapier, near, within } from './util.js';
+import { TESTS_VEHICLE } from './tests_vehicle.js';
+export { useRapier, near, within };
 
 const CORE = [
   {
@@ -53,7 +49,7 @@ const CORE = [
   {
     name: 'rapier_freefall', tag: 'V',
     async run() {
-      if (!RAPIER) return { pass: false, info: { error: 'Rapier not injected' } };
+      const RAPIER = await rapier();
       const drop = () => {
         const w = new RAPIER.World({ x: 0, y: -P.g.v, z: 0 }); w.timestep = 1 / 60;
         const b = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 10, 0));
@@ -68,7 +64,7 @@ const CORE = [
 ];
 
 // Test groups from later phases are appended here.
-const GROUPS = [CORE];
+const GROUPS = [CORE, TESTS_VEHICLE];
 export function addTests(list) { GROUPS.push(list); }
 const ALL = () => GROUPS.flat();
 
