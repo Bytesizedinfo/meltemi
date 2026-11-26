@@ -1,5 +1,6 @@
 // Rapier adapter for js/sim/vehicle/vehicle.js. RAPIER is passed in (the page loads it through the import map,
 // the Node tests import the vendored file directly).
+import { GROUND_ONLY } from './buildings.js';
 // The body origin is the centre of mass; mass and principal inertia come from the spec (roll about x, yaw about y,
 // pitch about z), and the box collider is massless so it does not change them.
 export function createVehicleBody(RAPIER, world, spec, pos, yaw = 0, surfaceAt = null) {
@@ -20,7 +21,8 @@ export function createVehicleBody(RAPIER, world, spec, pos, yaw = 0, surfaceAt =
     state() { const v = rb.linvel(), b = gBias(); return { p: rb.translation(), q: rb.rotation(), v: { x: v.x + b.x, y: v.y + b.y, z: v.z + b.z }, w: rb.angvel() }; },
     castDown(o, d, L) {
       ray.origin = o; ray.dir = d;
-      const hit = world.castRayAndGetNormal(ray, L, true, undefined, undefined, undefined, rb);
+      // the wheels look for the ground only: a wheel against a wall must not climb the building's collider
+      const hit = world.castRayAndGetNormal(ray, L, true, undefined, GROUND_ONLY, undefined, rb);
       if (!hit) return null;
       const p = { x: o.x + d.x * hit.timeOfImpact, y: o.y + d.y * hit.timeOfImpact, z: o.z + d.z * hit.timeOfImpact };
       return { dist: hit.timeOfImpact, normal: hit.normal, surface: surfaceAt ? surfaceAt(p.x, p.z, hit.collider) : (hit.collider.surface || 'asphalt') };

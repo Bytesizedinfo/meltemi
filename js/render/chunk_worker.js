@@ -9,6 +9,6 @@ onmessage = (e) => {
   const { ci, cj, lod, n } = e.data, a = chunkArrays(isl, ci, cj, n);
   if (!a) { postMessage({ ci, cj, lod, empty: true }); return; }
   // copy the views into their own buffers so they can be transferred
-  const P = a.P.slice(), N = a.N.slice(), K = a.K.slice();
-  postMessage({ ci, cj, lod, P, N, K, I: a.I, H: a.H }, [P.buffer, N.buffer, K.buffer, a.I.buffer, a.H.buffer]);
+  const P = a.P.slice(), N = a.N.slice(), K = a.K.slice(), U = a.U.slice(), A = a.A.slice();
+  postMessage({ ci, cj, lod, P, N, K, U, A, I: a.I, H: a.H }, [P.buffer, N.buffer, K.buffer, U.buffer, A.buffer, a.I.buffer, a.H.buffer]);
 };

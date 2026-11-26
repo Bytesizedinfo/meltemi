@@ -4,7 +4,7 @@
 //   isl.surface(x, z) 'asphalt' | 'cobble' | 'earth' | 'sand' | 'rock'
 //   isl.road(x, z)    nearest road within reach: { road, dist, y, t, tangent } or null
 //   isl.roads         [{ id, name, width, surface, limit, pts: [{x, z, y, s}], length }]
-import { fbm } from '../rng.js';
+import { fbm, makeRng } from '../rng.js';
 
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // closest point of a road's centreline to (x, z): distance and the road's height there
@@ -61,7 +61,7 @@ export function buildIsland(spec) {
   };
 
   // ---- roads: resample, take natural heights, smooth, limit grade ----
-  const roads = spec.roads.map((r) => {
+  const prepRoad = (r) => {
     const pts = [];
     for (let i = 0; i < r.pts.length - 1; i++) {
       const [x0, z0] = r.pts[i], [x1, z1] = r.pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(L / 4));
@@ -75,28 +75,99 @@ export function buildIsland(spec) {
     const ys = pts.map(p => p.y), W = 6;
     pts.forEach((p, i) => { let a = 0, n = 0; for (let k = -W; k <= W; k++) { const j = i + k; if (j >= 0 && j < pts.length) { a += ys[j]; n++; } } p.y = Math.max(r.minY ?? 0.8, a / n); });
     return { ...r, pts, length: s };
-  });
-  // Junctions: wherever a road ends on another road. Each is a level, paved disc, so turning paths stay on the
-  // surface. Roads are finished in spec order: the first road through a junction sets its height, and every road's
-  // points within the junction's plateau are pinned to it; grades are then limited around the pins.
-  const junctions = [], PLATEAU = 14;
-  roads.forEach((r) => { for (const e of [r.pts[0], r.pts[r.pts.length - 1]]) {
-    const others = roads.filter((o) => o !== r && projectOnRoad(o, e.x, e.z).d < 6); if (!others.length) continue;
-    if (junctions.some((j) => Math.hypot(j.x - e.x, j.z - e.z) < 8)) continue;
-    junctions.push({ x: e.x, z: e.z, y: null, r: Math.max(r.width, ...others.map((o) => o.width)) / 2 + 6, surface: 'asphalt' });
-  } });
-  roads.forEach((r) => {
-    const P = r.pts;
-    for (const J of junctions) {
-      const near = P.filter((p) => Math.hypot(p.x - J.x, p.z - J.z) < PLATEAU); if (!near.length) continue;
-      if (J.y === null) J.y = near.reduce((a, p) => (Math.hypot(p.x - J.x, p.z - J.z) < Math.hypot(a.x - J.x, a.z - J.z) ? p : a)).y;
-      for (const p of near) { p.y = J.y; p.pinned = true; }
-    }
+  };
+  const mainRoads = spec.roads.map(prepRoad);
+  const limitGrade = (P) => {
     for (let it = 0; it < 3; it++) {
       for (let i = 1; i < P.length; i++) if (!P[i].pinned) { const m = spec.maxGrade * (P[i].s - P[i - 1].s); P[i].y = Math.min(Math.max(P[i].y, P[i - 1].y - m), P[i - 1].y + m); }
       for (let i = P.length - 2; i >= 0; i--) if (!P[i].pinned) { const m = spec.maxGrade * (P[i + 1].s - P[i].s); P[i].y = Math.min(Math.max(P[i].y, P[i + 1].y - m), P[i + 1].y + m); }
     }
+  };
+  // Junctions between main roads, wherever one ends on another: level paved discs, so turning paths stay on the
+  // surface. Main roads are finished in spec order: the first road through a junction sets its height, each member
+  // road's points within the plateau are pinned to it, and grades are then limited around the pins.
+  const junctions = [], PLATEAU = 14;
+  mainRoads.forEach((r) => { for (const e of [r.pts[0], r.pts[r.pts.length - 1]]) {
+    const others = mainRoads.filter((o) => o !== r && projectOnRoad(o, e.x, e.z).d < 6); if (!others.length) continue;
+    const ids = [r.id, ...others.map((o) => o.id)], ex = junctions.find((j) => Math.hypot(j.x - e.x, j.z - e.z) < 8);
+    if (ex) { for (const id of ids) if (!ex.members.includes(id)) ex.members.push(id); continue; }
+    junctions.push({ x: e.x, z: e.z, y: null, gx: 0, gz: 0, r: Math.max(r.width, ...others.map((o) => o.width)) / 2 + 6, surface: 'asphalt', members: ids });
+  } });
+  mainRoads.forEach((r) => {
+    const P = r.pts;
+    for (const J of junctions) {
+      if (!J.members.includes(r.id)) continue;
+      const near = P.filter((p) => Math.hypot(p.x - J.x, p.z - J.z) < PLATEAU); if (!near.length) continue;
+      if (J.y === null) J.y = near.reduce((a, p) => (Math.hypot(p.x - J.x, p.z - J.z) < Math.hypot(a.x - J.x, a.z - J.z) ? p : a)).y;
+      for (const p of near) { p.y = J.y; p.pinned = true; }
+    }
+    limitGrade(P);
   });
+
+  // ---- secondary streets: lanes branch off the main roads inside the settlement zones (fishbone), then off those
+  // lanes (a second generation), curving gently and stopping short of the shore, of slopes over 16 % and of other
+  // streets (14 m apart, so a row of houses fits between). Procida has 42 km of drivable road (research report).
+  const laneRng = makeRng(spec.seed * 7 + 3), zones = spec.zones || [];
+  const zoneW = (x, z) => { let w = 0, best = null; for (const Z of zones) { const d = Math.hypot(x - Z.x, z - Z.z), v = d < Z.r * 0.75 ? 1 : d < Z.r ? 1 - (d - Z.r * 0.75) / (Z.r * 0.25) : 0; if (v > w) { w = v; best = Z; } } return { w, Z: best }; };
+  const OCC = 16, occ = new Map(), ok = (i, j) => i * 92821 + j;
+  const occAdd = (x, z, id) => { const k = ok(Math.floor(x / OCC), Math.floor(z / OCC)); if (!occ.has(k)) occ.set(k, []); occ.get(k).push(x, z, id); };
+  const occNear = (x, z, d, skip) => { const i0 = Math.floor((x - d) / OCC), i1 = Math.floor((x + d) / OCC), j0 = Math.floor((z - d) / OCC), j1 = Math.floor((z + d) / OCC);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const L = occ.get(ok(i, j)); if (!L) continue; for (let n = 0; n < L.length; n += 3) if (L[n + 2] !== skip && Math.hypot(L[n] - x, L[n + 1] - z) < d) return true; } return false; };
+  for (const r of mainRoads) for (const p of r.pts) occAdd(p.x, p.z, r.id);
+  const PRE = ['Via', 'Vico', 'Traversa', 'Salita', 'Vicolo', 'Via'], NAMES = ['San Leonardo', 'dei Pescatori', 'Santa Margherita', 'delle Reti', 'San Rocco', 'del Carmine', 'Libertà', 'del Porto', 'Sant’Antonio', 'delle Vigne', 'dei Limoni', 'San Michele', 'Madonna della Grazia', 'del Pozzo', 'dei Gozzi', 'Scotti', 'Marina Piccola', 'del Monte', 'delle Ginestre', 'Solchiaro', 'San Giacomo', 'dei Fichi', 'della Chiesa', 'del Belvedere'];
+  const lanes = [];
+  const grow = (parents, minW, spacing, maxSteps) => {
+    const born = [];
+    for (const r of parents) {
+      const starts = [];   // where lanes left this parent: a lane on the far side within 12 m starts at the same point (a crossroads)
+      for (const side of [-1, 1]) {
+        let s = 18 + laneRng.next() * 20;
+        while (s < r.length - 18) {
+          if (side > 0) { const near = starts.find((t) => Math.abs(t - s) < 12); if (near !== undefined) s = near; }
+          const k = r.pts.findIndex(p => p.s >= s); if (k < 1) break;
+          const p = r.pts[k], q = r.pts[k - 1], L = Math.hypot(p.x - q.x, p.z - q.z) || 1, { w, Z } = zoneW(p.x, p.z);
+          if (w < minW || junctions.some((J) => Math.hypot(J.x - p.x, J.z - p.z) < J.r + 10)) { s += 18; continue; }
+          // the road's normal, (-tz, tx) times the side; the step direction is (sin ang, cos ang)
+          let ang = Math.atan2(-(p.z - q.z) / L * side, (p.x - q.x) / L * side) + laneRng.range(-0.18, 0.18);
+          let x = p.x, z = p.z, hPrev = natural(x, z); const pts = [[x, z]], id = `lane_${lanes.length + born.length}`;
+          for (let step = 0; step < maxSteps; step++) {
+            ang += laneRng.range(-0.07, 0.07);
+            const nx = x + Math.sin(ang) * 6, nz = z + Math.cos(ang) * 6, h = natural(nx, nz);
+            if (h < 2.2 || zoneW(nx, nz).w < 0.12 || Math.abs(h - hPrev) > 6 * 0.16) break;
+            if (occNear(nx, nz, 14, step < 4 ? r.id : null) || occNear(nx, nz, 14, null) && step >= 4) break;
+            x = nx; z = nz; hPrev = h; pts.push([x, z]);
+          }
+          if (pts.length >= 7) {
+            const old = Z && Z.kind === 'old', cob = old || laneRng.next() < 0.45;
+            const lane = { id, name: `${laneRng.pick(PRE)} ${laneRng.pick(NAMES)}`, width: old ? 3.8 : 4.4, surface: cob ? 'cobble' : 'asphalt', limit: 30, pts, lane: true, parent: r.id };
+            born.push(lane); starts.push(s); for (const [lx, lz] of pts) occAdd(lx, lz, id);
+          }
+          s += spacing[0] + laneRng.next() * (spacing[1] - spacing[0]);
+        }
+      }
+    }
+    return born;
+  };
+  // A lane leaves its finished parent at a junction that follows the parent's slope (a tilted disc, as on any
+  // hillside street): the disc's height and gradient come from the parent's graded profile, the lane's points on
+  // the disc are pinned to it, and the lane's own grade is limited from there. The disc covers both carriageways
+  // plus 1.5 m corner fillets, as at a town-street corner.
+  const attach = (lane, parent) => {
+    const P = parent.pts, e = lane.pts[0];
+    let k = 0, bd = Infinity; P.forEach((p, i) => { const d = Math.hypot(p.x - e.x, p.z - e.z); if (d < bd) { bd = d; k = i; } });
+    const a = P[Math.max(0, k - 2)], b = P[Math.min(P.length - 1, k + 2)], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, slope = (b.y - a.y) / Math.max(b.s - a.s, 1e-6);
+    let J = junctions.find((j) => Math.hypot(j.x - e.x, j.z - e.z) < 1);
+    if (!J) { J = { x: P[k].x, z: P[k].z, y: P[k].y, gx: slope * (b.x - a.x) / L, gz: slope * (b.z - a.z) / L, r: (parent.width + lane.width) / 2 + 1.5, surface: parent.surface, members: [parent.id] }; junctions.push(J); }
+    J.members.push(lane.id);
+    for (const p of lane.pts) if (Math.hypot(p.x - J.x, p.z - J.z) < J.r + 2) { p.y = J.y + J.gx * (p.x - J.x) + J.gz * (p.z - J.z); p.pinned = true; }
+    limitGrade(lane.pts);
+  };
+  const byId = new Map(mainRoads.map((r) => [r.id, r]));
+  const gen1 = grow(mainRoads, 0.4, [42, 70], 28).map(prepRoad); for (const l of gen1) { attach(l, byId.get(l.parent)); byId.set(l.id, l); } lanes.push(...gen1);
+  const gen2 = grow(gen1, 0.55, [38, 60], 16).map(prepRoad); for (const l of gen2) { attach(l, byId.get(l.parent)); byId.set(l.id, l); } lanes.push(...gen2);
+  const roads = [...mainRoads, ...lanes];
+  // height of a junction's disc at (x, z): level for main junctions, tilted with the parent road for lane junctions
+  const discY = (J, x, z) => J.y + J.gx * (x - J.x) + J.gz * (z - J.z);
 
   // ---- spatial index of road segments ----
   const CELL = 32, grid = new Map(), key = (i, j) => i * 100003 + j;
@@ -119,18 +190,28 @@ export function buildIsland(spec) {
   };
 
   // ---- final ground: natural terrain graded into roads (flat carriageway, 1 m shoulder, 12 m embankment) ----
-  const junctionAt = (x, z) => { for (const J of junctions) { const d = Math.hypot(x - J.x, z - J.z); if (d < J.r + 12) return { J, d }; } return null; };
+  const JC = 64, jgrid = new Map();
+  for (const J of junctions) { const R = J.r + 12; for (let i = Math.floor((J.x - R) / JC); i <= Math.floor((J.x + R) / JC); i++) for (let j = Math.floor((J.z - R) / JC); j <= Math.floor((J.z + R) / JC); j++) { const kk = key(i, j); if (!jgrid.has(kk)) jgrid.set(kk, []); jgrid.get(kk).push(J); } }
+  const junctionAt = (x, z) => {
+    const list = jgrid.get(key(Math.floor(x / JC), Math.floor(z / JC))); if (!list) return null;
+    let best = null; for (const J of list) { const d = Math.hypot(x - J.x, z - J.z); if (d < J.r + 12 && (!best || d - J.r < best.d - best.J.r)) best = { J, d }; }
+    return best;
+  };
   const height = (x, z) => {
     const n = natural(x, z), r = road(x, z), j = junctionAt(x, z);
     let w = 0, y = n;
     if (r) { w = 1 - sstep(1, 13, r.excess); y = r.y; }
-    if (j) { const wj = 1 - sstep(j.J.r, j.J.r + 12, j.d); if (wj > w) { w = wj; y = j.J.y; } }
+    if (j) { const wj = 1 - sstep(j.J.r, j.J.r + 12, j.d); if (wj > w) { w = wj; y = discY(j.J, x, z); } }
     return n + (y - n) * w;
   };
   const paved = (x, z) => { const j = junctionAt(x, z); return j && j.d < j.J.r ? j.J.surface : null; };
+  // inside a dense settlement core the open ground is paved with volcanic stone slabs (lanes, yards, small squares)
+  const coreW = (x, z) => { const { w, Z } = zoneW(x, z); return Z && Z.infill && natural(x, z) > 1.2 ? Math.min(1, Math.max(0, (w - 0.5) / 0.1)) : 0; };
+  const core = (x, z) => coreW(x, z) > 0.5;
   const surface = (x, z) => {
     const r = road(x, z); if (r && r.excess < 0.2) return r.road.surface;
     const pj = paved(x, z); if (pj) return pj;
+    if (core(x, z)) return 'cobble';
     const h = height(x, z), th = Math.atan2(z, x), gentle = tab(GT, th);
     if (h < 2.5 && tab(BT, th) > 0.5 && coastDist(x, z) < 60) return 'sand';
     const sl = Math.hypot(height(x + 1, z) - height(x - 1, z), height(x, z + 1) - height(x, z - 1)) / 2;
@@ -140,10 +221,11 @@ export function buildIsland(spec) {
   const groundSurface = (x, z) => {
     const r = road(x, z); if (r && r.excess < 0.2) return r.road.surface;
     const pj = paved(x, z); if (pj) return pj;
+    if (core(x, z)) return 'cobble';
     if (tab(BT, Math.atan2(z, x)) > 0.5 && coastDist(x, z) < 60 && natural(x, z) < 2.5) return 'sand';
     return 'earth';
   };
   const spawnRoad = roads.find(r => r.id === spec.spawn.road), si = Math.floor(spawnRoad.pts.length * spec.spawn.at);
   const sp = spawnRoad.pts[si], sq = spawnRoad.pts[si + 1];
-  return { spec, roads, junctions, natural, height, surface, groundSurface, road, coastDist, spawn: { x: sp.x, z: sp.z, y: sp.y, yaw: Math.atan2(-(sq.z - sp.z), sq.x - sp.x) } };
+  return { spec, roads, junctions, discY, core, coreW, natural, height, surface, groundSurface, road, coastDist, spawn: { x: sp.x, z: sp.z, y: sp.y, yaw: Math.atan2(-(sq.z - sp.z), sq.x - sp.x) } };
 }

@@ -40,16 +40,32 @@ export const ISLAND = {
       pts: [[103, -847], [80, -740], [40, -620], [0, -480], [-30, -340], [-25, -180], [0, -20]] },
     { id: 'via_chiaia', name: 'Via Chiaia', width: 6.0, surface: 'asphalt', limit: 50,
       pts: [[0, -20], [40, 120], [90, 260], [120, 400], [120, 520], [95, 620], [60, 690]] },
+    // routed with tools/route_road.mjs: a straight climb up the old town's mesa needed a 37 m cutting at 12 %, so the
+    // road winds round the hill's east flank and comes onto the top from the north-east
     { id: 'salita_terra', name: 'Salita Terra Alta', width: 5.0, surface: 'cobble', limit: 30,
-      pts: [[0, -20], [150, -60], [300, -130], [430, -230], [540, -330], [640, -430], [720, -510], [770, -560]] },
+      pts: [[0, -20], [150, -60], [300, -130], [430, -230], [458, -252], [482, -276], [522, -300], [570, -324], [610, -340], [658, -340], [690, -332], [730, -332], [770, -348], [810, -364], [842, -388], [866, -436], [866, -484], [842, -508], [818, -532], [770, -560]] },
+    // routed with tools/route_road.mjs across the plateau north of Monte di Mezzo (the old line over the hill needed
+    // an 18 m cutting and then a 17 m embankment across the valley beyond)
     { id: 'via_faro', name: 'Via del Faro', width: 6.0, surface: 'asphalt', limit: 50,
-      pts: [[0, -20], [-180, 20], [-380, 60], [-600, 70], [-820, 40], [-1040, 0], [-1250, -20], [-1400, -35], [-1500, -45]] },
+      pts: [[0, -20], [-32, -24], [-72, -40], [-120, -40], [-176, -48], [-320, -48], [-464, -48], [-584, -48], [-632, -24], [-680, 0], [-728, 24], [-768, 40], [-820, 40], [-1040, 0], [-1250, -20], [-1400, -35], [-1500, -45]] },
     { id: 'via_ovest', name: 'Via Ovest', width: 6.0, surface: 'asphalt', limit: 50,
       pts: [[-820, 40], [-800, -180], [-760, -400], [-720, -600], [-660, -780], [-640, -880]] },
+    // routed with tools/route_road.mjs west of the old town's hill (the old line along its flank needed a 30 m cutting);
+    // it ends on the Salita below the climb
     { id: 'via_marina_est', name: 'Via Marina Est', width: 6.0, surface: 'asphalt', limit: 50,
-      pts: [[376, -835], [470, -800], [560, -720], [600, -610], [590, -480], [560, -390], [540, -330]] },   // joins the Salita lower down: a 12 % road cannot reach the higher junction
+      pts: [[376, -835], [388, -799], [388, -775], [380, -743], [356, -695], [356, -655], [380, -607], [404, -559], [428, -511], [452, -463], [476, -415], [500, -367], [524, -335], [546, -312]] },
   ],
   maxGrade: 0.12,
+  // settlement zones: building density (chance a lot is built), storeys, setback from the carriageway (m) and
+  // whether back rows and infill fill the space behind the road frontage. Outside every zone: scattered houses.
+  zones: [
+    { name: 'Marina Grande', x: 160, z: -800, r: 330, density: 0.96, floors: [2, 4], setback: 0.4, infill: true, shops: true, kind: 'harbour' },
+    { name: 'Terra Alta', x: 700, z: -500, r: 240, density: 0.95, floors: [3, 4], setback: 0.3, infill: true, kind: 'old' },
+    { name: 'Centro', x: -10, z: -80, r: 280, density: 0.85, floors: [2, 3], setback: 0.6, infill: true, shops: true, kind: 'town' },
+    { name: 'Via Roma', x: 30, z: -470, r: 230, density: 0.8, floors: [2, 3], setback: 0.6, infill: true, kind: 'town' },
+    { name: 'Chiaia', x: 90, z: 560, r: 220, density: 0.75, floors: [2, 3], setback: 0.8, infill: false, kind: 'village' },
+  ],
+  rural: { density: 0.3, floors: [1, 2], setback: 2.5 },
   spawn: { road: 'via_marina', at: 0.68 },
   // test loop: harbour front -> Via Roma -> Via del Faro -> Via Ovest -> back along the cliff road to the harbour
   testLoop: [

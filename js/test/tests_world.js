@@ -9,6 +9,11 @@ import { createVehicleBody } from '../phys/vehicle_body.js';
 import { supermini } from '../sim/vehicle/specs.js';
 import { Vehicle } from '../sim/vehicle/vehicle.js';
 import { Driver, lanePath, cornerSpeed } from '../sim/driver.js';
+import { dayOfYear, utcOffset, sunTimes, noonElevation, islandSun } from '../sim/sun.js';
+import { buildTown, packTown } from '../sim/world/town.js';
+import { TOWN as BAKED } from '../../data/town.js';
+import { asleepShare, litWindowShare } from '../sim/daily.js';
+import { createBuildingColliders } from '../phys/buildings.js';
 
 register({
   wiki_procida: { t: 'Wikipedia (it): Isola di Procida (area 4.26 km2, highest point 91 m)', u: 'https://it.wikipedia.org/wiki/Isola_di_Procida' },
@@ -23,8 +28,17 @@ register({
   road_max_grade: C(0.12, '', 'dm6792', 'ESTIMATE: design limit for island roads; the standard\'s tables were not read', [0.08, 0.16]),
 });
 
-let ISL = null;
+register({
+  osm_procida_town: { t: 'Research report: Procida building and street measures derived from OpenStreetMap via Overpass (about 1 m error)', u: 'https://www.openstreetmap.org/' },
+}, {
+  procida_footprint: S([5.0, 8.1], 'm', 'osm_procida_town', 'median building footprint, short side x long side'),
+  procida_dense_ha: S([44, 74], 'buildings, % coverage', 'osm_procida_town', 'densest one-hectare cell'),
+  procida_street_gap: S([3.2, 6.5, 9.1], 'm', 'osm_procida_town', 'gap between facing buildings on car streets: 10th percentile, median, 75th percentile'),
+});
+
+let ISL = null, TOWN = null;
 const island = () => ISL || (ISL = buildIsland(ISLAND));
+const town = () => TOWN || (TOWN = buildTown(island()));
 
 function landStats(isl, step) {
   const out = [];
@@ -126,6 +140,77 @@ export const TESTS_WORLD = [
     },
   },
   {
+    name: 'town_footprints', tag: 'S', covers: ['procida_footprint'],
+    run() {
+      const B = town().buildings, sh = B.map(b => Math.min(b.w, b.d)).sort((a, b) => a - b), lg = B.map(b => Math.max(b.w, b.d)).sort((a, b) => a - b);
+      const ms = sh[sh.length >> 1], ml = lg[lg.length >> 1], [rs, rl] = pv('procida_footprint');
+      return { pass: B.length > 400 && Math.abs(ms - rs) / rs < 0.25 && Math.abs(ml - rl) / rl < 0.25, info: { buildings: B.length, medianShort: +ms.toFixed(2), medianLong: +ml.toFixed(2), procida: [rs, rl] } };
+    },
+  },
+  {
+    name: 'town_densest_hectare', tag: 'S', covers: ['procida_dense_ha'],
+    run() {
+      // slide a 100 m square in 20 m steps; count buildings by centre and estimate coverage by sampling footprints
+      const T = town(), B = T.buildings; let best = { n: 0 };
+      for (let x = -1500; x < 1500; x += 20) for (let z = -1000; z < 1000; z += 20) {
+        const inside = B.filter(b => b.x >= x && b.x < x + 100 && b.z >= z && b.z < z + 100); if (inside.length > best.n) best = { n: inside.length, x, z, inside };
+      }
+      let cov = 0, N = 0; const near = B.filter(b => Math.abs(b.x - (best.x + 50)) < 70 && Math.abs(b.z - (best.z + 50)) < 70);
+      const inRect = (b, px, pz) => { const c = Math.cos(b.yaw), s = Math.sin(b.yaw), dx = px - b.x, dz = pz - b.z, u = dx * c - dz * s, v = dx * s + dz * c; return Math.abs(u) <= b.w / 2 && Math.abs(v) <= b.d / 2; };
+      for (let x = best.x; x < best.x + 100; x += 2) for (let z = best.z; z < best.z + 100; z += 2) { N++; if (near.some(b => inRect(b, x + 1, z + 1))) cov++; }
+      const pct = 100 * cov / N, [rn, rc] = pv('procida_dense_ha');
+      return { pass: best.n >= rn * 0.6 && best.n <= rn * 1.35 && pct >= rc * 0.6 && pct <= rc * 1.15, info: { buildings: best.n, coveragePct: +pct.toFixed(1), procida: [rn, rc], at: [best.x, best.z] } };
+    },
+  },
+  {
+    name: 'town_no_overlaps', tag: 'F', covers: [],
+    run() {
+      // no two footprints overlap; no footprint touches a carriageway, a junction or the sea
+      const isl = island(), T = town(), B = T.buildings; let pairs = 0, onRoad = 0, wet = 0;
+      for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) { const a = B[i], b = B[j]; if (Math.hypot(a.x - b.x, a.z - b.z) < 20 && T.overlap(a, b, 0)) pairs++; }
+      for (const b of B) { for (const [x, z] of T.corners(b, 0)) { const r = isl.road(x, z); if (r && r.excess < 0) onRoad++; if (isl.natural(x, z) <= 0) wet++; } }
+      return { pass: pairs === 0 && onRoad === 0 && wet === 0, info: { overlappingPairs: pairs, cornersOnRoads: onRoad, cornersInSea: wet } };
+    },
+  },
+  {
+    name: 'town_street_gap', tag: 'S', covers: ['procida_street_gap'],
+    run() {
+      // in the dense zones, walk the car streets; where buildings face each other within 15 m, measure the gap
+      const isl = island(), T = town(), B = T.buildings, gaps = [];
+      const firstHit = (x, z, nx, nz) => { for (let t = 0; t < 15; t += 0.25) { const px = x + nx * t, pz = z + nz * t; for (const b of B) { if (Math.abs(b.x - px) > 10 || Math.abs(b.z - pz) > 10) continue; const c = Math.cos(b.yaw), s = Math.sin(b.yaw), dx = px - b.x, dz = pz - b.z; if (Math.abs(dx * c - dz * s) <= b.w / 2 && Math.abs(dx * s + dz * c) <= b.d / 2) return t; } } return null; };
+      for (const r of isl.roads) for (let i = 2; i < r.pts.length - 2; i += 1) {
+        const p = r.pts[i], q = r.pts[i + 1], L = Math.hypot(q.x - p.x, q.z - p.z) || 1, nx = -(q.z - p.z) / L, nz = (q.x - p.x) / L;
+        if (!ISLAND.zones.some(Z => Math.hypot(p.x - Z.x, p.z - Z.z) < Z.r * 0.7 && Z.density > 0.8)) continue;
+        const a = firstHit(p.x, p.z, nx, nz), b = firstHit(p.x, p.z, -nx, -nz); if (a !== null && b !== null) gaps.push(a + b);
+      }
+      gaps.sort((x, y) => x - y); const g = (f) => gaps[Math.floor(f * (gaps.length - 1))], [r10, rm, r75] = pv('procida_street_gap');
+      return { pass: gaps.length > 30 && g(0.5) >= rm * 0.75 && g(0.5) <= rm * 1.35, info: { samples: gaps.length, p10: +g(0.1).toFixed(1), median: +g(0.5).toFixed(1), p75: +g(0.75).toFixed(1), procida: [r10, rm, r75] } };
+    },
+  },
+  {
+    name: 'sun_naples_solstices', tag: 'S', covers: ['naples_jun_sun', 'naples_dec_sun'],
+    run() {
+      // NOAA equations at Naples (40.85 N, 14.27 E) against timeanddate's published times for both 2026 solstices
+      const lat = 40.85, lon = 14.27, out = [];
+      let ok = true;
+      for (const [m, d, id] of [[6, 21, 'naples_jun_sun'], [12, 21, 'naples_dec_sun']]) {
+        const doy = dayOfYear(2026, m, d), tz = utcOffset(2026, m, d), { rise, set } = sunTimes(doy, lat, lon, tz), noon = noonElevation(doy, lat, lon, tz), [r0, s0, n0] = pv(id);
+        out.push({ date: `2026-${m}-${d}`, tz, rise: +rise.toFixed(1), riseRef: r0, set: +set.toFixed(1), setRef: s0, noonDeg: +noon.toFixed(2), noonRef: n0 });
+        if (Math.abs(rise - r0) > 2 || Math.abs(set - s0) > 2 || Math.abs(noon - n0) > 0.3) ok = false;
+      }
+      return { pass: ok, info: { minutesAndDegrees: out, tolerance: '2 min, 0.3 deg' } };
+    },
+  },
+  {
+    name: 'sun_direction_frame', tag: 'V', covers: ['island_lat', 'island_lon'],
+    run() {
+      // morning sun is in the east (+x), noon sun in the south (+z), evening sun in the west (-x)
+      const m = islandSun(2026, 6, 21, 8 * 60), n = islandSun(2026, 6, 21, 13 * 60 + 20), e = islandSun(2026, 6, 21, 19 * 60);
+      const ok = m.dir.x > 0.5 && n.dir.z > 0 && Math.abs(n.dir.x) < 0.15 && e.dir.x < -0.5 && n.elevation > 70;
+      return { pass: ok, info: { morning: [m.dir.x, m.dir.z].map(v => +v.toFixed(2)), noon: [n.dir.x, n.dir.z, +n.elevation.toFixed(1)].map(v => +(+v).toFixed(2)), evening: [e.dir.x, e.dir.z].map(v => +v.toFixed(2)) } };
+    },
+  },
+  {
     name: 'roads_on_land_and_quay_level', tag: 'F', covers: [],
     run() {
       // no road point is out at sea, and the harbour front round the bay is a level quay
@@ -166,8 +251,54 @@ export const TESTS_WORLD = [
     run() {
       // on every carriageway the ground equals the road profile, and the car's surface lookup reads the road surface
       const isl = island(); let worst = 0, wrongSurface = 0, n = 0;
-      for (const r of isl.roads) for (let i = 0; i < r.pts.length; i += 5) { const p = r.pts[i], g = isl.height(p.x, p.z); worst = Math.max(worst, Math.abs(g - p.y)); if (isl.surface(p.x, p.z) !== r.surface) wrongSurface++; n++; }
+      for (const r of isl.roads) for (let i = 0; i < r.pts.length; i += 5) { const p = r.pts[i], g = isl.height(p.x, p.z); worst = Math.max(worst, Math.abs(g - p.y));
+        if (isl.junctions.some(J => Math.hypot(J.x - p.x, J.z - p.z) < J.r + 8)) continue;   // at junctions the wider road's surface rightly wins
+        if (isl.surface(p.x, p.z) !== r.surface) wrongSurface++; n++; }
       return { pass: worst < 0.05 && wrongSurface <= n * 0.03, info: { worstGap: +worst.toFixed(3), wrongSurface, samples: n } };
+    },
+  },
+  {
+    name: 'town_bake_current', tag: 'F', covers: [],
+    run() {
+      // the copy the game loads (data/town.js) must match what the generator makes now: run tools/bake_town.mjs
+      const fresh = packTown(town()).rows, baked = BAKED.rows; let diff = 0;
+      for (let i = 0; i < Math.max(fresh.length, baked.length); i++) if (JSON.stringify(fresh[i]) !== JSON.stringify(baked[i])) diff++;
+      return { pass: diff === 0, info: { fresh: fresh.length, baked: baked.length, differingRows: diff, fix: diff ? 'node tools/bake_town.mjs' : undefined } };
+    },
+  },
+  {
+    name: 'daily_sleep_and_lights', tag: 'S', covers: ['it_asleep_by_hour', 'night_sleep_hold', 'lit_per_awake'],
+    run() {
+      // the survey's hourly shares come back exactly at the sampled hours; between 00:00 and the hold hour the night
+      // share holds; lit windows follow the share awake
+      const T = pv('it_asleep_by_hour'), exact = T.every(([h, v]) => Math.abs(asleepShare(h * 60) * 100 - v) < 1e-6);
+      const hold = Math.abs(asleepShare(pv('night_sleep_hold') * 60 - 30) * 100 - T[0][1]) < 1e-6;
+      const lit = [21, 23.5, 2].map((h) => +litWindowShare(h * 60).toFixed(3)), order = lit[0] > lit[1] && lit[1] > lit[2];
+      const match = Math.abs(litWindowShare(20 * 60) - pv('lit_per_awake') * (1 - 0.051)) < 1e-9;
+      return { pass: exact && hold && order && match, info: { exactAtSurveyHours: exact, nightHold: hold, litShareAt21_2330_02: lit } };
+    },
+  },
+  {
+    name: 'buildings_stop_cars', tag: 'F', covers: [],
+    async run() {
+      // drive straight at a building on flat ground: the chassis must stop at the wall, the wheels must not climb it
+      // (their rays look for the ground only) and the car must stay on its wheels
+      const R = await rapier(), world = new R.World({ x: 0, y: -pv('g'), z: 0 }); world.timestep = 1 / 60;
+      const ground = world.createRigidBody(R.RigidBodyDesc.fixed()); world.createCollider(R.ColliderDesc.cuboid(150, 0.5, 150).setTranslation(0, -0.5, 0).setFriction(0.9), ground);
+      const b = { x: 0, z: 0, yaw: 0.35, w: 10, d: 8, y0: -0.35, height: 9.5, chunk: [0, 0] }, walls = createBuildingColliders(R, world, [b], 1); walls.update(0, 0);
+      const spec = supermini(), body = createVehicleBody(R, world, spec, { x: -45, y: spec.cgHeight + 0.05, z: 0.5 }, 0, () => 'asphalt'), car = new Vehicle(spec, body);
+      car.input = { throttle: 0, brake: 1, steer: 0, handbrake: 1 }; for (let i = 0; i < 60; i++) { car.step(1 / 60); world.step(); }
+      const c = Math.cos(b.yaw), s = Math.sin(b.yaw); let inside = false, maxY = 0, minUp = 1, impactKmh = 0, prevV = 0;
+      car.input = { throttle: 1, brake: 0, steer: 0, handbrake: 0 };
+      for (let i = 0; i < 60 * 10; i++) {
+        car.step(1 / 60); world.step();
+        const p = body.rb.translation(), q = body.rb.rotation(), v = body.rb.linvel(), dx = p.x - b.x, dz = p.z - b.z, u = dx * c - dz * s, w = dx * s + dz * c;
+        if (Math.abs(u) < b.w / 2 - 0.2 && Math.abs(w) < b.d / 2 - 0.2) inside = true;
+        maxY = Math.max(maxY, p.y); minUp = Math.min(minUp, 1 - 2 * (q.x * q.x + q.z * q.z));
+        const sp = Math.hypot(v.x, v.z); if (prevV - sp > 3) impactKmh = Math.max(impactKmh, prevV * 3.6); prevV = sp;
+      }
+      const end = body.rb.translation(); world.free();
+      return { pass: !inside && impactKmh > 20 && maxY < spec.cgHeight + 1.0 && minUp > 0.5, info: { impactKmh: +impactKmh.toFixed(1), stoppedAtX: +end.x.toFixed(2), wentInside: inside, maxCgHeight: +maxY.toFixed(2), minUpright: +minUp.toFixed(2) } };
     },
   },
 ];
