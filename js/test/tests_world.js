@@ -17,6 +17,7 @@ import { createBuildingColliders } from '../phys/buildings.js';
 import { createWalker } from '../game/foot.js';
 import { chunkFlora, footprintIndex, SPECIES } from '../sim/world/flora.js';
 import { unpackTown } from '../sim/world/town.js';
+import { placeLamps, lampLevel } from '../sim/world/lamps.js';
 
 register({
   wiki_procida: { t: 'Wikipedia (it): Isola di Procida (area 4.26 km2, highest point 91 m)', u: 'https://it.wikipedia.org/wiki/Isola_di_Procida' },
@@ -347,6 +348,25 @@ export const TESTS_WORLD = [
       const [l0, l1] = pv('lemon_per_ha'), [o0, o1] = pv('olive_per_ha');
       const pass = n > 2000 && Object.values(bad).every((v) => v === 0) && lemonHa >= l0 && lemonHa <= l1 && oliveHa >= o0 && oliveHa <= o1 && vineHa >= pv('vine_per_ha') && Object.keys(count).length >= 6;
       return { pass, info: { plants: n, bySpecies: count, problems: bad, lemonsPerHa: Math.round(lemonHa), olivesPerHa: Math.round(oliveHa), vinesPerHa: vineHa } };
+    },
+  },
+  {
+    name: 'lamps_layout', tag: 'S', covers: ['lux_p', 'lamp_cct', 'lamp_spacing_ratio', 'lamp_dim', 'lamp_dim_after', 'pole_h', 'bracket_h'],
+    run() {
+      // lamps stand only in the settlements, never on a junction, at least 3.7 x their height apart along a street;
+      // brightness classes P1 (harbour front), P2 (main streets), P4 (lanes); output cut by 30 % from midnight;
+      // 3000 K is warm (red over green over blue)
+      const isl = island(), L = placeLamps(isl, footprintIndex(unpackTown(BAKED))), P = pv('lux_p');
+      let tooClose = 0, onDisc = 0, outside = 0;
+      const zones = ISLAND.zones, inZone = (l) => zones.some((Z) => Math.hypot(l.x - Z.x, l.z - Z.z) < Z.r);
+      for (let i = 0; i < L.length; i++) {
+        const l = L[i]; if (!inZone(l)) outside++; if (isl.junctions.some((J) => Math.hypot(l.x - J.x, l.z - J.z) < J.r)) onDisc++;
+        for (let j = i + 1; j < L.length; j++) { const m = L[j]; if (m.wall === l.wall && m.h === l.h && Math.hypot(l.x - m.x, l.z - m.z) < pv('lamp_spacing_ratio') * l.h * 0.5) tooClose++; }
+      }
+      const classes = [...new Set(L.map((l) => l.lux))].sort((a, b) => b - a);
+      const k = (T) => { const t = T / 100; return [255, 99.47 * Math.log(t) - 161.12, 138.52 * Math.log(t - 10) - 305.04]; }, [r, g, b] = k(pv('lamp_cct'));
+      const pass = L.length > 200 && tooClose === 0 && onDisc === 0 && outside === 0 && classes.join() === [P[0], P[1], P[3]].join() && lampLevel(60) === 1 - pv('lamp_dim') && lampLevel(22 * 60) === 1 && L.every((l) => l.h === (l.wall ? pv('bracket_h') : pv('pole_h'))) && r > g && g > b;
+      return { pass, info: { lamps: L.length, poles: L.filter((l) => !l.wall).length, wallBrackets: L.filter((l) => l.wall).length, luxClasses: classes, tooClose, onDisc, outsideSettlements: outside, levelAt0100: lampLevel(60), levelAt2200: lampLevel(1320) } };
     },
   },
 ];
