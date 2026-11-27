@@ -36,6 +36,52 @@ function compact(geo) {
   return g;
 }
 
+
+// Remove every triangle whose material name matches `re` (weapons, helmets) and the vertices only they used; groups are rebuilt.
+function dropMaterials(geo, mats, re) {
+  const idx = geo.index.array, keepTris = [], newGroups = [], remap = new Int32Array(geo.attributes.position.count).fill(-1);
+  let n = 0;
+  for (const gr of geo.groups) {
+    if (re.test(mats[gr.materialIndex].name)) { console.log(`compact drop ${mats[gr.materialIndex].name}: ${gr.count / 3} triangles`); continue; }
+    const start = keepTris.length;
+    for (let i = gr.start; i < gr.start + gr.count; i++) { const v = idx[i]; if (remap[v] < 0) remap[v] = n++; keepTris.push(remap[v]); }
+    newGroups.push({ start, count: keepTris.length - start, materialIndex: gr.materialIndex });
+  }
+  const g = new THREE.BufferGeometry();
+  for (const name of Object.keys(geo.attributes)) {
+    const a = geo.attributes[name], out = new a.array.constructor(n * a.itemSize);
+    for (let v = 0; v < remap.length; v++) if (remap[v] >= 0) for (let k = 0; k < a.itemSize; k++) out[remap[v] * a.itemSize + k] = a.array[v * a.itemSize + k];
+    g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize, a.normalized));
+  }
+  g.setIndex(keepTris); for (const gr of newGroups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+  return g;
+}
+
+// Drop keyframes that linear interpolation (slerp for rotations) reproduces within a tolerance: Ramer-Douglas-Peucker over time.
+// Tolerance is radians for rotation tracks and centimetres for the root position track. Keeps the first and last key.
+function simplifyTrack(t, tol) {
+  const n = t.times.length, isQ = t.ValueTypeName === 'quaternion', k = isQ ? 4 : 3, v = t.values, keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion();
+  const err = (lo, hi, i) => {
+    const f = (t.times[i] - t.times[lo]) / ((t.times[hi] - t.times[lo]) || 1);
+    if (isQ) {
+      qa.fromArray(v, lo * 4); qb.fromArray(v, hi * 4); qa.slerp(qb, f); qc.fromArray(v, i * 4);
+      return 2 * Math.acos(Math.min(1, Math.abs(qa.dot(qc))));
+    }
+    let e = 0; for (let c = 0; c < 3; c++) e = Math.max(e, Math.abs(v[lo * 3 + c] + (v[hi * 3 + c] - v[lo * 3 + c]) * f - v[i * 3 + c])); return e;
+  };
+  const stack = [[0, n - 1]];
+  while (stack.length) {
+    const [lo, hi] = stack.pop(); if (hi - lo < 2) continue;
+    let worst = -1, we = tol; for (let i = lo + 1; i < hi; i++) { const e = err(lo, hi, i); if (e > we) { we = e; worst = i; } }
+    if (worst >= 0) { keep[worst] = 1; stack.push([lo, worst], [worst, hi]); }
+  }
+  const times = [], values = [];
+  for (let i = 0; i < n; i++) if (keep[i]) { times.push(t.times[i]); for (let c = 0; c < k; c++) values.push(v[i * k + c]); }
+  return new t.constructor(t.name, times, values);
+}
+
 const q = new URLSearchParams(location.search), diag = document.getElementById('diag');
 const PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const manager = new THREE.LoadingManager();
@@ -71,6 +117,7 @@ async function main() {
       o.geometry.deleteAttribute('color');   // the source vertex colours are not meant for shading
       const before = o.geometry.attributes.position.count, groupsBefore = o.geometry.groups.length;
       o.geometry = compact(o.geometry);
+      if (q.has('drop')) o.geometry = dropMaterials(o.geometry, [].concat(o.material), new RegExp(q.get('drop'), 'i'));
       console.log(`compact ${o.name}: ${before} -> ${o.geometry.attributes.position.count} vertices, ${groupsBefore} -> ${o.geometry.groups.length} groups`);
       if (q.has('atlas')) {
         // Pack body, head and opacity textures into one 2x2 atlas (tools/textures.py --atlas) so the avatar is one draw call.
@@ -78,7 +125,7 @@ async function main() {
         const mats = [].concat(o.material), uv = o.geometry.attributes.uv, idx = o.geometry.index.array, done = new Uint8Array(uv.count);
         let lo = Infinity, hi = -Infinity;
         for (const gr of o.geometry.groups) {
-          const name = mats[gr.materialIndex].name, cell = /_head$/.test(name) ? [1, 0] : /_opacity$/.test(name) ? [0, 1] : [0, 0];
+          const name = mats[gr.materialIndex].name, cell = /_head$/.test(name) ? [1, 0] : /_opacity$/.test(name) ? [0, 1] : /(equ\w*ment|hat)$/.test(name) ? [1, 1] : [0, 0];
           for (let i = gr.start; i < gr.start + gr.count; i++) {
             const v = idx[i]; if (done[v]) continue; done[v] = 1;
             const u0 = uv.getX(v), v0 = uv.getY(v); lo = Math.min(lo, u0, v0); hi = Math.max(hi, u0, v0);
@@ -96,7 +143,7 @@ async function main() {
     return toB64(await exportGLB(fbx, []));
   }
   if (mode === 'anims') {
-    const names = (q.get('names') || '').split(','), clips = [], meta = {};
+    const names = (q.get('names') || '').split(','), clips = [], meta = {}, keep = new Set((q.get('keep') || '').split(','));
     let root = null;
     for (let i = 0; i < ins.length; i++) {
       const fbx = await load(ins[i]);
@@ -112,10 +159,11 @@ async function main() {
           // the avatar stands along the largest-extent axis; travel is the net displacement in the other two
           const dur = t.times[n - 1] - t.times[0] || 1; const d = [dx, dy, dz];
           const travel = Math.hypot(dx, dy, dz); speed = travel / dur; meta[names[i]] = { travel: d.map((x) => +x.toFixed(2)), duration: +dur.toFixed(3) };
-          if (travel > 5) { for (let k = 0; k < n; k++) { const a = (t.times[k] - t.times[0]) / dur; v[k * 3] -= dx * a; v[k * 3 + 1] -= dy * a; v[k * 3 + 2] -= dz * a; } }
+          if (travel > 5 && !keep.has(names[i])) { for (let k = 0; k < n; k++) { const a = (t.times[k] - t.times[0]) / dur; v[k * 3] -= dx * a; v[k * 3 + 1] -= dy * a; v[k * 3 + 2] -= dz * a; } }
           tracks.push(t);
         }
       }
+      if (q.has('simplify')) { const tol = +q.get('simplify'); for (let k = 0; k < tracks.length; k++) tracks[k] = simplifyTrack(tracks[k], /position$/.test(tracks[k].name) ? tol * 60 : tol); }
       const clip = new THREE.AnimationClip(names[i] || src.name, src.duration, tracks);
       meta[names[i]] = { ...(meta[names[i]] || {}), tracks: tracks.length, speed: +speed.toFixed(2), duration: +src.duration.toFixed(3) };
       clips.push(clip);

@@ -28,6 +28,63 @@ Microsoft Rocketbox avatar library, MIT licence (copyright and licence text in `
 | `assets/characters/anim_f.glb` | `Assets/Animations/.../f_idle_neutral_01`, `f_walk_neutral`, `f_run_neutral`, `f_gestic_talk_neutral_01` | female clips: idle, walk (1.29 m/s), run (3.16 m/s), talk |
 | `assets/characters/anim_m.glb` | `Assets/Animations/.../m_idle_neutral_01`, `m_walk_neutral`, `m_run_neutral`, `m_gestic_listen_neutral_01` | male clips: idle, walk (1.40 m/s), run (3.07 m/s), listen |
 
+### P3 additions (26 avatars, 2 extra clip sets)
+
+Same source, licence and conversion as above (`python -I tools/fbx2glb.py avatar <fbx> assets/characters/<id>.glb --atlas`, then `python -I tools/atlas.py <texture dir> <tex prefix> assets/characters/tex`; JSON twins for hosts that do not serve `.glb` with `tools/glb2json.py`). FBX and `_color`/`_normal` TGAs come from `Assets/Avatars/<group>/<folder>/Export/` and `.../Textures/` in the Rocketbox repository (MIT) and were kept in `.dev/rb/` (gitignored). Police and security were converted with `--drop="pistol|machinegun|shotgun|helmet"` (no weapons in this game; the converter removes those materials and the vertices only they used), and the fourth atlas cell (1,1) now holds the equipment or hat texture. Each avatar ships its own `<prefix>_atlas.webp` and `<prefix>_atlas_nor.webp`.
+
+| Path | Source folder | Group | Use (age band) |
+|---|---|---|---|
+| `f01.glb` + `tex/f001_atlas*` | `Adults/Female_Adult_01` | Adults | townsperson (young) |
+| `f03.glb` + `tex/f003_atlas*` | `Adults/Female_Adult_03` | Adults | townsperson (young) |
+| `f04.glb` + `tex/f004_atlas*` | `Adults/Female_Adult_04` | Adults | townsperson (adult) |
+| `f05.glb` + `tex/f005_atlas*` | `Adults/Female_Adult_05` | Adults | townsperson (middle) |
+| `f11.glb` + `tex/f011_atlas*` | `Adults/Female_Adult_11` | Adults | townsperson (adult) |
+| `f13.glb` + `tex/f019_atlas*` | `Adults/Female_Adult_13` | Adults | townsperson (middle) |
+| `f14.glb` + `tex/f017_atlas*` | `Adults/Female_Adult_14` | Adults | townsperson (older) |
+| `m04.glb` + `tex/m006_atlas*` | `Adults/Male_Adult_04` | Adults | townsperson (young) |
+| `m05.glb` + `tex/m009_atlas*` | `Adults/Male_Adult_05` | Adults | townsperson (older) |
+| `m07.glb` + `tex/m013_atlas*` | `Adults/Male_Adult_07` | Adults | townsperson (adult) |
+| `m09.glb` + `tex/m017_atlas*` | `Adults/Male_Adult_09` | Adults | townsperson (young) |
+| `m11.glb` + `tex/m001_atlas*` | `Adults/Male_Adult_11` | Adults | townsperson (middle; no hair cards) |
+| `m13.glb` + `tex/m010_atlas*` | `Adults/Male_Adult_13` | Adults | townsperson (older; no hair cards) |
+| `m16.glb` + `tex/m019_atlas*` | `Adults/Male_Adult_16` | Adults | townsperson (young; no hair cards) |
+| `fc01.glb` + `tex/cf001_atlas*` | `Children/Female_Child_01` | Children | child |
+| `fc02.glb` + `tex/cf011_atlas*` | `Children/Female_Child_02` | Children | child (wears a headscarf) |
+| `mc01.glb` + `tex/cm001_atlas*` | `Children/Male_Child_01` | Children | child |
+| `mc02.glb` + `tex/cm012_atlas*` | `Children/Male_Child_02` | Children | child |
+| `pm01.glb` + `tex/m220_atlas*` | `Professions/Police_Male_01` | Professions | police (cap, tunic) |
+| `pm03.glb` + `tex/m172_atlas*` | `Professions/Police_Male_03` | Professions | police (cap, jacket) |
+| `pm04.glb` + `tex/m173_atlas*` | `Professions/Police_Male_04` | Professions | police (beret, polo) |
+| `pm05.glb` + `tex/m169_atlas*` | `Professions/Police_Male_05` | Professions | police (cap, short-sleeved shirt) |
+| `sf01.glb` + `tex/f170_atlas*` | `Professions/Security_Female_01` | Professions | police (female; cap, jacket) |
+| `sm01.glb` + `tex/m171_atlas*` | `Professions/Security_Male_01` | Professions | police (cap, tie) |
+| `chf01.glb` + `tex/f110_atlas*` | `Professions/Chef_Female_01` | Professions | worker (chef); its head map is `f110_head_color_a.tga` |
+| `bm06.glb` + `tex/m025_atlas*` | `Professions/Business_Male_06` | Professions | worker (waiter or shopkeeper) |
+
+`Police_Female_01` (tactical gear; the helmet is baked into the body mesh, so dropping the helmet material left a visor) and `Police_Male_07` (plain-clothes vest) were converted and tried, then left out; `Police_Male_02` (tactical) and `Police_Male_06` (vest over jeans) were not converted. Rocketbox has only one other female uniformed avatar (`Security_Female_01`), so the table has one female officer, not three.
+
+**Police recolour.** `python -I tools/recolor_police.py` reads the six police and security atlases above and writes `tex/<prefix>_atlas_it.webp` and `tex/<prefix>_atlas_nor_it.webp` (prefixes `m220 m172 m173 m169 f170 m171`; the `AVATARS` entries have `variant: 'it'`). It retones every non-skin pixel of the body, equipment and cap areas to dark navy, keeping the cloth folds, and fills the rectangles that held patches, flags, crests, badges, rank marks, name tags and lettering (POLICE, SECURITY) with the colour of the cloth around them, flattening the same rectangles in the normal map. The unmodified `<prefix>_atlas.webp` files stay as the source for the script and for the before screenshot (`docs/check-screens/police-orig-p3.png` against `police-after-p3.png`); they carry the original insignia, so delete them from a release build once the recolour is final.
+
+**Extra clips.** `anim_f_extra.glb` and `anim_m_extra.glb` (about 1.8 and 1.9 MB), built with `python -I tools/fbx2glb.py anims <out.glb> name=<fbx> ... --keep=sit_down,stand_up --simplify=0.002` from `Assets/Animations/all_animations_max_motextr_<xy|xyz|static>/` (folder in the last column). `--simplify` drops keyframes that interpolation reproduces within 0.002 rad (about 0.1 degree; 9.7 MB down to 1.9 MB). `loadCharacter` loads them the first time one of these clips is requested.
+
+| Clip | Female source (`f_`) | Male source (`m_`) | Folder | Root travel |
+|---|---|---|---|---|
+| `sit_down` | `sit_down_chair_01` | `sit_down_chair_01` | xyz | kept (about 0.55 m over the clip) |
+| `sit_idle` | `sit_chair_idle_neutral_01` | `sit_chair_idle_neutral_01` | static | none |
+| `stand_up` | `sit_stand_up_chair_01` | `sit_stand_up_chair_01` | xyz | kept |
+| `phone` | `cell_phone_talk_01` (xyz) | `cell_phone_talk_01` (static) | xyz / static | none |
+| `look_around`, `look_around_2` | `idle_look_around_01`, `_02` | same | static | none |
+| `cheer` | `cheer_01` | `cheer_01` | static | none |
+| `wave` | `wave_01` | `wave_01` | static | none |
+| `take_picture` | `take_picture` | `take_picture` | static | none |
+| `umbrella_idle` | `umbrella_idle_01` | `umbrella_idle_01` | static | none |
+| `crouch` | `crouch_idle` | `crouch_idle` | static | none |
+| `knock` | `knock_door` | `knock_door` | static | none |
+| `drunk_walk` | `walk_drunk` (0.90 m/s) | `walk_drunk` (0.82 m/s) | xy | removed, speed recorded |
+| `walk_slow` | `walk_slow_01` (0.89 m/s) | `walk_slow_01` (0.82 m/s) | xy | removed, speed recorded |
+
+Not in Rocketbox: an umbrella walk (only `umbrella_idle_01/02`, `umbrella_listen_01`, `umbrella_talk_01` exist). Child avatars use the same Biped under the name `Bip02`; `loadCharacter` renames the tracks and scales the root translation by 0.77 (an estimate from the bounding boxes, 143 cm over 187 cm).
+
 Walk and run speeds are measured from each clip's root travel; the clips play in place and the game moves the character at that speed.
 
 ## Materials

@@ -13,11 +13,14 @@
 <pre id="diag">loading</pre>
 <script type="module">
 // Lines up avatars under daylight. ?ids=f07,m08,...  ?shot=full|face  ?clip=idle|walk|run|talk|listen  ?t=<seconds into clip>
+// ?orig=1 shows the police in their original Rocketbox atlas (before the navy recolour). ?fov=<deg> narrows the view.
+// An id can play its own clip: m08@sit_idle (extra clips load on demand, see EXTRA_CLIPS), with @clip:seconds to pick the moment: m08@sit_idle:1.2
 // An id can wear another avatar's clothes and hair: f07~f02 (body of f02), f07~f02~f17 (body of f02, hair of f17), f07~~f17 (hair only).
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadCharacter, AVATARS } from '../js/render/characters.js';
 const q = new URLSearchParams(location.search), diag = document.getElementById('diag');
+if (q.has('orig')) for (const a of Object.values(AVATARS)) delete a.variant;
 const r = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: true });
 r.setSize(innerWidth, innerHeight, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.9; r.shadowMap.enabled = true;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8fa4b4);
@@ -26,12 +29,13 @@ const sun = new THREE.DirectionalLight(0xfff1dc, 3.2); sun.position.set(3, 6, 5)
 Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 3, bottom: -1, near: 0.5, far: 20 }); scene.add(sun);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 20), new THREE.MeshStandardMaterial({ color: 0xb7ab97, roughness: 0.9 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 const ids = (q.get('ids') || Object.keys(AVATARS).join(',')).split(','), shot = q.get('shot') || 'full', gap = 0.72;
-const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 100);
+const cam = new THREE.PerspectiveCamera(+(q.get('fov') || 30), innerWidth / innerHeight, 0.05, 100);
 const span = (ids.length - 1) * gap;
 if (shot === 'face') { cam.position.set(0, 1.6, 1.25 + span * 0.9); cam.lookAt(0, 1.56, 0); } else { cam.position.set(0, 1.0, Math.max(5.8, span * 1.75 + 2)); cam.lookAt(0, 0.9, 0); }
 const clip = q.get('clip') || 'idle', t = +(q.get('t') || 0.5);
-Promise.all(ids.map((s) => { const [id, body, hair] = s.split('~'); return loadCharacter(id, { body, hair }); })).then((cs) => {
-  cs.forEach((c, i) => { c.root.position.set(-span / 2 + i * gap, 0, 0); scene.add(c.root); const name = c.actions[clip] ? clip : (c.actions.listen ? 'listen' : 'idle'); c.play(name, 0); c.update(t + i * 0.37); });
+const own = ids.map((s) => { const [head, c, tt] = s.split(/[@:]/); return { clip: c, t: tt === undefined ? null : +tt }; });
+Promise.all(ids.map((s, i) => { const [id, body, hair] = s.split(/[@:]/)[0].split('~'); return loadCharacter(id, { body, hair }, { extras: !!own[i].clip }); })).then((cs) => {
+  cs.forEach((c, i) => { c.root.position.set(-span / 2 + i * gap, 0, 0); scene.add(c.root); const want = own[i].clip || clip; const name = c.actions[want] ? want : (c.actions.listen ? 'listen' : 'idle'); c.play(name, 0); c.update(own[i].t !== null ? own[i].t : t + i * 0.37); });
   r.render(scene, cam);
   const info = r.info.render;
   diag.textContent = `RENDER ok | ${cs.length} characters | ${info.calls} draws | ${info.triangles} tris | ${ids.join(' ')}`;

@@ -20,10 +20,11 @@ async function boot() {
     if (q.has('norender')) return;
   }
 
-  const { startDrive } = await import('./game/drive.js');
+  const { startGame } = await import('./game/shell.js');
   const $ = (id) => document.getElementById(id);
   document.getElementById('hud').hidden = false;
-  startDrive({ RAPIER, canvas: $('gl'), say, q, hud: { speed: $('h-speed'), gear: $('h-gear'), rpm: $('h-rpm'), road: $('h-road'), lead: $('h-lead'), clock: $('h-clock'), prompt: $('h-prompt'), keys: $('h-keys'), speedBox: $('h-speedbox'), map: $('h-map') } });
+  // awaited so that a system module that fails to load, or a failure while setting up, shows as ERROR here
+  await startGame({ RAPIER, canvas: $('gl'), say, q, hud: { speed: $('h-speed'), gear: $('h-gear'), rpm: $('h-rpm'), road: $('h-road'), lead: $('h-lead'), clock: $('h-clock'), prompt: $('h-prompt'), keys: $('h-keys'), speedBox: $('h-speedbox'), map: $('h-map') } });
 }
 
 boot().catch((e) => { diag.hidden = false; say('ERROR ' + ((e && e.stack) || e)); });

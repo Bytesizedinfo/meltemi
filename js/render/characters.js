@@ -35,7 +35,8 @@ async function loadEmbeddedGltf(url) {
   return gltf.parseAsync(out, BASE);
 }
 
-// id -> glb file, atlas prefix, sex (selects the animation set), rough age band for casting
+// id -> glb file, atlas prefix, sex (selects the animation set), age band for casting ('child' | 'young' | 'adult' | 'middle' | 'older'),
+// optional note: 'police' | 'worker' (with job). `variant: 'it'` selects <tex>_atlas_it.webp and <tex>_atlas_nor_it.webp, the recoloured police atlas.
 export const AVATARS = {
   f07: { tex: 'f007', sex: 'f', age: 'adult', note: 'Lena (lead)' },
   m08: { tex: 'm014', sex: 'm', age: 'adult', note: 'Nico (lead)' },
@@ -47,8 +48,44 @@ export const AVATARS = {
   m03: { tex: 'm004', sex: 'm', age: 'older' },
   m14: { tex: 'm012', sex: 'm', age: 'older' },
   m20: { tex: 'm027', sex: 'm', age: 'adult' },
+  // P3 townspeople (Rocketbox Adults)
+  f01: { tex: 'f001', sex: 'f', age: 'young' },
+  f03: { tex: 'f003', sex: 'f', age: 'young' },
+  f04: { tex: 'f004', sex: 'f', age: 'adult' },
+  f05: { tex: 'f005', sex: 'f', age: 'middle' },
+  f11: { tex: 'f011', sex: 'f', age: 'adult' },
+  f13: { tex: 'f019', sex: 'f', age: 'middle' },
+  f14: { tex: 'f017', sex: 'f', age: 'older' },
+  m04: { tex: 'm006', sex: 'm', age: 'young' },
+  m05: { tex: 'm009', sex: 'm', age: 'older' },
+  m07: { tex: 'm013', sex: 'm', age: 'adult' },
+  m09: { tex: 'm017', sex: 'm', age: 'young' },
+  m11: { tex: 'm001', sex: 'm', age: 'middle' },
+  m13: { tex: 'm010', sex: 'm', age: 'older' },
+  m16: { tex: 'm019', sex: 'm', age: 'young' },
+  // children
+  fc01: { tex: 'cf001', sex: 'f', age: 'child' },
+  fc02: { tex: 'cf011', sex: 'f', age: 'child' },
+  mc01: { tex: 'cm001', sex: 'm', age: 'child' },
+  mc02: { tex: 'cm012', sex: 'm', age: 'child' },
+  // police (Professions; atlas recoloured to a plain navy uniform, tools/recolor_police.py; weapons and helmets removed)
+  pm01: { tex: 'm220', sex: 'm', age: 'adult', note: 'police', variant: 'it' },
+  pm03: { tex: 'm172', sex: 'm', age: 'adult', note: 'police', variant: 'it' },
+  pm04: { tex: 'm173', sex: 'm', age: 'young', note: 'police', variant: 'it' },
+  pm05: { tex: 'm169', sex: 'm', age: 'middle', note: 'police', variant: 'it' },
+  sf01: { tex: 'f170', sex: 'f', age: 'adult', note: 'police', variant: 'it' },
+  sm01: { tex: 'm171', sex: 'm', age: 'middle', note: 'police', variant: 'it' },
+  // workers
+  chf01: { tex: 'f110', sex: 'f', age: 'adult', note: 'worker', job: 'chef' },
+  bm06: { tex: 'm025', sex: 'm', age: 'adult', note: 'worker', job: 'waiter' },
 };
 export const ANIMS = { f: 'anim_f', m: 'anim_m' };
+// Clips beyond the core five (idle, walk, run, talk/listen) live in a second file per sex that loads on first use,
+// so callers that only walk and talk never download it (tools/fbx2glb.py anims ... --keep=sit_down,stand_up).
+const CHILD_SCALE = 0.77;   // ESTIMATE: child avatar height 143 cm over adult 187 cm (Rocketbox FBX bounding boxes)
+export const ANIMS_EXTRA = { f: 'anim_f_extra', m: 'anim_m_extra' };
+export const EXTRA_CLIPS = ['sit_down', 'sit_idle', 'stand_up', 'phone', 'look_around', 'look_around_2', 'cheer', 'wave', 'take_picture',
+  'umbrella_idle', 'crouch', 'knock', 'drunk_walk', 'walk_slow'];   // no umbrella_walk exists in Rocketbox
 
 function tex(name, srgb) {
   const key = 'tex:' + name;
@@ -61,13 +98,14 @@ function tex(name, srgb) {
   return cache.get(key);
 }
 
-function materialFor(prefix) {
-  const key = 'mat:' + prefix;
+function materialFor(a) {
+  const atlas = a.tex + '_atlas' + (a.variant ? '_' + a.variant : '');
+  const key = 'mat:' + atlas;
   if (!cache.has(key)) {
     // Double-sided so hair cards show from behind; shadows use back faces only, which stops the body
     // shadowing itself in fine stripes (shadow acne).
     cache.set(key, new THREE.MeshStandardMaterial({
-      map: tex(prefix + '_atlas', true), normalMap: tex(prefix + '_atlas_nor', false),
+      map: tex(atlas, true), normalMap: tex(a.tex + '_atlas_nor' + (a.variant ? '_' + a.variant : ''), false),
       roughness: 0.7, alphaTest: 0.45, side: THREE.DoubleSide, shadowSide: THREE.BackSide,
     }));
   }
@@ -95,15 +133,19 @@ function filterParts(geo, keep) {
 }
 const firstSkinned = (root) => { let m = null; root.traverse((o) => { if (!m && o.isSkinnedMesh) m = o; }); return m; };
 
-// Returns { root, model, mixer, actions, speeds, play(name, fade), update(dt) }.
+// Returns { root, model, mixer, actions, speeds, info, play(name, fade), update(dt), loadExtras() }.
 // root is in metres, facing +Z, feet at y = 0.
 // Optional look = { body: avatar id whose clothes to wear, hair: avatar id whose hair to wear }. The extra parts are
 // bound to this avatar's own skeleton, so one animation drives every part. Costs one draw call per extra avatar used.
-export async function loadCharacter(id, look = {}) {
+// Optional opts = { extras: true } loads the extra clips (EXTRA_CLIPS) up front. Otherwise they load the first time
+// play() asks for one, or when loadExtras() is awaited; play() of a clip that is still loading starts it once it arrives.
+// speeds[name] is the clip's root speed in m/s (walk, run, drunk_walk, walk_slow); info[name] = { speed, duration, travel }
+// (travel is the root displacement in cm over the clip, left in for sit_down and stand_up so the body ends on the seat).
+export async function loadCharacter(id, look = {}, opts = {}) {
   const a = AVATARS[id];
   const bodyId = look.body && look.body !== id ? look.body : null, hairId = look.hair && look.hair !== id ? look.hair : null;
   const [g, anim, gb, gh] = await Promise.all([loadGLB(id), loadGLB(ANIMS[a.sex]), bodyId ? loadGLB(bodyId) : null, hairId ? loadGLB(hairId) : null]);
-  const mat = materialFor(a.tex);
+  const mat = materialFor(a);
   const model = cloneSkinned(g.scene);
   model.traverse((o) => {
     if (!o.isMesh) return;
@@ -119,7 +161,7 @@ export async function loadCharacter(id, look = {}) {
       const src = firstSkinned(gl.scene), missing = [];
       const list = src.skeleton.bones.map((b) => { const t = bones.get(b.name); if (!t) missing.push(b.name); return t || bones.get('Bip01_Spine2') || own.skeleton.bones[0]; });
       if (missing.length) console.warn(`look ${avatarId} on ${id}: ${missing.length} bones missing (${missing.slice(0, 4).join(', ')})`);
-      const m = new THREE.SkinnedMesh(filterParts(src.geometry, [partId]), materialFor(AVATARS[avatarId].tex));
+      const m = new THREE.SkinnedMesh(filterParts(src.geometry, [partId]), materialFor(AVATARS[avatarId]));
       m.bind(new THREE.Skeleton(list, src.skeleton.boneInverses.map((x) => x.clone())), src.bindMatrix.clone());
       m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.name = `${avatarId}_${partId === PART.body ? 'body' : 'hair'}`;
       own.parent.add(m);
@@ -132,19 +174,42 @@ export async function loadCharacter(id, look = {}) {
   root.add(model);
   root.userData.avatar = id;
   const mixer = new THREE.AnimationMixer(model);
-  const actions = {}, speeds = {};
-  let meta = {};
-  anim.scene.traverse((o) => { if (o.userData && o.userData.clips) meta = o.userData.clips; });
-  for (const clip of anim.animations) {
-    actions[clip.name] = mixer.clipAction(clip);
-    speeds[clip.name] = (meta[clip.name] && meta[clip.name].speed ? meta[clip.name].speed : 0) / 100; // cm/s to m/s
-  }
-  let current = null;
+  const actions = {}, speeds = {}, info = {};
+  // Child avatars carry the same Biped under the name Bip02 and are about 0.77 of adult height: clips are renamed and
+  // the root's translation scaled so the pelvis stays at the right height and the feet keep up with the speed.
+  const kid = a.age === 'child', k = kid ? CHILD_SCALE : 1;
+  const retarget = (clip) => !kid ? clip : new THREE.AnimationClip(clip.name, clip.duration, clip.tracks.map((t) => {
+    const n = t.name.replace(/^Bip01/, 'Bip02'), c = t.clone(); c.name = n;
+    if (/^Bip02\.position$/.test(n)) for (let i = 0; i < c.values.length; i++) c.values[i] *= CHILD_SCALE;
+    return c;
+  }));
+  const addClips = (g) => {
+    let meta = {};
+    g.scene.traverse((o) => { if (o.userData && o.userData.clips) meta = o.userData.clips; });
+    for (const clip of g.animations) {
+      if (actions[clip.name]) continue;
+      const m = meta[clip.name] || {};
+      actions[clip.name] = mixer.clipAction(retarget(clip));
+      speeds[clip.name] = k * (m.speed || 0) / 100; // cm/s to m/s
+      info[clip.name] = { speed: speeds[clip.name], duration: m.duration || clip.duration, travel: (m.travel || [0, 0, 0]).map((v) => v * k) };
+    }
+  };
+  addClips(anim);
+  let current = null, wanted = null, extrasP = null;
+  const loadExtras = () => extrasP || (extrasP = loadGLB(ANIMS_EXTRA[a.sex]).then((g) => {
+    addClips(g);
+    if (wanted && actions[wanted.name]) { const w = wanted; wanted = null; play(w.name, w.fade); }
+    return actions;
+  }));
   const play = (name, fade = 0.3) => {
-    const next = actions[name]; if (!next || next === current) return;
+    const next = actions[name];
+    if (!next) { if (EXTRA_CLIPS.includes(name)) { wanted = { name, fade }; loadExtras().catch((e) => console.warn('extra clips failed', e)); } return; }
+    wanted = null;
+    if (next === current) return;
     next.reset().setEffectiveWeight(1).play();
     if (current) current.crossFadeTo(next, fade, false);
     current = next;
   };
-  return { root, model, mixer, actions, speeds, play, update: (dt) => mixer.update(dt) };
+  if (opts.extras) await loadExtras();
+  return { root, model, mixer, actions, speeds, info, play, loadExtras, update: (dt) => mixer.update(dt) };
 }

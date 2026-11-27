@@ -42,7 +42,7 @@ Asset tools: `tools/fbx2glb.py` (FBX characters and clips to GLB, in headless Ed
 
 ```
 js/sim/     pure simulation (runs under Node): parameters, randomness, world, vehicles, traffic, people, police, social, economy, missions
-js/phys/    Rapier adapter          js/render/  drawing          js/game/  player, camera, input, save, audio
+js/phys/    Rapier adapter          js/render/  drawing          js/game/  shell (loop) and systems/, save, audio
 js/ui/      HUD, minimap, dialogue  js/test/    tests            data/     island layout, vehicle specs, missions, dialogue
 tools/      server, screenshots, generators                      vendor/   three.js r186, Rapier 0.21.0
 mockup/     look mockup and screenshots                          docs/     research report, story bible

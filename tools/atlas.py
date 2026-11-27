@@ -1,5 +1,6 @@
 """Pack a Rocketbox avatar's textures into one 2x2 atlas (matches tools/fbx2glb.py avatar --atlas).
 Usage: python -I tools/atlas.py <texture_dir> <prefix> <out_dir> [cell=1024]
+The fourth cell (1,1) holds the equipment or hat texture when the avatar has one (belt, vest, cap).
 Writes <out_dir>/<prefix>_atlas.webp (RGBA: colour, alpha only in the hair/lash cell)
 and <out_dir>/<prefix>_atlas_nor.webp (tangent-space normals; the hair cell is flat)."""
 import sys, os
@@ -30,6 +31,11 @@ else:
     col.paste(Image.new('RGBA', (cell, cell), (0, 0, 0, 0)), (0, cell))
 nor.paste(load('body_normal', 'RGB'), (0, 0))
 nor.paste(load('head_normal', 'RGB'), (cell, 0))
+for part in ('equipment', 'hat'):   # fourth cell: police belts and vests, caps
+    if find(part + '_color', required=False):
+        col.paste(load(part + '_color', 'RGB').convert('RGBA'), (cell, cell))
+        if find(part + '_normal', required=False): nor.paste(load(part + '_normal', 'RGB'), (cell, cell))
+        print('extra cell:', part); break
 a = os.path.join(dst, prefix + '_atlas.webp'); col.save(a, 'WEBP', quality=86, method=6)
 n = os.path.join(dst, prefix + '_atlas_nor.webp'); nor.save(n, 'WEBP', quality=90, method=6)
 print('%s %.0f kB, %s %.0f kB' % (os.path.basename(a), os.path.getsize(a) / 1024, os.path.basename(n), os.path.getsize(n) / 1024))

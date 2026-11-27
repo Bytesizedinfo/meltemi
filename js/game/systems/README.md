@@ -1,0 +1,71 @@
+# Game systems
+
+`js/game/shell.js` builds the stage (island, physics world, ground and building colliders, renderer, sky and sea, town, plants, lamps, clock, input) into a shared context `ctx`, then creates the systems listed in `index.js` and runs them. Each system is `js/game/systems/<name>.js`:
+
+```js
+// What it does (one or two lines). Publishes: ctx.<fields>. Reads: ctx.<fields> (and which system provides them).
+export function create(ctx) {            // may be async (leads awaits its characters)
+  // build things, publish what others need on ctx, register keys with ctx.onKey, debug handles with ctx.expose
+  return { step(dt) {}, physics(dt) {}, post(dt) {}, frame(dt, alpha) {}, hud() {}, stats() {}, save() {}, load(data) {} };   // any of these, or nothing
+}
+```
+
+To add one: write the module and add one line to `SYSTEMS` in `index.js`. Systems never import each other; they talk through `ctx`.
+
+## Order
+
+Every hook runs in list order.
+
+- **Start:** `create(ctx)` for each system, awaited if it returns a promise. At create a system may use what the systems above it published; everything published is there from the first step on. Then the shell adds its key listener, sets `window.__game` and `window.__perf`, compiles the shaders and starts the loop.
+- **Each fixed step** (1/60 s, at most 4 per frame): every `step(dt)` (decide and move: inputs, AI, walkers, collider streaming), then every `physics(dt)` (forces, once everybody has decided: the cars' handling model), then the Rapier step, then every `post(dt)` (read bodies back for interpolation, respawn what fell).
+- **Each frame:** the fixed steps; the shell advances `ctx.clock` and, every tenth frame, sets the sky and the town's lit windows from it; every `frame(dt, alpha)` (alpha 0..1: how far to interpolate between the last two steps); the render; every sixth frame, every `hud()`.
+- `stats()` results are merged into `window.__perf.summary()` in list order.
+
+| System | step | physics | post | frame | other |
+|---|---|---|---|---|---|
+| vehicles | inputs: player, `?auto` driver, parked | handling model | read back, fall reset | interpolate, views, lamps every 10th frame | R; stats `laps`, `kmh`; saves `cars` |
+| leads | walkers | | read back | animation | E, Tab; saves `active`, `leads` |
+| camera | | | | chase or on-foot view, `ctx.focus` | mouse look |
+| audio | | | | engine, tyres, wind | M |
+| world | colliders around the player | | | sky, sea, ground, town, plants, lamps around the camera | stats |
+| hud | | | | | `hud()`: HUD and minimap |
+| saves | | | | | loads at create; keep it last |
+
+Where a new system goes: one that drives cars (traffic, police) after `vehicles` (its step overrides the parked input vehicles gives every car nobody drives; the handling model then runs for all cars); people after `leads`; anything that follows the view after `camera`; always before `saves`.
+
+## ctx
+
+From the shell:
+
+| Field | |
+|---|---|
+| `RAPIER`, `world`, `DT` | Rapier, the physics world, the fixed step |
+| `q`, `auto`, `say`, `hud`, `canvas` | URL switches, `?auto`, the status panel, the HUD's DOM elements, the canvas |
+| `isl`, `buildings`, `testLoop` | the island model, the town's buildings, the `?auto` loop |
+| `start`, `alongRoad(ahead, off)` | the start `{ x, z, yaw, fwd, right }`; a point further along the road there |
+| `terrain`, `walls` | ground and building colliders (streamed by world) |
+| `renderer`, `scene`, `camera`, `env`, `land`, `town`, `flora`, `lamps` | rendering and scenery (`flora` is null under `?noflora`) |
+| `clock`, `timeScale`, `DATE` | game minutes since midnight, game seconds per real second, the date |
+| `frames`, `simTime` | frames rendered (during `frame`: before this one), simulated seconds |
+| `keys`, `down(...codes)`, `onKey(code, fn)` | keys held; any of them held; call `fn` on a press (not on repeats) |
+| `expose(props)` | add properties (getters too) to `window.__game` |
+| `systems` | the created systems, each with its `name` |
+
+Published by systems: `cars`, `addCar`, `resetCar`, `snapCar`, `focusCar` (vehicles); `leads`, `active`, `lead()`, `player()`, `driverOf`, `carNear`, `toggleCar` (leads); `cam`, `focus` (camera); `streamAt(x, z)` (world). Each module's top comment says what it publishes and reads.
+
+## Saves
+
+The save stays version 1 of `js/game/save.js`: one flat object. The saves system writes `{ clock }` and merges in what every `save()` returns, in list order. At start (unless `?auto`, `?at`, `?foot`, `?time` or `?fresh`) it restores the clock, calls every `load(data)` in list order with the whole object, and builds the world around the restored player with `ctx.streamAt`.
+
+- `save()` returns the top-level keys its system owns. The first systems own `clock` (saves), `cars` (vehicles), `active` and `leads` (leads). **A new system uses one key, its own name**: `save: () => ({ police: { wanted } })`. A key written twice logs a warning.
+- `load(data)` must cope with a save that lacks its key (saved before the system existed): keep the new-game state.
+- Changing the shape of an existing key means a new `SAVE_VERSION` and a step in `migrate()` in `js/game/save.js`.
+
+## Debug hooks the tools read
+
+- `window.__game`: `isl`, `buildings`, `town`, `env`, `camera`, `renderer`, `scene`, `land`, `walls`, `terrain` (shell); `cars`, `driver`, `car`, `body`, `reset` (vehicles); `leads`, `active`, `toggleCar` (leads). `tools/play.py` and the `.dev` probes use these.
+- `window.__perf.summary()`: `view`, `frames`, `draws`, `tris`, `buffer`, `scale`, `gpuTimer`, every system's `stats()`, `programs`, then `interval`, `cpu`, `sim`, `gpu` percentiles, `worstFrame`, `cpuOver50` (`tools/soak.py`). The `RENDER ok` status line the tools wait for shows `kmh` and `laps`.
+
+## Rules
+
+As in `docs/conventions.md`: numbers in the registry, no allocation in `step`, `physics`, `post` or `frame` (keep scratch vectors in the closure), no lights added or removed at run time, and materials that appear later need a stand-in at start.
