@@ -11,7 +11,7 @@ Status: phase P2b, the first playable island. `index.html` is the game: Isola di
 - **R**: put the car back on the road; **M**: sound on or off; **click**: look around with the mouse
 - The game saves itself every 20 s and when the page is hidden; `?fresh` starts a new game.
 
-Switches for testing and screenshots: `?debug` (status panel), `?time=21:30` and `?timescale=30` (clock), `?at=x,z,heading` (start point), `?foot`, `?auto` (scripted driver laps the test loop), `?scale=0.75` (fixed render scale), `?cap=30` (frame cap for the soak), `?notown`, `?noflora`, `?norefl`, `?noaa`.
+Switches for testing and screenshots: `?debug` (status panel), `?time=21:30` and `?timescale=30` (clock), `?at=x,z,heading` (start point), `?foot`, `?auto` (scripted driver laps the test loop), `?scale=0.75` (fixed render scale), `?cap=30` (frame cap for the soak), `?notown`, `?noflora`, `?norefl`, `?noaa`, `?notraffic` (no traffic; `?fleetshow` parks one of each vehicle kind in the nearest lane), `?nocrowd` (no islanders; `?crowdcap=64` people at most, `?crowdnear=10` and `?crowdnearr=17` skinned characters at most and the distance at which they take over, `?crowdlod=20` distance beyond which the batched crowd draws reduced meshes), `?nodress` (no harbour and lane dressing; `?dressoff=quay,pave,conc,props,boats,leaves,shadows` hides parts), `?view=harbour|coast|lane|night` (frames the game like the look mockup's four views at their hours, clock stopped, for `tools/look.py`), `?cam=x,y,z,tx,ty,tz` (camera fixed at a point), `?nolampmap` (street lamps as the three nearest real lights instead of the lamp map that lights walls, people and vehicles).
 
 ## Run
 
@@ -31,8 +31,10 @@ python -I tools/pw.py "test=all&norender" out.png      # the same tests in headl
 python -I tools/pw.py "debug" out.png 1920 1080 120 --gpu --wait=6000   # screenshot on the real GPU
 node tools/sources.mjs > SOURCES.md                    # regenerate the sources table
 python -I tools/play.py                                 # scripted play check with real keyboard input
+python -I tools/look.py                                 # look parity: mockup and game side by side, docs/look/<view>-p3.webp
 python -I tools/soak.py "auto&debug&scale=0.75&cap=30" 120 1920 1080 --page=index.html --out=docs/perf/x.json   # frame-time soak (docs/perf)
 node tools/bake_town.mjs                                # re-bake data/town.js after changing the island or the town rules
+node tools/bake_dressing.mjs                            # re-bake data/dressing.js after changing the island, the town, the lamps or the dressing rules
 node tools/route_road.mjs x0 z0 x1 z1                   # route a road at the 12 % grade limit (prints control points)
 ```
 

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { applyLampLight } from './lampmap.js';   // street lamps and shopfronts light the characters after dark
 
 // Optional host settings, set before this module loads:
 //   globalThis.MELTEMI_ASSETS = { charBase: 'assets/characters/', charFormat: 'json' }
@@ -104,17 +105,18 @@ function materialFor(a) {
   if (!cache.has(key)) {
     // Double-sided so hair cards show from behind; shadows use back faces only, which stops the body
     // shadowing itself in fine stripes (shadow acne).
-    cache.set(key, new THREE.MeshStandardMaterial({
+    cache.set(key, applyLampLight(new THREE.MeshStandardMaterial({
       map: tex(atlas, true), normalMap: tex(a.tex + '_atlas_nor' + (a.variant ? '_' + a.variant : ''), false),
       roughness: 0.7, alphaTest: 0.45, side: THREE.DoubleSide, shadowSide: THREE.BackSide,
-    }));
+    })));
   }
   return cache.get(key);
 }
 
 function loadGLB(name) {
   const file = name + EXT;
-  if (!cache.has(file)) cache.set(file, EXT === '.glb' ? gltf.loadAsync(BASE + file) : loadEmbeddedGltf(BASE + file));
+  // a failed load leaves the cache so a retry fetches the file again
+  if (!cache.has(file)) cache.set(file, (EXT === '.glb' ? gltf.loadAsync(BASE + file) : loadEmbeddedGltf(BASE + file)).catch((e) => { cache.delete(file); throw e; }));
   return cache.get(file);
 }
 

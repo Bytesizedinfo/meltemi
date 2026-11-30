@@ -1,10 +1,16 @@
 // Trees and shrubs on screen: the approved mockup's construction (crowns of noise-deformed leaf masses on trunks),
 // one instanced mesh per species and ring. Chunks within one chunk of the camera get full crowns, trunks and
 // shadows; the next ring gets lighter crowns only; beyond that the terrain's scrub colour carries the green.
-// Plant lists come from js/sim/world/flora.js, built in a worker.
-//   const flora = createFlora(scene); flora.update(x, z); flora.stats()
+// Each chunk owns a set of instances in each mesh: a chunk coming into the ring (or changing ring) is written at the
+// end of the meshes' instance buffers and a chunk leaving fills its slots from the end, so only the instances written
+// are uploaded (update ranges), never whole buffers; at most one chunk is placed a frame (nearest first).
+// Plant lists come from js/sim/world/flora.js, built in a worker (which keeps them off the set dressing's decks and
+// stepped passages). The leaf-card cluster and texture are shared with the dressing's plants (js/render/dressing.js).
+//   const flora = createFlora(scene); flora.update(x, z); flora.stats(); flora.pending() (chunk requests out)
+//   leafCluster(n, seed), leafTexture()
 import * as THREE from 'three';
 import { SPECIES } from '../sim/world/flora.js';
+import { applyLampLight } from './lampmap.js';   // street lamps and shopfronts light the plants after dark
 
 const CHUNK = 128, RING = 2, NEAR = 1;
 const lin = (h) => new THREE.Color(h);
@@ -39,7 +45,7 @@ function masses(sp, h, r, rnd) {
 // Leaf cards (the approved P1 look, check.html): a cluster of alpha-tested quads with a painted leaf texture; normals
 // bend outward from the cluster centre so it shades as a soft volume, and vertex colours darken its underside.
 function seeded(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
-function leafCluster(n, seed) {
+export function leafCluster(n, seed) {
   const rnd = seeded(seed), rr = (a, b) => a + (b - a) * rnd(), P = [], N = [], U = [], K = [], I = [];
   const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
   for (let i = 0; i < n; i++) {
@@ -58,7 +64,7 @@ function leafCluster(n, seed) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); g.setIndex(I); return g;
 }
-function leafTexture() {
+export function leafTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), rnd = seeded(91), rr = (a, b) => a + (b - a) * rnd();
   g.clearRect(0, 0, 256, 256); g.lineCap = 'round';
   g.strokeStyle = 'rgba(92,84,70,1)'; for (let i = 0; i < 7; i++) { g.lineWidth = rr(1.2, 2.4); g.beginPath(); g.moveTo(128 + rr(-20, 20), 128 + rr(-20, 20)); g.lineTo(rr(20, 236), rr(20, 236)); g.stroke(); }
@@ -74,64 +80,122 @@ function leafTexture() {
 export function createFlora(scene) {
   const leafTex = leafTexture();
   const blobNear = leafCluster(26, 7), blobFar = leafCluster(10, 11), trunkGeo = new THREE.CylinderGeometry(0.75, 1, 1, 6, 1, true).translate(0, 0.5, 0), rowGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const mats = {}; for (const sp of SPECIES) mats[sp] = new THREE.MeshStandardMaterial({ map: leafTex, vertexColors: sp !== 'vine', roughness: 0.85, alphaTest: 0.5, side: THREE.DoubleSide, color: 0xffffff });
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+  const mats = {}; for (const sp of SPECIES) mats[sp] = applyLampLight(new THREE.MeshStandardMaterial({ map: leafTex, vertexColors: sp !== 'vine', roughness: 0.85, alphaTest: 0.5, side: THREE.DoubleSide, color: 0xffffff }));
+  const barkMat = applyLampLight(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }));
   // capacity per species (masses), near and far
   const CAP = { pinea: 4000, halepensis: 4000, olive: 9000, lemon: 14000, maquis: 16000, spurge: 1500, oleander: 1200, vine: 6000 };
   const mk = (geo, mat, n, cast) => { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.castShadow = cast; m.receiveShadow = true; m.frustumCulled = false; m.layers.set(1); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; };
+  // a pool: a mesh's instances and the chunk that owns each (own, and its place in that chunk's list: pos); touched:
+  // the instances written since the last upload
+  const pools = [];
+  const pool = (mesh, cap, colour) => {
+    mesh.setColorAt(0, colour); mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);   // instanceColor exists only after a first setColorAt
+    const P = { mesh, cap, n: 0, own: new Int32Array(cap), pos: new Int32Array(cap), lists: new Map(), touched: [] }; pools.push(P); return P;
+  };
   const meshes = {};
   for (const sp of SPECIES) {
     const geoN = sp === 'vine' ? rowGeo : blobNear, geoF = sp === 'vine' ? rowGeo : blobFar;
-    meshes[sp] = { near: mk(geoN, mats[sp], CAP[sp], true), far: mk(geoF, mats[sp], CAP[sp], false), trunk: LOOK[sp].bark ? mk(trunkGeo, barkMat, Math.ceil(CAP[sp] / 3), true) : null };
-    // instanceColor buffers exist only after a first setColorAt
-    meshes[sp].near.setColorAt(0, LOOK[sp].leaf); meshes[sp].far.setColorAt(0, LOOK[sp].leaf); if (meshes[sp].trunk) meshes[sp].trunk.setColorAt(0, LOOK[sp].bark);
+    meshes[sp] = { near: pool(mk(geoN, mats[sp], CAP[sp], true), CAP[sp], LOOK[sp].leaf), far: pool(mk(geoF, mats[sp], CAP[sp], false), CAP[sp], LOOK[sp].leaf),
+      trunk: LOOK[sp].bark ? pool(mk(trunkGeo, barkMat, Math.ceil(CAP[sp] / 3), true), Math.ceil(CAP[sp] / 3), LOOK[sp].bark) : null };
   }
-  const chunks = new Map(), key = (i, j) => i + ',' + j;   // key -> Float32Array of plants (k, x, y, z, h, r, t) or 'pending'
-  let worker = null, inFlight = 0, lastKey = null, dirty = false;
-  try { worker = new Worker(new URL('./flora_worker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
-  if (worker) worker.onmessage = (e) => { inFlight--; chunks.set(key(e.data.ci, e.data.cj), e.data.plants); dirty = true; };
-  const o = new THREE.Object3D(), c = new THREE.Color();
-  let shown = 0;
-  const rebuild = (ci, cj) => {
-    for (const sp of SPECIES) { meshes[sp].near.count = 0; meshes[sp].far.count = 0; if (meshes[sp].trunk) meshes[sp].trunk.count = 0; }
-    shown = 0;
-    for (let di = -RING; di <= RING; di++) for (let dj = -RING; dj <= RING; dj++) {
-      const P = chunks.get(key(ci + di, cj + dj)); if (!P || P === 'pending') continue;
-      const near = Math.max(Math.abs(di), Math.abs(dj)) <= NEAR;
-      for (let q = 0; q < P.length; q += 7) {
-        const sp = SPECIES[P[q]], x = P[q + 1], y = P[q + 2], z = P[q + 3], h = P[q + 4], r = P[q + 5], t = P[q + 6], M = meshes[sp], target = near ? M.near : M.far;
-        let s = (x * 12.9898 + z * 78.233) % 1; const rnd = () => (s = (s * 9301 + 49297) % 233280 / 233280 + 0.0001) % 1;
-        const tint = 0.82 + 0.36 * t;
-        if (sp === 'vine') {
-          if (target.count >= CAP.vine) continue;
-          o.position.set(x, y, z); o.rotation.set(0, 0, 0); o.scale.set(r * 1.9, h, 0.7); o.updateMatrix(); target.setMatrixAt(target.count, o.matrix); target.setColorAt(target.count, c.copy(LOOK.vine.leaf).multiplyScalar(tint)); target.count++; shown++; continue;
-        }
-        const { m, trunk } = masses(sp, h, r, rnd);
-        if (target.count + m.length > CAP[sp]) continue;
-        const rot = t * 6.28;
-        for (const [dx, dy, dz, sx, sy, sz] of m) {
-          o.position.set(x + dx, y + dy, z + dz); o.rotation.set(0, rot, 0); o.scale.set(sx, sy, sz); o.updateMatrix(); target.setMatrixAt(target.count, o.matrix);
-          c.copy(sp === 'oleander' && rnd() < 0.55 ? FLOWERS[Math.floor(t * 3.99)] : LOOK[sp].leaf).multiplyScalar(tint); target.setColorAt(target.count, c); target.count++;
-        }
-        if (near && trunk && M.trunk && M.trunk.count < M.trunk.instanceMatrix.count) {
-          o.position.set(x, y - 0.2, z); o.rotation.set(0, rot, 0); o.scale.set(trunk[1], trunk[0] + 0.2, trunk[1]); o.updateMatrix(); M.trunk.setMatrixAt(M.trunk.count, o.matrix); M.trunk.setColorAt(M.trunk.count, LOOK[sp].bark); M.trunk.count++;
-        }
-        shown++;
+  // one instance for a chunk (id) at the end of a pool
+  function put(P, id, m, col) {
+    if (P.n >= P.cap) return;
+    const i = P.n++; m.toArray(P.mesh.instanceMatrix.array, i * 16); col.toArray(P.mesh.instanceColor.array, i * 3);
+    let l = P.lists.get(id); if (!l) { l = []; P.lists.set(id, l); }
+    P.own[i] = id; P.pos[i] = l.length; l.push(i); P.touched.push(i);
+  }
+  // a chunk's instances gone: each of its slots (highest first) takes the pool's last instance
+  function removeChunk(id) {
+    for (const P of pools) {
+      const list = P.lists.get(id); if (!list) continue;
+      P.lists.delete(id); list.sort((a, b) => b - a);
+      const A = P.mesh.instanceMatrix.array, K = P.mesh.instanceColor.array;
+      for (const i of list) {
+        const j = --P.n; if (i === j) continue;
+        A.copyWithin(i * 16, j * 16, j * 16 + 16); K.copyWithin(i * 3, j * 3, j * 3 + 3);
+        const oid = P.own[j], ol = P.lists.get(oid); ol[P.pos[j]] = i; P.pos[i] = P.pos[j]; P.own[i] = oid; P.touched.push(i);
       }
     }
-    for (const sp of SPECIES) for (const m of [meshes[sp].near, meshes[sp].far, meshes[sp].trunk]) if (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
-  };
+  }
+  // upload what was written: the touched instances as contiguous update ranges (one upload a version, so the shadow
+  // pass after the main one finds nothing new)
+  function flush() {
+    for (const P of pools) {
+      const m = P.mesh; m.count = P.n;
+      if (!P.touched.length) continue;
+      const t = P.touched.filter((i) => i < P.n).sort((a, b) => a - b); P.touched.length = 0;
+      if (!t.length) continue;
+      const add = (s, e) => { m.instanceMatrix.addUpdateRange(s * 16, (e - s + 1) * 16); m.instanceColor.addUpdateRange(s * 3, (e - s + 1) * 3); };
+      let s = t[0], e = t[0];
+      for (let k = 1; k < t.length; k++) { if (t[k] <= e + 1) { if (t[k] > e) e = t[k]; continue; } add(s, e); s = e = t[k]; }
+      add(s, e); m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
+    }
+  }
+  const o = new THREE.Object3D(), c = new THREE.Color();
+  // a chunk's plants into the near (crowns, trunks, shadows) or the far meshes; returns how many were placed
+  function addChunk(id, P, near) {
+    let placed = 0;
+    for (let q = 0; q < P.length; q += 7) {
+      const sp = SPECIES[P[q]], x = P[q + 1], y = P[q + 2], z = P[q + 3], h = P[q + 4], r = P[q + 5], t = P[q + 6], M = meshes[sp], target = near ? M.near : M.far;
+      let s = (x * 12.9898 + z * 78.233) % 1; const rnd = () => (s = (s * 9301 + 49297) % 233280 / 233280 + 0.0001) % 1;
+      const tint = 0.82 + 0.36 * t;
+      if (sp === 'vine') {
+        if (target.n >= CAP.vine) continue;
+        o.position.set(x, y, z); o.rotation.set(0, 0, 0); o.scale.set(r * 1.9, h, 0.7); o.updateMatrix(); put(target, id, o.matrix, c.copy(LOOK.vine.leaf).multiplyScalar(tint)); placed++; continue;
+      }
+      const { m, trunk } = masses(sp, h, r, rnd);
+      if (target.n + m.length > CAP[sp]) continue;
+      const rot = t * 6.28;
+      for (const [dx, dy, dz, sx, sy, sz] of m) {
+        o.position.set(x + dx, y + dy, z + dz); o.rotation.set(0, rot, 0); o.scale.set(sx, sy, sz); o.updateMatrix();
+        put(target, id, o.matrix, c.copy(sp === 'oleander' && rnd() < 0.55 ? FLOWERS[Math.floor(t * 3.99)] : LOOK[sp].leaf).multiplyScalar(tint));
+      }
+      if (near && trunk && M.trunk && M.trunk.n < M.trunk.cap) {
+        o.position.set(x, y - 0.2, z); o.rotation.set(0, rot, 0); o.scale.set(trunk[1], trunk[0] + 0.2, trunk[1]); o.updateMatrix(); put(M.trunk, id, o.matrix, LOOK[sp].bark);
+      }
+      placed++;
+    }
+    return placed;
+  }
+  const chunks = new Map(), key = (i, j) => i + ',' + j;   // key -> Float32Array of plants (k, x, y, z, h, r, t) or 'pending'
+  const ids = new Map(); let nextId = 1; const idOf = (k) => { let v = ids.get(k); if (!v) { v = nextId++; ids.set(k, v); } return v; };
+  const live = new Map();   // key -> { near, plants }: the chunks in the meshes now
+  let worker = null, inFlight = 0, queued = 0, shown = 0;
+  try { worker = new Worker(new URL('./flora_worker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
+  if (worker) worker.onmessage = (e) => { inFlight--; chunks.set(key(e.data.ci, e.data.cj), e.data.plants); };
   return {
     update(x, z) {
-      const ci = Math.floor(x / CHUNK), cj = Math.floor(z / CHUNK), k = key(ci, cj);
+      const ci = Math.floor(x / CHUNK), cj = Math.floor(z / CHUNK);
       if (worker) for (let di = -RING; di <= RING; di++) for (let dj = -RING; dj <= RING; dj++) {
         const kk = key(ci + di, cj + dj); if (chunks.has(kk) || inFlight >= 2) continue;
         chunks.set(kk, 'pending'); inFlight++; worker.postMessage({ ci: ci + di, cj: cj + dj });
       }
-      if (k !== lastKey || dirty) { lastKey = k; dirty = false; rebuild(ci, cj); }
+      // chunks that left the ring go (a few a frame); then the one most wanted is placed or changes ring: new near
+      // chunks first, then near/far changes, then new far chunks, the nearest first
+      let drops = 0;
+      for (const [kk, L] of live) {
+        if (drops >= 3) break;
+        const [i, j] = kk.split(',').map(Number); if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) <= RING) continue;
+        removeChunk(idOf(kk)); live.delete(kk); shown -= L.plants; drops++;
+      }
+      let best = null, bestScore = Infinity; queued = 0;
+      for (let di = -RING; di <= RING; di++) for (let dj = -RING; dj <= RING; dj++) {
+        const kk = key(ci + di, cj + dj), P = chunks.get(kk); if (!P || P === 'pending') continue;
+        const d = Math.max(Math.abs(di), Math.abs(dj)), near = d <= NEAR, L = live.get(kk); if (L && L.near === near) continue;
+        queued++; const score = (near ? 0 : 10) + (L ? 5 : 0) + d;
+        if (score < bestScore) { bestScore = score; best = [kk, P, near]; }
+      }
+      if (best) {
+        const [kk, P, near] = best, id = idOf(kk), L = live.get(kk);
+        if (L) { removeChunk(id); shown -= L.plants; }
+        const n = addChunk(id, P, near); live.set(kk, { near, plants: n }); shown += n; queued--;
+      }
+      flush();
       // forget chunks far behind
-      if (chunks.size > 80) for (const kk of chunks.keys()) { const [i, j] = kk.split(',').map(Number); if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) > RING + 2 && chunks.get(kk) !== 'pending') chunks.delete(kk); }
+      if (chunks.size > 80) for (const kk of chunks.keys()) { const [i, j] = kk.split(',').map(Number); if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) > RING + 2 && chunks.get(kk) !== 'pending' && !live.has(kk)) chunks.delete(kk); }
     },
-    stats() { let masses = 0; for (const sp of SPECIES) masses += meshes[sp].near.count + meshes[sp].far.count; return { plants: shown, masses, chunks: chunks.size }; },
+    stats() { let masses = 0; for (const sp of SPECIES) masses += meshes[sp].near.n + meshes[sp].far.n; return { plants: shown, masses, chunks: chunks.size }; },
+    pending: () => inFlight + queued,   // chunk requests out at the worker and chunks waiting to be placed (the look-parity views wait for none)
   };
 }

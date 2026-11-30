@@ -97,6 +97,22 @@ export function chunkFlora(isl, blocked, ci, cj) {
   return out;
 }
 
+// A test that keeps plants off driven paths that are not roads of the island (the traffic's connectors, short links
+// from dead-end lanes: [{ pts: [[x, z]...], width }]): (x, z, margin) -> true within half the width plus `clear` plus
+// margin of any path's centre line. On a 16 m hash grid of the paths' segments.
+export function pathBlocker(paths, clear = 1.0) {
+  const G = 16, grid = new Map(), key = (i, j) => i * 92821 + j, segs = [];
+  for (const c of paths || []) for (let k = 0; k < c.pts.length - 1; k++) {
+    const [ax, az] = c.pts[k], [bx, bz] = c.pts[k + 1], hw = (c.width || 4) / 2 + clear, sg = [ax, az, bx, bz, hw]; segs.push(sg);
+    for (let i = Math.floor((Math.min(ax, bx) - hw - 4) / G); i <= Math.floor((Math.max(ax, bx) + hw + 4) / G); i++) for (let j = Math.floor((Math.min(az, bz) - hw - 4) / G); j <= Math.floor((Math.max(az, bz) + hw + 4) / G); j++) { const kk = key(i, j); if (!grid.has(kk)) grid.set(kk, []); grid.get(kk).push(sg); }
+  }
+  return (x, z, margin = 0) => {
+    const L = grid.get(key(Math.floor(x / G), Math.floor(z / G))); if (!L) return false;
+    for (const [ax, az, bx, bz, hw] of L) { const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); if (Math.hypot(x - ax - dx * t, z - az - dz * t) < hw + margin) return true; }
+    return false;
+  };
+}
+
 // A point-in-footprint test over the baked town (buildings as oriented rectangles), on a 16 m hash grid.
 export function footprintIndex(buildings) {
   const G = 16, grid = new Map(), key = (i, j) => i * 92821 + j;

@@ -8,7 +8,7 @@ import { save as saveGame, load as loadGame } from '../save.js';
 
 export function create(ctx) {
   const { q } = ctx;
-  const restorable = !ctx.auto && !q.get('at') && !q.has('foot') && !q.has('fresh') && !q.has('time');
+  const restorable = !ctx.auto && !q.get('at') && !q.has('foot') && !q.has('fresh') && !q.has('time') && !q.has('view');
   let warned = false;
   const snapshot = () => {
     const state = { clock: ctx.clock };

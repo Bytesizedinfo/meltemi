@@ -24,10 +24,15 @@ Every hook runs in list order.
 | System | step | physics | post | frame | other |
 |---|---|---|---|---|---|
 | vehicles | inputs: player, `?auto` driver, parked | handling model | read back, fall reset | interpolate, views, lamps every 10th frame | R; stats `laps`, `kmh`; saves `cars` |
+| traffic | lanes, IDM agents, junctions, parking (kerb and the dressing's bays), kinematic colliders round the player, IDM limit on the `?auto` car | | | interpolated fleet, lamps | stats `trafficBuildMs`, `trafficMoving`, `trafficParked`, `trafficInstances`, `trafficColliders`, `trafficStepP95`, `trafficRingKm`; no save key |
 | leads | walkers | | read back | animation | E, Tab; saves `active`, `leads` |
+| dressing | colliders round the player | | | dressing chunks, plants, night glows | `?nodress`; stats `dressChunks`, `dressPlants`, `dressVerts`, `dressColliders` |
+| crowd | the islanders: who is out, routes, social force, crossing, reactions, seats; capsules near the player on foot | | | two-tier crowd drawing | stats `crowd`, `crowdDraws`, `crowdNear`, `crowdMid`, `crowdStepMs`; not saved (regenerated) |
 | camera | | | | chase or on-foot view, `ctx.focus` | mouse look |
+| views | places the view on the first step; coast: scripted driver | | | holds the framing; `viewReady` | `?view`, `?cam` |
 | audio | | | | engine, tyres, wind | M |
 | world | colliders around the player | | | sky, sea, ground, town, plants, lamps around the camera | stats |
+| light | | | | lamp map window and uploads, lamp level, shop hours, sea glints | `?nolampmap`; stats `lampTiles`, `lampBuilt`, `lampBuildMs` |
 | hud | | | | | `hud()`: HUD and minimap |
 | saves | | | | | loads at create; keep it last |
 
@@ -51,7 +56,7 @@ From the shell:
 | `expose(props)` | add properties (getters too) to `window.__game` |
 | `systems` | the created systems, each with its `name` |
 
-Published by systems: `cars`, `addCar`, `resetCar`, `snapCar`, `focusCar` (vehicles); `leads`, `active`, `lead()`, `player()`, `driverOf`, `carNear`, `toggleCar` (leads); `cam`, `focus` (camera); `streamAt(x, z)` (world). Each module's top comment says what it publishes and reads.
+Published by systems: `cars`, `addCar`, `resetCar`, `snapCar`, `focusCar` (vehicles); `leads`, `active`, `lead()`, `player()`, `driverOf`, `carNear`, `toggleCar` (leads); `cam`, `focus` (camera); `streamAt(x, z)` (world); `traffic` (traffic: `near`, `laneAt`, `connectors`, `stats`); `dressing` (dressing: `seats`, `paths`, `obstacles`, `bays`, `stops`, `lights`, `harbourLights`, `ferry`, `surfaceAt`); `crowd` (crowd: `near`, `alarm`, `count`, `stats`); `lampMap` (light). Each module's top comment says what it publishes and reads.
 
 ## Saves
 
@@ -63,7 +68,7 @@ The save stays version 1 of `js/game/save.js`: one flat object. The saves system
 
 ## Debug hooks the tools read
 
-- `window.__game`: `isl`, `buildings`, `town`, `env`, `camera`, `renderer`, `scene`, `land`, `walls`, `terrain` (shell); `cars`, `driver`, `car`, `body`, `reset` (vehicles); `leads`, `active`, `toggleCar` (leads). `tools/play.py` and the `.dev` probes use these.
+- `window.__game`: `isl`, `buildings`, `town`, `env`, `camera`, `renderer`, `scene`, `land`, `walls`, `terrain` (shell); `cars`, `driver`, `car`, `body`, `reset` (vehicles); `leads`, `active`, `toggleCar` (leads); `dressing`, `dressingView` (dressing); `view`, `viewReady` (views). `tools/play.py` and the `.dev` probes use these.
 - `window.__perf.summary()`: `view`, `frames`, `draws`, `tris`, `buffer`, `scale`, `gpuTimer`, every system's `stats()`, `programs`, then `interval`, `cpu`, `sim`, `gpu` percentiles, `worstFrame`, `cpuOver50` (`tools/soak.py`). The `RENDER ok` status line the tools wait for shows `kmh` and `laps`.
 
 ## Rules

@@ -8,6 +8,7 @@
 // suspension, steering and spin; brake lamps follow the pedal and the lamps come on after dark (with a beam).
 //   const view = createCarVisual(scene, spec); view.update(p, q, car); view.setNight(0..1, lampsOn)
 import * as THREE from 'three';
+import { applyLampLight } from './lampmap.js';   // street lamps and shopfronts light the cars after dark
 
 function spline(pts) {
   const s = new THREE.SplineCurve(pts.map((p) => new THREE.Vector2(p[0], p[1]))).getPoints(240);
@@ -106,14 +107,14 @@ function paintedTexture(S, xOf, axleX, wheelR, paint, emissive) {
 let SHARED = null;
 function shared() {
   if (SHARED) return SHARED;
-  const M = (o) => new THREE.MeshStandardMaterial(o);
+  const M = (o) => applyLampLight(new THREE.MeshStandardMaterial(o));
   const rimTex = canvasTex(128, 128, (g) => { g.fillStyle = '#121314'; g.fillRect(0, 0, 128, 128); g.translate(64, 64); g.fillStyle = '#b9bdc2'; g.beginPath(); g.arc(0, 0, 42, 0, 7); g.fill(); g.fillStyle = '#1c1d1f';
     for (let i = 0; i < 5; i++) { g.rotate(Math.PI * 2 / 5); g.beginPath(); g.moveTo(9, -8); g.lineTo(37, -15); g.lineTo(37, 15); g.lineTo(9, 8); g.closePath(); g.fill(); }
     g.fillStyle = '#8d9196'; g.beginPath(); g.arc(0, 0, 8, 0, 7); g.fill(); });
   SHARED = { hatchEmis: hatchTexture('#000', true), tyre: M({ color: 0x121314, roughness: 0.9 }), rim: M({ map: rimTex, roughness: 0.4, metalness: 0.6 }), plastic: M({ color: 0x1c1e20, roughness: 0.8 }) };
   return SHARED;
 }
-const plateMat = (text) => new THREE.MeshStandardMaterial({ roughness: 0.5, map: canvasTex(128, 32, (g, w, h) => { g.fillStyle = '#f4f2ea'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f4fa8'; g.fillRect(0, 0, 12, h); g.fillStyle = '#16181a'; g.font = '700 23px Arial'; g.textBaseline = 'middle'; g.fillText(text, 17, 17); }) });
+const plateMat = (text) => applyLampLight(new THREE.MeshStandardMaterial({ roughness: 0.5, map: canvasTex(128, 32, (g, w, h) => { g.fillStyle = '#f4f2ea'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f4fa8'; g.fillRect(0, 0, 12, h); g.fillStyle = '#16181a'; g.font = '700 23px Arial'; g.textBaseline = 'middle'; g.fillText(text, 17, 17); }) }));
 
 export function createCarVisual(scene, spec) {
   const look = spec.look || { style: 'hatch', paint: '#2f8f86', plate: 'VS 417 KL' }, S = STYLES[look.style], SH = shared(), b = spec.body;
@@ -127,10 +128,10 @@ export function createCarVisual(scene, spec) {
   shell.scale.set(1, b.height / S.H, b.width / S.W); shell.position.y = -spec.cgHeight; root.add(shell);
   const boxy = look.style === 'boxy';
   const map = boxy ? paintedTexture(S, xOf, [spec.a, -spec.b], spec.wheelR, look.paint, false) : hatchTexture(look.paint, false);
-  const mat = new THREE.MeshPhysicalMaterial({ map, emissiveMap: boxy ? null : SH.hatchEmis, emissive: boxy ? 0x000000 : 0xffffff, emissiveIntensity: 0, metalness: boxy ? 0.2 : 0.35, roughness: boxy ? 0.45 : 0.36, clearcoat: boxy ? 0.6 : 1, clearcoatRoughness: 0.08 });
+  const mat = applyLampLight(new THREE.MeshPhysicalMaterial({ map, emissiveMap: boxy ? null : SH.hatchEmis, emissive: boxy ? 0x000000 : 0xffffff, emissiveIntensity: 0, metalness: boxy ? 0.2 : 0.35, roughness: boxy ? 0.45 : 0.36, clearcoat: boxy ? 0.6 : 1, clearcoatRoughness: 0.08 }));
   const body = new THREE.Mesh(bodyGeometry(S, xOf), mat); body.castShadow = true; body.receiveShadow = true; shell.add(body);
   const add = (geo, m, x, y, z, ry = 0, rz = 0) => { const q = new THREE.Mesh(geo, m); q.position.set(x, y, z); q.rotation.set(0, ry, rz); q.castShadow = true; shell.add(q); return q; };
-  const tail = new THREE.MeshStandardMaterial({ color: 0x8a1014, emissive: 0xff1a12, emissiveIntensity: 0, roughness: 0.3 }), head = new THREE.MeshStandardMaterial({ color: 0xf2efe4, emissive: 0xfff0cc, emissiveIntensity: 0, roughness: 0.2 });
+  const tail = applyLampLight(new THREE.MeshStandardMaterial({ color: 0x8a1014, emissive: 0xff1a12, emissiveIntensity: 0, roughness: 0.3 })), head = applyLampLight(new THREE.MeshStandardMaterial({ color: 0xf2efe4, emissive: 0xfff0cc, emissiveIntensity: 0, roughness: 0.2 }));
   const plate = plateMat(look.plate || 'VS 000 AA'), pg = new THREE.PlaneGeometry(0.5, 0.115);
   if (boxy) {
     // round headlamps in a black grille, upright tail lamps, black bumpers, the spare wheel on the tailgate

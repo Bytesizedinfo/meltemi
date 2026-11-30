@@ -41,5 +41,6 @@ Read this before touching code. The plan and the research are in `docs/` (`resea
 
 - `node js/test/node.mjs [regex]`: add tests for what you build in a `js/test/tests_<area>.js` file exporting an array, registered in `js/test/tests.js`. A test is `{ name, tag: 'S' | 'V' | 'F', covers: [...], run() }` returning `{ pass, info }`: S asserts a sourced real-world behaviour, V an analytic answer, F function or consistency.
 - `python -I tools/serve.py 8951 .` serves the game; `python -I tools/pw.py "<query>" out.png 1600 900 120 --gpu --wait=12000` takes a screenshot on the real GPU (look at it); `python -I tools/play.py` is the scripted keyboard check; `python -I tools/soak.py "auto&debug&scale=0.75&cap=30" 120 1920 1080 --page=index.html` measures performance.
+- Review images that go into the repo (`docs/check-screens/`, `docs/look/`) are WebP at quality about 82 (a 1600 x 900 PNG is about 1.2 MB, the WebP about 0.1 MB); throwaway images stay in `.dev/`.
 - Baked data (`data/town.js` and later bakes) must be re-baked when their inputs change; a stale bake fails a test.
 - Finish with all tests passing and report honestly: what you built, what you verified and how, what is not done, and any numbers you had to estimate.

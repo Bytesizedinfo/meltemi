@@ -9,6 +9,7 @@
 //   ?notown      leave the buildings out (performance comparisons)   ?noflora  leave the plants out
 //   ?cap=30      at most 30 frames a second (performance soak)   ?norefl  no sea reflection   ?noaa  no antialiasing
 //   ?at=x,z,deg  start at (x, z) facing a compass heading (screenshots)   ?auto  start on the test loop
+//   ?prof        time each system's hooks and the physics step per fixed step (window.__perf.hooks())
 // Debug hooks: window.__game (the stage plus what systems add with ctx.expose) and window.__perf (frame times).
 import * as THREE from 'three';
 import { ISLAND } from '../../data/island.js';
@@ -101,7 +102,18 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
   addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 
   // ---- fixed step: every system's step, then physics (forces), the physics step, then post (read bodies back) ----
+  // ?prof: each hook of each system and the physics step timed per fixed step (__perf.hooks(): p50, p95, max in ms)
+  const prof = q.has('prof') ? new Map() : null; if (prof) ctx.expose({ world });
+  const rec = (k, ms) => { let r = prof.get(k); if (!r) prof.set(k, r = { a: new Float32Array(1800), n: 0 }); r.a[r.n++ % 1800] = ms; };
   function simStep() {
+    if (prof) {
+      let t = performance.now(), t1;
+      for (const s of stepS) { s.step(DT); t1 = performance.now(); rec(s.name + '.step', t1 - t); t = t1; }
+      for (const s of physicsS) { s.physics(DT); t1 = performance.now(); rec(s.name + '.physics', t1 - t); t = t1; }
+      world.step(); ctx.simTime += DT; t1 = performance.now(); rec('rapier.world.step', t1 - t); t = t1;
+      for (const s of postS) { s.post(DT); t1 = performance.now(); rec(s.name + '.post', t1 - t); t = t1; }
+      return;
+    }
     for (const s of stepS) s.step(DT);
     for (const s of physicsS) s.physics(DT);
     world.step(); ctx.simTime += DT;
@@ -112,7 +124,8 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
   const N = 900, buf = { interval: [], cpu: [], sim: [], gpu: [], hitch: [] }, push = (k, v) => { const a = buf[k]; a.push(v); if (a.length > N) a.shift(); };
   const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2); };
   const gl = renderer.getContext(), tq = gl.getExtension('EXT_disjoint_timer_query_webgl2'), pending = [];
-  window.__perf = { reset() { for (const k in buf) buf[k].length = 0; }, raw: () => buf,
+  window.__perf = { reset() { for (const k in buf) buf[k].length = 0; if (prof) prof.clear(); }, raw: () => buf,
+    hooks: () => prof && Object.fromEntries([...prof].map(([k, r]) => { const a = Array.from(r.a.subarray(0, Math.min(r.n, 1800))); return [k, { mean: +(a.reduce((q, x) => q + x, 0) / (a.length || 1)).toFixed(3), p50: pct(a, 0.5), p95: pct(a, 0.95), max: +Math.max(...a).toFixed(2) }]; })),
     summary() { const info = renderer.info.render, v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); const o = { view: auto ? 'drive-auto' : 'drive', frames: buf.interval.length, draws: info.calls, tris: info.triangles, buffer: [v.x, v.y], scale: +scale.toFixed(2), gpuTimer: !!tq };
       for (const s of statsS) Object.assign(o, s.stats());
       o.programs = renderer.info.programs.length;
@@ -131,7 +144,7 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
     const ts = performance.now(); let steps = 0;
     while (acc >= DT && steps < 4) { simStep(); acc -= DT; steps++; }
     if (steps === 4) acc = 0;
-    const simMs = performance.now() - ts, alpha = acc / DT;
+    const simMs = performance.now() - ts, alpha = acc / DT; if (prof) { rec('frame.steps', steps); rec('frame.sim', simMs); }
     // the clock; every tenth frame the sky and the town's lit windows follow it (systems read env.night after this)
     ctx.clock = (ctx.clock + dt * ctx.timeScale / 60) % 1440;
     if (ctx.frames % 10 === 0) { env.setClock(...DATE, ctx.clock); town.setLights(env.night, litWindowShare(ctx.clock)); }

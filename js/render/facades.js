@@ -4,9 +4,14 @@
 // with striped awnings, balconies with iron rails, doors in stone surrounds, roof terraces with stair heads, water
 // tanks and aerials. The generated town adds: footprints at any angle, ground sloping under a building (doors only
 // where the street meets the floor, arched boat stores under tall plinths, no windows below ground), party walls
-// left plain (town.open), outbuildings, and a rank per window that decides when it lights up at night.
+// left plain (town.open), outbuildings, and a rank per window that decides when it lights up at night. A shop opening's
+// rank is negative and holds its kind (shop, restaurant or bar, js/sim/world/lighting.js) and its place in the closing
+// order: rank = -1 - (kind - 2) - 0.98 frac (town.js lights it while its kind is open).
 //   const parts = chunkFacades(buildings)  ->  { wall, trim, shut, glass, rail }, each { P, N, U, K, I } (+ R for glass)
+//   const lights = shopLights(buildings)   ->  [{ x, y, z, nx, nz, area, kind, frac }] every shop opening as a light
+//                                             source (0.5 m inside the opening, facing out), without building geometry
 import { makeRng } from '../sim/rng.js';
+import { kindOf } from '../sim/world/lighting.js';
 
 const lin = (h) => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255].map((c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
 // the Procida house: "yellow, pink, light blue, green, white" lime washes (research report)
@@ -99,9 +104,10 @@ function facade(M, R, A, B, gA, gB, y0, fy0, floors, gh, fh, H, col, shc, o) {
     const ya = fy + 0.04, yb = fy + 1.09, rq = (a, b, uu) => M.rail.quad(a, b, [b[0], yb, b[2]], [a[0], yb, a[2]], [1, 1, 1], [[0, 0], [uu, 0], [uu, 1], [0, 1]]);
     rq(P(tc - w / 2 + 0.03, ya, 0.8), P(tc + w / 2 - 0.03, ya, 0.8), w / 0.12); rq(P(tc - w / 2 + 0.03, ya, 0.02), P(tc - w / 2 + 0.03, ya, 0.8), 6.6); rq(P(tc + w / 2 - 0.03, ya, 0.8), P(tc + w / 2 - 0.03, ya, 0.02), 6.6);
   };
-  const arch = (mb, tc, yb, w, hr, off, c) => {   // a round-headed opening: w wide, straight sides hr high
-    const ctr = mb.v(P(tc, yb + hr * 0.5, off), Nn, [0, 0], c), ring = [mb.v(P(tc - w / 2, yb, off), Nn, [0, 0], c), mb.v(P(tc + w / 2, yb, off), Nn, [0, 0], c)];
-    for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI; ring.push(mb.v(P(tc + Math.cos(a) * w / 2, yb + hr + Math.sin(a) * w / 2, off), Nn, [0, 0], c)); }
+  // a round-headed opening: w wide, straight sides hr high; uv 0..1 across and up it (a shop's interior glow uses them)
+  const arch = (mb, tc, yb, w, hr, off, c) => {
+    const H = hr + w / 2, ctr = mb.v(P(tc, yb + hr * 0.5, off), Nn, [0.5, hr * 0.5 / H], c), ring = [mb.v(P(tc - w / 2, yb, off), Nn, [0, 0], c), mb.v(P(tc + w / 2, yb, off), Nn, [1, 0], c)];
+    for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI; ring.push(mb.v(P(tc + Math.cos(a) * w / 2, yb + hr + Math.sin(a) * w / 2, off), Nn, [0.5 + Math.cos(a) / 2, (hr + Math.sin(a) * w / 2) / H], c)); }
     for (let i = 0; i < ring.length; i++) mb.I.push(ctr, ring[i], ring[(i + 1) % ring.length]);
   };
   const door = (tc, fy) => {
@@ -127,7 +133,11 @@ function facade(M, R, A, B, gA, gB, y0, fy0, floors, gh, fh, H, col, shc, o) {
           continue;
         }
         const canDoor = rise < 0.45;
-        if (o.shops && canDoor && r < 0.62) { const w = Math.min(2.3, bw - 0.7); arch(M.trim, tc, fy, w + 0.3, 2.05, 0.02, STONEC); M.glass.rank = rnd(); arch(M.glass, tc, fy, w, 1.95, 0.04, pick(LITW)); if (rnd() < 0.55) awning(tc, fy + 3.25, Math.min(3, bw - 0.1)); }
+        if (o.shops && canDoor && r < 0.62) {
+          const w = Math.min(2.3, bw - 0.7), sk = kindOf(rnd()); arch(M.trim, tc, fy, w + 0.3, 2.05, 0.02, STONEC); M.glass.rank = -1 - (sk.kind - 2) - 0.98 * sk.frac; arch(M.glass, tc, fy, w, 1.95, 0.04, pick(LITW));
+          if (M.lights) { const q = P(tc, fy + 1.3, -0.5); M.lights.push({ x: q[0], y: q[1], z: q[2], nx, nz, area: w * 1.95 + Math.PI * w * w / 8, kind: sk.kind, frac: sk.frac }); }
+          if (rnd() < 0.55) awning(tc, fy + 3.25, Math.min(3, bw - 0.1));
+        }
         else if (canDoor && r < (o.doorP ?? 0.3)) door(tc, fy);
         else if (r < 0.3 + 0.55 * dens) win(tc, fy + 1.15, 0.95, 1.35);
       } else if (rnd() < dens) {
@@ -171,6 +181,14 @@ function building(M, b) {
     facade(M, R, C4[ia], C4[ib], g[ia], g[ib], b.y0, b.floor0, b.floors, b.gh, b.fh, b.height, col, shc, (b.open & bit) ? o : { plain: true, shed });
   });
   roof(M, R, b, W, col);
+}
+
+// a builder that only keeps its random draws in step (shopLights runs the facade grammar without geometry)
+const nullMB = () => ({ rank: 0, R: null, I: { push() {} }, v: () => 0, quad() {}, dq() {}, obox() {}, cyl() {} });
+export function shopLights(buildings) {
+  const M = { wall: nullMB(), trim: nullMB(), shut: nullMB(), glass: nullMB(), rail: nullMB(), lights: [] };
+  for (const b of buildings) building(M, b);
+  return M.lights;
 }
 
 export function chunkFacades(buildings) {

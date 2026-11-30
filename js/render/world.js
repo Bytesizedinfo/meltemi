@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { fbm } from '../sim/rng.js';
 import { chunkArrays, CHUNK, COL } from './chunk_geom.js';
+import { applyLampLight } from './lampmap.js';   // street lamps and lit shopfronts light the ground and roads after dark
 
 export { CHUNK };
 const LODS = [{ n: 64, ring: 1 }, { n: 32, ring: 3 }, { n: 8, ring: 1e9 }];   // cells per side; used within `ring` chunks of the camera
@@ -51,10 +52,10 @@ function roadMeshes(isl) {
     if (!M.I.length) continue;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M.P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(M.K, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(M.U, 2)); g.setIndex(M.I); g.computeVertexNormals();
     const tex = polyHaven(name === 'cobble' ? 'cobblestone_pavement' : 'asphalt_02');
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ ...tex, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.receiveShadow = true; out.push(m);
+    const m = new THREE.Mesh(g, applyLampLight(new THREE.MeshStandardMaterial({ ...tex, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))); m.receiveShadow = true; out.push(m);
   }
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(PP, 3)); pg.setIndex(PI); pg.computeVertexNormals();
-  const paint = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ color: new THREE.Color(...COL.paint), roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); paint.receiveShadow = true;
+  const paint = new THREE.Mesh(pg, applyLampLight(new THREE.MeshStandardMaterial({ color: new THREE.Color(...COL.paint), roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))); paint.receiveShadow = true;
   return [...out, paint];
 }
 
@@ -79,13 +80,14 @@ function groundSplat(sh) {
 
 export function createWorld(scene, isl) {
   const mat = new THREE.MeshStandardMaterial({ ...polyHaven('dry_ground_rocks'), vertexColors: true, roughness: 1, aoMapIntensity: 0.7 });
-  mat.onBeforeCompile = groundSplat;
+  mat.onBeforeCompile = groundSplat; applyLampLight(mat);
   const chunks = new Map(), x0 = -15, x1 = 14, z0 = -11, z1 = 10, NEAR = LODS[1].ring;
   const addMesh = (c, lod, a) => { const m = new THREE.Mesh(toGeometry(a), mat); m.receiveShadow = true; m.visible = false; scene.add(m); c.meshes[lod] = m; if (lod === 0) c.H = a.H; };
   const farParts = []; let farV = 0, farI = 0;
   for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
     const a = chunkArrays(isl, i, j, LODS[2].n); if (!a) continue;
-    const c = { i, j, meshes: [null, null, null], shown: -1, pending: [false, false] }; addMesh(c, 2, a); chunks.set(i + ',' + j, c);
+    // none[lod]: that level came back all sea, so it is never asked for again (land.pending() can reach 0 near the sea)
+    const c = { i, j, meshes: [null, null, null], shown: -1, pending: [false, false], none: [false, false] }; addMesh(c, 2, a); chunks.set(i + ',' + j, c);
     farParts.push(a); farV += a.P.length / 3; farI += a.I.length;
   }
   const FP = new Float32Array(farV * 3), FN = new Float32Array(farV * 3), FK = new Float32Array(farV * 3), FU = new Float32Array(farV * 2), FA = new Float32Array(farV), FI = new Uint32Array(farI);
@@ -103,6 +105,7 @@ varying vec2 vFarXZ;
 ${sh.fragmentShader.replace('void main() {', `void main() {
   if (vFarXZ.x > uNearRect.x && vFarXZ.x < uNearRect.z && vFarXZ.y > uNearRect.y && vFarXZ.y < uNearRect.w) discard;`)}`;
   };
+  applyLampLight(farMat);
   const farGeo = new THREE.BufferGeometry(); farGeo.setAttribute('position', new THREE.BufferAttribute(FP, 3)); farGeo.setAttribute('normal', new THREE.BufferAttribute(FN, 3)); farGeo.setAttribute('color', new THREE.BufferAttribute(FK, 3)); farGeo.setAttribute('uv', new THREE.BufferAttribute(FU, 2)); farGeo.setAttribute('aPave', new THREE.BufferAttribute(FA, 1)); farGeo.setIndex(new THREE.BufferAttribute(FI, 1)); farGeo.computeBoundingSphere();
   const farMesh = new THREE.Mesh(farGeo, farMat); farMesh.receiveShadow = true; scene.add(farMesh);
   for (const m of roadMeshes(isl)) { m.layers.set(2); scene.add(m); }   // road surfaces face up: the sea never reflects them
@@ -113,7 +116,7 @@ ${sh.fragmentShader.replace('void main() {', `void main() {
   let arrived = 0, dirty = true, lastCi = null, lastCj = null; const ready = [];
   if (worker) { worker.onmessage = (e) => { inFlight--; arrived++; ready.push(e.data); };
     worker.onerror = () => { worker = null; }; }
-  const queue = [];
+  const queue = []; let waiting = 0;
   const show = (c, lod) => { if (lod === c.shown) return; if (c.shown >= 0) c.meshes[c.shown].visible = false; if (lod >= 0) c.meshes[lod].visible = true; c.shown = lod; };
   return {
     chunkCount: chunks.size,
@@ -121,7 +124,7 @@ ${sh.fragmentShader.replace('void main() {', `void main() {
     // (used once at start-up so the first frame is complete); otherwise missing chunks are requested from the worker.
     update(cx, cz, sync = false) {
       // terrain chunks are small (about 200 KB), and the physics wants the full-detail heights at once: add them all
-      while (ready.length) { const d = ready.shift(), c = chunks.get(d.ci + ',' + d.cj); if (c) { c.pending[d.lod] = false; if (!d.empty && !c.meshes[d.lod]) addMesh(c, d.lod, d); } dirty = true; }
+      while (ready.length) { const d = ready.shift(), c = chunks.get(d.ci + ',' + d.cj); if (c) { c.pending[d.lod] = false; if (d.empty) c.none[d.lod] = true; else if (!c.meshes[d.lod]) addMesh(c, d.lod, d); } dirty = true; }
       const ci = Math.floor(cx / CHUNK), cj = Math.floor(cz / CHUNK);
       if (!sync && !dirty && ci === lastCi && cj === lastCj) return;
       dirty = !!(ready.length || inFlight); lastCi = ci; lastCj = cj; queue.length = 0;
@@ -129,18 +132,22 @@ ${sh.fragmentShader.replace('void main() {', `void main() {
       for (const c of chunks.values()) {
         const d = Math.max(Math.abs(c.i - ci), Math.abs(c.j - cj));
         if (d > NEAR) { show(c, -1); continue; }
-        const want = d <= LODS[0].ring ? 0 : 1;
+        let want = d <= LODS[0].ring ? 0 : 1; while (want < 2 && c.none[want]) want++;   // an all-sea level is never asked for again
         let use = want; while (!c.meshes[use]) use++;
-        if (use !== want && !c.pending[want]) queue.push([d, c, want]);
+        if (use !== want && !c.pending[want] && !c.none[want]) queue.push([d, c, want]);
         show(c, use);
       }
       queue.sort((a, b) => a[0] - b[0]);
+      // built now or sent to the worker leave the queue; `waiting` counts the rest (pending() was queue.length + inFlight,
+      // which kept counting built and sent chunks, so it never reached 0)
+      waiting = 0;
       for (const [, c, want] of queue) {
-        if (sync || !worker) { if (!sync && queue[0][1] !== c) break; const a = chunkArrays(isl, c.i, c.j, LODS[want].n); if (a) addMesh(c, want, a); }
-        else { if (inFlight >= 3) break; c.pending[want] = true; inFlight++; worker.postMessage({ ci: c.i, cj: c.j, lod: want, n: LODS[want].n }); }
+        if (sync || !worker) { if (!sync && queue[0][1] !== c) { waiting++; continue; } const a = chunkArrays(isl, c.i, c.j, LODS[want].n); if (a) { addMesh(c, want, a); show(c, want); } else c.none[want] = true; }   // show it now: the loop above chose before it existed
+        else { if (inFlight >= 3) { waiting++; continue; } c.pending[want] = true; inFlight++; worker.postMessage({ ci: c.i, cj: c.j, lod: want, n: LODS[want].n }); }
       }
+      if (waiting && !worker) dirty = true;   // building on the main thread, one a frame: come back next frame
     },
-    pending: () => queue.length + inFlight,
+    pending: () => waiting + inFlight,
     arrived: () => arrived,
     heights(i, j) { const c = chunks.get(i + ',' + j); return c ? c.H || null : null; },
   };

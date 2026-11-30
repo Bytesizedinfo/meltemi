@@ -9,4 +9,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
     def log_message(self, *a): pass
-http.server.ThreadingHTTPServer(('127.0.0.1', port), functools.partial(H, directory=root)).serve_forever()
+class S(http.server.ThreadingHTTPServer):
+    request_queue_size = 128   # the default backlog of 5 refuses connections when the game fetches many modules and textures at once
+    daemon_threads = True
+S(('127.0.0.1', port), functools.partial(H, directory=root)).serve_forever()

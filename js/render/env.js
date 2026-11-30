@@ -1,19 +1,29 @@
 // Sky, sun, moon, fog, image-based light and sea for the island, driven by a game clock.
 // The sky and water shaders come from the approved look mockup; the sun now follows the NOAA solar position
-// (js/sim/sun.js) and the sky's colours blend between keyframes by the sun's height.
+// (js/sim/sun.js) and the sky's colours blend between keyframes by the sun's height. The mockup's golden-hour key sits
+// at the elevation its sun had (9.3 deg; 19:42 on 15 July is 8.2 deg by NOAA), and the direct sun's colour is its
+// transmittance through a Rayleigh and aerosol atmosphere at the NOAA air mass (js/sim/world/lighting.js sunColour),
+// relative to the approved midday colour: golden and saturated low down, unchanged at midday.
+// After dark the sea shows glints and streaks of the lanterns by the shore (setGlint: the nearest sixteen, set by
+// js/game/systems/light.js), a specular term on the wave normals with the lanterns' intensity by angle.
 // Layers: 0 = reflected in the sea, 1 = characters and small plants, 2 = details and ground surfaces (not reflected).
 import * as THREE from 'three';
 import { islandSun } from '../sim/sun.js';
+import { sunColour } from '../sim/world/lighting.js';
+import { LAMP_GLSL } from './lampmap.js';
 
 const NOISE = `float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<5;i++){ s+=a*vn(p); p=p*2.03+17.1; a*=.5; } return s; }`;
 
 // sky keyframes by sun elevation (deg); colours are linear RGB
+const NOON_SUN = [1, 0.97, 0.9];   // the approved midday sun colour (the e = 55 key), which sunColour is relative to
 const KEYS = [
   { e: -14, sunCol: [0.55, 0.68, 1.0], sunI: 0.28, zen: [0.004, 0.008, 0.022], hor: [0.02, 0.03, 0.06], glow: [0.1, 0.14, 0.25], cl: [0.08, 0.1, 0.16], cs: [0.01, 0.012, 0.02], cloud: 0.4, disc: 0, fog: [0.012, 0.018, 0.035], fogD: 0.0009, exp: 1.3, env: 0.45, deep: [0.004, 0.012, 0.02], shal: [0.01, 0.04, 0.05], amb: 0.3, spec: 0.5, chop: 0.6, night: 1 },
   { e: -5, sunCol: [0.75, 0.55, 0.6], sunI: 0.4, zen: [0.03, 0.06, 0.16], hor: [0.33, 0.2, 0.2], glow: [0.8, 0.35, 0.15], cl: [0.45, 0.28, 0.3], cs: [0.07, 0.06, 0.09], cloud: 0.5, disc: 4, fog: [0.16, 0.13, 0.16], fogD: 0.001, exp: 1.05, env: 0.6, deep: [0.006, 0.03, 0.05], shal: [0.02, 0.1, 0.12], amb: 0.35, spec: 0.7, chop: 0.7, night: 0.7 },
   { e: 3, sunCol: [1.0, 0.6, 0.32], sunI: 4.4, zen: [0.11, 0.23, 0.50], hor: [0.72, 0.46, 0.27], glow: [1.0, 0.5, 0.18], cl: [1.0, 0.66, 0.42], cs: [0.36, 0.30, 0.38], cloud: 0.55, disc: 40, fog: [0.66, 0.47, 0.32], fogD: 0.0009, exp: 0.82, env: 1.0, deep: [0.015, 0.07, 0.10], shal: [0.05, 0.24, 0.24], amb: 0.55, spec: 1, chop: 0.7, night: 0 },
+  // the approved mockup's golden hour, at its own sun elevation (9.3 deg)
+  { e: 9.3, sunCol: [1.0, 0.6, 0.32], sunI: 4.8, zen: [0.11, 0.23, 0.50], hor: [0.72, 0.46, 0.27], glow: [1.0, 0.5, 0.18], cl: [1.0, 0.66, 0.42], cs: [0.36, 0.30, 0.38], cloud: 0.6, disc: 40, fog: [0.66, 0.47, 0.32], fogD: 0.0011, exp: 0.82, env: 1.0, deep: [0.015, 0.07, 0.10], shal: [0.05, 0.24, 0.24], amb: 0.55, spec: 1, chop: 0.7, night: 0 },
   { e: 25, sunCol: [1, 0.92, 0.78], sunI: 5.0, zen: [0.09, 0.27, 0.66], hor: [0.60, 0.74, 0.90], glow: [1, 0.9, 0.7], cl: [1, 0.98, 0.94], cs: [0.6, 0.66, 0.76], cloud: 0.46, disc: 40, fog: [0.62, 0.74, 0.88], fogD: 0.0006, exp: 0.72, env: 1.0, deep: [0.01, 0.085, 0.19], shal: [0.03, 0.38, 0.40], amb: 1, spec: 1, chop: 1.0, night: 0 },
   { e: 55, sunCol: [1, 0.97, 0.9], sunI: 5.2, zen: [0.09, 0.26, 0.66], hor: [0.52, 0.70, 0.90], glow: [1, 0.95, 0.85], cl: [1, 1, 1], cs: [0.62, 0.68, 0.78], cloud: 0.42, disc: 40, fog: [0.58, 0.72, 0.88], fogD: 0.0005, exp: 0.7, env: 1.0, deep: [0.01, 0.08, 0.18], shal: [0.03, 0.36, 0.38], amb: 1, spec: 1, chop: 0.8, night: 0 },
 ];
@@ -63,10 +73,12 @@ export function createEnv({ renderer, scene, isl }) {
   const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
   // the reflection renders exactly like the screen (tone mapped, sRGB) so no material swaps shader between passes
   rt.isXRRenderTarget = true; rt.texture.colorSpace = THREE.SRGBColorSpace;
-  const waterU = { tRefl: { value: rt.texture }, tCoast: { value: coastTex }, uCoast: { value: new THREE.Vector4(CX, CZ, 2 * CX, 2 * CZ) }, uRes: { value: new THREE.Vector2(1, 1) }, uSun: skyU.uSun, uSunCol: { value: new THREE.Vector3() }, uDeep: { value: new THREE.Vector3() }, uShal: { value: new THREE.Vector3() }, uFog: { value: new THREE.Vector3() }, uTime: skyU.uTime, uFogD: { value: 0.001 }, uSpec: { value: 1 }, uChop: { value: 1 }, uAmb: { value: 1 } };
+  const waterU = { uGlint: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uGlintCol: { value: new THREE.Vector3() }, tRefl: { value: rt.texture }, tCoast: { value: coastTex }, uCoast: { value: new THREE.Vector4(CX, CZ, 2 * CX, 2 * CZ) }, uRes: { value: new THREE.Vector2(1, 1) }, uSun: skyU.uSun, uSunCol: { value: new THREE.Vector3() }, uDeep: { value: new THREE.Vector3() }, uShal: { value: new THREE.Vector3() }, uFog: { value: new THREE.Vector3() }, uTime: skyU.uTime, uFogD: { value: 0.001 }, uSpec: { value: 1 }, uChop: { value: 1 }, uAmb: { value: 1 } };
   const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: waterU, fog: false,
     vertexShader: `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
     fragmentShader: `uniform sampler2D tRefl, tCoast; uniform vec4 uCoast; uniform vec2 uRes; uniform vec3 uSun,uSunCol,uDeep,uShal,uFog; uniform float uTime,uFogD,uSpec,uChop,uAmb; varying vec3 vW;
+    uniform vec4 uGlint[16]; uniform vec3 uGlintCol;
+    ${LAMP_GLSL}
     void wv(inout vec2 g, vec2 p, vec2 dir, float len, float st, float t, float dist){ vec2 k=normalize(dir)*(6.2832/len); float f=1./(1.+pow(dist/(len*70.),2.)); g+=st*f*normalize(dir)*cos(dot(k,p)+t*sqrt(61.64/len)); }
     void main(){ vec3 Vv=cameraPosition-vW; float dist=length(Vv); vec3 V=Vv/dist; vec2 p=vW.xz; float t=uTime;
       p+=1.6*vec2(sin(p.y*0.13+t*0.11),sin(p.x*0.11-t*0.09)); vec2 g=vec2(0.);
@@ -80,6 +92,13 @@ export function createEnv({ renderer, scene, isl }) {
       float sh=0.9*exp(-d/22.);
       vec3 col=mix(uDeep,uShal,sh)*uAmb*(1.-F);
       vec3 R=reflect(-V,n); float sdr=max(dot(R,uSun),0.); col+=uSunCol*uSpec*(pow(sdr,1100.)*7.+pow(sdr,140.)*0.3);
+      // lanterns by the shore: illuminance at the water times a normalised Blinn-Phong lobe on the wave normal (the
+      // waves' spread of slopes draws each lantern out into a streak toward the viewer)
+      vec3 gs=vec3(0.);
+      for(int i=0;i<16;i++){ vec4 G=uGlint[i]; if(G.w<=0.) break; vec3 ld=G.xyz-vW; float d2=dot(ld,ld); vec3 l=ld*inversesqrt(d2);
+        if(dot(R,l)<0.93) continue;   // outside the lobe (n.h < 0.98 there): most of the sea for most lanterns
+        vec3 hv=normalize(l+V); float fr=0.02+0.98*pow(1.-max(dot(hv,V),0.),5.); gs+=vec3(G.w*lampShape(l.y)/(d2+0.25)*max(dot(n,l),0.)*fr*pow(max(dot(n,hv),0.),900.)*36.); }
+      col+=uGlintCol*gs;
       float fm=(1.-smoothstep(0.3,3.5,d+0.9*sin(vW.x*0.35+t*0.9)))*(0.55+0.45*sin(vW.x*1.7+t*1.3)*sin(vW.z*1.3-t));
       float fa=clamp(fm,0.,1.)*0.7, fogK=1.-exp(-dist*uFogD);
       col=mix(col,vec3(0.92)*uAmb*1.25,fa);
@@ -106,7 +125,11 @@ export function createEnv({ renderer, scene, isl }) {
       scene.fog.color.setRGB(...T.fog); scene.fog.density = T.fogD; renderer.toneMappingExposure = T.exp;
       // below about -4 deg the light comes from the moon
       const moon = s.elevation < -4; lightDir.copy(moon ? MOON_DIR : new THREE.Vector3(s.dir.x, Math.max(s.dir.y, 0.03), s.dir.z).normalize());
-      sun.color.setRGB(...T.sunCol); sun.intensity = T.sunI; hemi.intensity = 0.1 * T.night; nightAmount = T.night;
+      // the direct sun's colour: its transmittance at this air mass (relative to the approved midday colour), blended
+      // into the keys' colour as the sun reaches the horizon (below it, the keys' light is the twilight's and the moon's)
+      const pc = sunColour(s.elevation), w = Math.min(1, Math.max(0, (s.elevation + 2) / 4)), sc = T.sunCol.map((v, j) => v + (pc[j] * NOON_SUN[j] - v) * w);
+      skyU.uSunCol.value.set(...sc); waterU.uSunCol.value.set(...sc); state.sunCol = sc;
+      sun.color.setRGB(...sc); sun.intensity = T.sunI; hemi.intensity = 0.1 * T.night; nightAmount = T.night;
       // re-light from the sky only when the sun has moved noticeably (the PMREM bake costs a few ms)
       if (!lastEnvSun || Math.abs(lastEnvSun - s.elevation) > 1.5) {
         skyU.uDisc.value = T.disc * 0.03;                                   // keep the disc out of the light probe
@@ -121,6 +144,10 @@ export function createEnv({ renderer, scene, isl }) {
       sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(lightDir, 300);
       water.position.set(camera.position.x, 0, camera.position.z);
     },
+    // lantern glints on the sea: slot i (0..15, nearest first; w = 0 ends the list), w the lantern's nadir intensity
+    // times its output (cd); the colour is the lanterns' times scene units per lux
+    setGlint(i, x, y, z, w) { waterU.uGlint.value[i].set(x, y, z, w); },
+    setGlintColour(r, g, b) { waterU.uGlintCol.value.set(r, g, b); },
     resize(bw, bh) { waterU.uRes.value.set(bw, bh); rt.setSize(Math.max(2, bw >> 1), Math.max(2, bh >> 1)); },
     // mirrored pass into the reflection target: everything on layer 0 seen from below the sea surface
     // the mirrored pass runs every other frame; in between the sea shows the previous one (its waves blur it anyway)
