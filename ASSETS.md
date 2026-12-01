@@ -87,6 +87,12 @@ Not in Rocketbox: an umbrella walk (only `umbrella_idle_01/02`, `umbrella_listen
 
 Walk and run speeds are measured from each clip's root travel; the clips play in place and the game moves the character at that speed.
 
+**Fight clips (P4).** Rocketbox has no fight, fall, get-up, kneel or cuff clips, so these come from Quaternius's Universal Animation Library, Standard (free) tiers of v1 and v2, CC0 1.0 (licence text in each zip: "CC0 1.0 Universal (CC0 1.0) Public Domain Dedication", https://creativecommons.org/publicdomain/zero/1.0/), downloaded from OpenGameArt: https://opengameart.org/sites/default/files/universal_animation_librarystandard.zip (v1, 14.5 MB, page https://opengameart.org/content/universal-animation-library) and https://opengameart.org/sites/default/files/universal_animation_library_2standard.zip (v2, 10.3 MB, page https://opengameart.org/content/universal-animation-library-2); author Quaternius (https://quaternius.com/packs/universalanimationlibrary.html). Only the clips below were used, from the Godot/Unreal GLBs in the zips (not in the repository). They were retargeted onto the Biped skeleton of Lena (`f07`, women) and Nico (`m08`, men) in headless Edge with `tools/fight_bake/` (`python -I tools/fight_bake/bake.py` after putting the two zips in `.dev/ual/`; its header says how; the retargeting is `retargetKit` in `js/render/overlays.js`), knees and elbows turned into their hinge plane, every bone clamped to the joint limits registered there, and saved as bones plus clips; per-clip meta (duration, contact time and reach of the punches, hip positions at start and end) is in the root node's extras. Re-running the bake reproduces the committed files byte for byte. `.gltf.json` twins of both files (`tools/glb2json.py`) serve hosts that load characters with `charFormat: 'json'`. No Mixamo or commercial clips.
+
+| File | Clips (source clip) | Size |
+|---|---|---|
+| `assets/characters/anim_f_fight.glb`, `assets/characters/anim_m_fight.glb` (and their `.gltf.json` twins) | `f_guard_in` (v1 Punch_Enter), `f_jab` (v1 Punch_Jab), `f_cross` (v1 Punch_Cross), `f_hook` (v2 Melee_Hook + Melee_Hook_Rec), `f_hit_head` (v1 Hit_Head), `f_hit_chest` (v1 Hit_Chest), `f_stagger` (v2 Idle_Shield_Break), `f_knockdown` (v2 Hit_Knockback), `f_getup` (v2 LayToIdle), `f_push` (v1 Push_Loop, first 1.6 s), `f_tackle` (v2 Shield_Dash_RM), `f_kneel` (v1 Fixing_Kneeling) | about 0.55 MB each |
+
 ## Materials
 
 Poly Haven texture sets, CC0 (https://polyhaven.com/license), 1K, downloaded with `tools/fetch_polyhaven.py` and converted to WebP: `<id>_diff` (colour), `<id>_nor` (OpenGL normal), `<id>_arm` (ambient occlusion, roughness, metalness). The full list with names and links is in `assets/materials/SOURCES.txt`.
@@ -107,3 +113,16 @@ Poly Haven texture sets, CC0 (https://polyhaven.com/license), 1K, downloaded wit
 ## Models, audio
 
 None yet. Vehicles are built in code (no CC0 realistic unbranded vehicle exists; see `docs/research-report.md`).
+
+## Fonts (HUD)
+
+Barlow and Barlow Condensed by Jeremy Tribby, SIL Open Font License 1.1 (https://openfontlicense.org/). Fetched as woff2 from Google Fonts' static host; used as data only.
+
+| Path | What | Licence | Fetched from |
+|---|---|---|---|
+| `assets/fonts/Barlow-400.woff2` | Barlow 400, latin subset | OFL-1.1 | https://fonts.gstatic.com/s/barlow/v13/7cHpv4kjgoGqM7E_DMs5.woff2 |
+| `assets/fonts/Barlow-500.woff2` | Barlow 500, latin subset | OFL-1.1 | https://fonts.gstatic.com/s/barlow/v13/7cHqv4kjgoGqM7E3_-gs51os.woff2 |
+| `assets/fonts/Barlow-600.woff2` | Barlow 600, latin subset | OFL-1.1 | https://fonts.gstatic.com/s/barlow/v13/7cHqv4kjgoGqM7E30-8s51os.woff2 |
+| `assets/fonts/BarlowCondensed-500.woff2` | Barlow Condensed 500, latin subset | OFL-1.1 | https://fonts.gstatic.com/s/barlowcondensed/v13/HTxwL3I-JCGChYJ8VI-L6OO_au7B4-Lwz3bWuQ.woff2 |
+| `assets/fonts/BarlowCondensed-600.woff2` | Barlow Condensed 600, latin subset | OFL-1.1 | https://fonts.gstatic.com/s/barlowcondensed/v13/HTxwL3I-JCGChYJ8VI-L6OO_au7B4873z3bWuQ.woff2 |
+| `assets/fonts/BarlowCondensed-700.woff2` | Barlow Condensed 700, latin subset | OFL-1.1 | https://fonts.gstatic.com/s/barlowcondensed/v13/HTxwL3I-JCGChYJ8VI-L6OO_au7B46r2z3bWuQ.woff2 |

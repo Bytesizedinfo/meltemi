@@ -12,11 +12,25 @@
 <body>
 <canvas id="gl"></canvas>
 <div id="hud" hidden>
-  <div class="hud-lead chip" id="h-lead"></div>
-  <div class="hud-clock chip" id="h-clock"></div>
-  <div class="hud-prompt chip" id="h-prompt" hidden></div>
-  <canvas class="hud-map" id="h-map" width="200" height="200"></canvas>
-  <div class="hud-road chip" id="h-road"></div>
+  <div class="ui-tl">
+    <div class="hud-lead chip" id="h-lead"></div>
+    <div class="ui-obj chip" id="ui-obj" hidden></div>
+  </div>
+  <div class="ui-tr">
+    <div class="ui-clock"><small id="ui-day"></small><span id="h-clock"></span></div>
+    <div class="ui-money" id="ui-money" hidden></div>
+    <div class="ui-heat">Heat <span class="ui-pips" id="ui-pips"><i></i><i></i><i></i><i></i><i></i></span></div>
+    <div class="ui-alert" id="ui-alert" hidden></div>
+  </div>
+  <div class="ui-bc">
+    <div class="hud-prompt chip" id="h-prompt" hidden></div>
+    <div class="ui-sub" id="ui-sub" hidden></div>
+    <div class="ui-choices" id="ui-choices" hidden></div>
+  </div>
+  <div class="ui-bl">
+    <canvas class="hud-map" id="h-map" width="200" height="200"></canvas>
+    <div class="hud-road chip" id="h-road"></div>
+  </div>
   <div class="hud-speed" id="h-speedbox">
     <div class="speed"><b id="h-speed">0</b><span>km/h</span></div>
     <div class="rpm"><i id="h-rpm"></i></div>

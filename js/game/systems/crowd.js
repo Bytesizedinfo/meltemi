@@ -3,9 +3,13 @@
 // saved. ?nocrowd leaves it out (performance comparisons); ?crowdcap=N people at most; ?crowdnear=N skinned characters
 // at most (0: all batched); ?crowdnearr=m distance in metres for the skinned tier; ?crowdlod=m distance beyond which
 // the batched tier draws the reduced meshes.
-// Publishes: ctx.crowd { near(x, z, r, out) -> n: out[0..n-1] = { x, z, vx, vz, r, inRoad } (no allocation: the
-//   objects are the crowd's own and stay valid until the next step), alarm(x, z, radius, severity 0..1, kind
-//   'crash' | 'fight' | 'danger'), count(), stats() }
+// Publishes: ctx.crowd { near(x, z, r, out) -> n: out[0..n-1] = { x, z, vx, vz, r, inRoad, uid, fx, fz } (no
+//   allocation: the objects are the crowd's own and stay valid until the next step; uid a person's own id, (fx, fz)
+//   the way they face), person(uid) -> that record or null once they have gone (the police's witnesses), hits[0..nHits()-1]
+//   (people a vehicle touched in the last step: { uid, x, z (the push, unit), speed }), alarm(x, z,
+//   radius, severity 0..1, kind 'crash' | 'fight' | 'danger'), count(), stats(), hold(uid) -> { av: avatar id, x, y,
+//   z, yaw } | null and release(uid, x, z, yaw) (the fight system takes a person over for a fight or a fall) }
+//   People a vehicle touches fall and get up through ctx.fight.fall (systems/fight.js) when that is there.
 // Reads: ctx.player(), ctx.leads, ctx.lead() (systems/leads.js), ctx.cars (systems/vehicles.js), ctx.traffic.near
 //   (the traffic package, optional), ctx.dressing.seats, .obstacles, .paths and .surfaceAt (the set-dressing package,
 //   optional: people walk on its promenade and walkways, at the heights of its decks),
@@ -85,7 +89,7 @@ export async function create(ctx) {
     if (on) {
       const fx = L.cur.x, fz = L.cur.z;
       for (const p of peds.people) {
-        if (!p.active) continue; const d = Math.hypot(p.x - fx, p.z - fz); if (d > CAPSULE_R) continue;
+        if (!p.active || p.held) continue; const d = Math.hypot(p.x - fx, p.z - fz); if (d > CAPSULE_R) continue;
         if (n < CAPSULES) { pick[n] = p.i; pickD[n++] = d; continue; }
         let w = 0; for (let k = 1; k < n; k++) if (pickD[k] > pickD[w]) w = k; if (d < pickD[w]) { pick[w] = p.i; pickD[w] = d; }
       }
@@ -99,11 +103,16 @@ export async function create(ctx) {
 
   const stepMs = new Float64Array(600); let stepN = 0, frameN = 0;
   const pct = (a, n, f) => { const s = Array.from(a.subarray(0, Math.min(n, a.length))).sort((x, y) => x - y); return s.length ? +s[Math.min(s.length - 1, Math.floor(f * s.length))].toFixed(3) : null; };
+  const HOLD = { av: '', x: 0, y: 0, z: 0, yaw: 0 };
   ctx.crowd = {
     near: (x, z, r, out) => peds.near(x, z, r, out),
+    person: (uid) => peds.byUid(uid),
+    hits: peds.hits, nHits: () => peds.nHits,   // people a vehicle touched in the last step: { uid, x, z (the push), speed } (the police)
     alarm: (x, z, radius, severity, kind) => peds.alarm(x, z, radius, severity, kind),
     count: () => peds.count(),
     stats: () => peds.stats(),
+    hold: (uid) => { const h = peds.hold(uid); if (!h) return null; HOLD.av = look.cast[h.av].id; HOLD.x = h.x; HOLD.y = h.y; HOLD.z = h.z; HOLD.yaw = h.yaw; return HOLD; },
+    release: (uid, x, z, yaw) => peds.release(uid, x, z, yaw),
   };
   ctx.expose({ crowd: peds, crowdLook: look });
 
@@ -111,6 +120,8 @@ export async function create(ctx) {
     step(dt) {
       const t0 = performance.now();
       fillEnv(); peds.step(dt, env); placeCapsules();
+      // touched by a car: a fall and getting up (the fight system) where the crowd alone shows a stagger
+      if (ctx.fight && peds.nHits) for (let k = 0; k < peds.nHits; k++) { const h = peds.hits[k]; ctx.fight.fall({ crowd: h.uid }, h, ctx.fight.carSeverity(h.speed)); }
       stepMs[stepN++ % stepMs.length] = performance.now() - t0;
     },
     frame(dt, alpha) {

@@ -114,6 +114,41 @@ What it took (each measured before and after):
 | Lamp map: 1 m cells around the camera listing the four strongest lamps with building occlusion, read by every lit material | Lamp light on walls, people and vehicles for about 1-2 ms of GPU and no extra draw calls; no real lights |
 | Traffic colliders re-placed only when the player moves 1.5 m, every sixth step or after a hit | Traffic step 0.36 to 0.22 ms |
 
+### End of P4: police, fist fights, HUD panels
+
+The laptop was in use while P4 was measured, and single soaks then differ by about 30% from one run to the next, so P4 was judged against P3 side by side: the pushed P3 commit and the P4 tree served on two ports, the runs rotated (`tools/rotate.py`, 30 s each, 1920 x 1080, render scale 0.75, `cap=30`) and the medians compared.
+
+First measurement, four rotations at the harbour (`view=harbour`, 19:42):
+
+| Build | Main thread p50 / p95 | GPU p50 / p95 | Sim p50 / p95 per frame | Frames over 50 ms |
+|---|---|---|---|---|
+| P3 | 17.2 / 25.9 ms | 24.4 / 30.6 ms | 4.9 / 9.4 ms | 1.5 |
+| P4, first version | 23.8 / 38.1 | 29.6 / 34.8 | 7.2 / 15.5 | 15.5 |
+| P4 without police | 18.5 / 30.1 | 25.5 / 32.4 | 5.4 / 11.0 | 4 |
+
+A CPU profile (`tools/cpuprof.py`) put everything the police system calls at 0.3 ms a frame and the fight system at 0.4 ms: the cost was what the police put in the world, not their logic. After the fixes below, three rotations (medians):
+
+| Scene | Build | Main thread p50 / p95 | GPU p50 / p95 | Sim p50 / p95 per frame | Frames over 50 ms |
+|---|---|---|---|---|---|
+| harbour 19:42 | P3 | 20.9 / 34.1 ms | 27.7 / 33.9 ms | 6.2 / 11.8 ms | 5 |
+| | P4 | 17.8 / 26.5 | 25.2 / 31.0 | 5.3 / 9.7 | 1 |
+| harbour 23:05 | P3 | 11.4 / 17.1 | 20.6 / 26.0 | 2.8 / 5.6 | 0 |
+| | P4 | 14.1 / 21.0 | 25.4 / 35.4 | 4.3 / 8.6 | 0 |
+| auto | P3 | 14.6 / 24.8 | 23.8 / 30.9 | 3.2 / 7.1 | 0 |
+| | P4 | 15.6 / 28.7 | 23.1 / 33.4 | 4.0 / 10.9 | 4 |
+
+P4 is level with P3 at the harbour and on the test loop. The night rows differ by which run drew 77 and which 104 draw calls (the third rotation had them the other way round: P3 13.7 / 23.6 ms, P4 9.8 / 19.7 ms), and an earlier 90 s pair had P4 at GPU 22-23 ms against P3 at 24-28 ms: no steady difference. Absolute numbers on that day were 10-20% above the P3 table further up (P3 itself read a GPU 95th percentile of 26-34 ms), so the gates are carried by the comparison: P4 costs what P3 cost. Police draw calls: none when off camera, 5-6 a car with lights, 2 an officer; two cars and two officers all in view come to 14-16.
+
+What it took:
+
+| Change | Effect |
+|---|---|
+| Police cars and pooled officers taken out of the scene graph when not in use (three.js walks hidden objects too) | Matrix updates for about 400 bones and three cars gone |
+| A police car that is switched off skips the handling model and has its body disabled | Three idle cars cost nothing in physics |
+| Officers culled by hand outside the view, shadows only within 20 m, animated every third frame beyond 30 m, gliding along a clear line without the character controller | The harbour foot patrol from about 4 ms to noise |
+| Routine patrol cars made real only within 90 m of the player | Fewer full vehicles near the harbour |
+| Police paint as a standard material without clearcoat | Cheaper fragments, same look |
+
 ## Next levers
 
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.

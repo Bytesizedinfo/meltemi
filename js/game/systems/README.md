@@ -25,15 +25,18 @@ Every hook runs in list order.
 |---|---|---|---|---|---|
 | vehicles | inputs: player, `?auto` driver, parked | handling model | read back, fall reset | interpolate, views, lamps every 10th frame | R; stats `laps`, `kmh`; saves `cars` |
 | traffic | lanes, IDM agents, junctions, parking (kerb and the dressing's bays), kinematic colliders round the player, IDM limit on the `?auto` car | | | interpolated fleet, lamps | stats `trafficBuildMs`, `trafficMoving`, `trafficParked`, `trafficInstances`, `trafficColliders`, `trafficStepP95`, `trafficRingKm`; no save key |
+| police | the model (witnesses, reports, units on shift, chase, search, port checks, arrests), crime detection, real patrol cars and officers near the player | | officers read back, a held lead | light bars, blue wash, officers | `?nopolice`, `?policedemo=night\|show\|port\|arrest\|search\|chase`, `?policelight=0`; stats `policeStepP95`, `policeKnown`, `policeCars`, `policeOfficers`, `policeUnits`, `policeP95Parts`; saves `police` |
 | leads | walkers | | read back | animation | E, Tab; saves `active`, `leads` |
 | dressing | colliders round the player | | | dressing chunks, plants, night glows | `?nodress`; stats `dressChunks`, `dressPlants`, `dressVerts`, `dressColliders` |
 | crowd | the islanders: who is out, routes, social force, crossing, reactions, seats; capsules near the player on foot | | | two-tier crowd drawing | stats `crowd`, `crowdDraws`, `crowdNear`, `crowdMid`, `crowdStepMs`; not saved (regenerated) |
+| fight | the player's fight keys, the fight model, bystanders who step in, the police grapple, falls; moves its own characters | | read back its characters | clip layers and procedural poses after each character's owner | J, K, Q, Space, F, click; `?nofight`, `?fight`, `?fightdemo`, `?blackprobe`; stats `fightActive`, `fightPuppets`, `fightOwn`, `fightStepMs`, `fightSimMs`, `fightStats`; not saved |
 | camera | | | | chase or on-foot view, `ctx.focus` | mouse look |
 | views | places the view on the first step; coast: scripted driver | | | holds the framing; `viewReady` | `?view`, `?cam` |
 | audio | | | | engine, tyres, wind | M |
 | world | colliders around the player | | | sky, sea, ground, town, plants, lamps around the camera | stats |
 | light | | | | lamp map window and uploads, lamp level, shop hours, sea glints | `?nolampmap`; stats `lampTiles`, `lampBuilt`, `lampBuildMs` |
 | hud | | | | | `hud()`: HUD and minimap |
+| ui | | | | subtitles and choice timing | HUD panels (objective, money, heat, subtitles, choices); keys 1-4 for choices; `?uidemo` |
 | saves | | | | | loads at create; keep it last |
 
 Where a new system goes: one that drives cars (traffic, police) after `vehicles` (its step overrides the parked input vehicles gives every car nobody drives; the handling model then runs for all cars); people after `leads`; anything that follows the view after `camera`; always before `saves`.
@@ -56,7 +59,7 @@ From the shell:
 | `expose(props)` | add properties (getters too) to `window.__game` |
 | `systems` | the created systems, each with its `name` |
 
-Published by systems: `cars`, `addCar`, `resetCar`, `snapCar`, `focusCar` (vehicles); `leads`, `active`, `lead()`, `player()`, `driverOf`, `carNear`, `toggleCar` (leads); `cam`, `focus` (camera); `streamAt(x, z)` (world); `traffic` (traffic: `near`, `laneAt`, `connectors`, `stats`); `dressing` (dressing: `seats`, `paths`, `obstacles`, `bays`, `stops`, `lights`, `harbourLights`, `ferry`, `surfaceAt`); `crowd` (crowd: `near`, `alarm`, `count`, `stats`); `lampMap` (light). Each module's top comment says what it publishes and reads.
+Published by systems: `cars`, `addCar`, `resetCar`, `snapCar`, `focusCar` (vehicles); `leads`, `active`, `lead()`, `player()`, `driverOf`, `carNear`, `toggleCar` (leads); `cam`, `focus` (camera); `streamAt(x, z)` (world); `traffic` (traffic: `near`, `laneAt`, `connectors`, `stats`); `dressing` (dressing: `seats`, `paths`, `obstacles`, `bays`, `stops`, `lights`, `harbourLights`, `ferry`, `surfaceAt`); `police` (police: `crime`, `status`, `setOutfit`, `setHidden`, `brain`, `cars`); `crowd` (crowd: `near`, `alarm`, `count`, `stats`, `person`, `hits`, `nHits`, `hold`, `release`); `fight` (fight: `active`, `grapple`, `fall`, `carSeverity`, `release`, `stats`, `spawn`); `lampMap` (light); `ui` (ui: `objective`, `money`, `heat`, `say`, `choices`, `clear`, `mapExtras`). Each module's top comment says what it publishes and reads.
 
 ## Saves
 

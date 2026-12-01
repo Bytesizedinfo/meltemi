@@ -57,7 +57,7 @@ export function create(ctx) {
         else c.sim.input = PARKED;   // nobody at the controls (or the lead in it is not the one being played): brakes on
       }
     },
-    physics(dt) { for (const c of cars) c.sim.step(dt); },
+    physics(dt) { for (const c of cars) if (c.body.rb.isEnabled()) c.sim.step(dt); },   // a car whose body is switched off (a police car parked away) costs nothing
     post() { for (const c of cars) { c.prev.p.copy(c.cur.p); c.prev.q.copy(c.cur.q); read(c); if (c.cur.p.y < isl.height(c.cur.p.x, c.cur.p.z) - 5 || c.cur.p.y < -20) reset(c); } },
     frame(dt, a) {
       for (const c of cars) { c.ip.lerpVectors(c.prev.p, c.cur.p, a); c.iq.slerpQuaternions(c.prev.q, c.cur.q, a); c.view.update(c.ip, c.iq, c.sim); }

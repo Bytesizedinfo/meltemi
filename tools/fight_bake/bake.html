@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fight clip bake (tool)</title>
+<script type="importmap">
+{ "imports": { "three": "../../vendor/three/build/three.module.js", "three/addons/": "../../vendor/three/examples/jsm/" } }
+</script>
+<style>html,body{margin:0;height:100%;background:#20262a;overflow:hidden}canvas{display:block;width:100%;height:100%}#diag{position:fixed;left:8px;bottom:8px;color:#eee;font:12px monospace;margin:0;white-space:pre}
+.lab{position:fixed;color:#fff;font:13px sans-serif;text-shadow:0 0 3px #000;transform:translateX(-50%)}</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<pre id="diag">loading</pre>
+<script>addEventListener("error",(e)=>{document.getElementById("diag").textContent="ERROR "+e.message+" "+(e.error&&e.error.stack);});addEventListener("unhandledrejection",(e)=>{document.getElementById("diag").textContent="ERROR "+(e.reason&&e.reason.stack||e.reason);});</script>
+<script type="module" src="bake.js"></script>
+</body>
+</html>

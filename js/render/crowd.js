@@ -278,13 +278,13 @@ export async function createCrowd(scene, { renderer, cast: wanted, nearSlots = 1
       // 1. clocks of every person's clip, and the distances
       let nc0 = 0;
       for (let i = 0; i < people.length && i < CAPI; i++) {
-        const p = people[i]; if (!p.active) { dist[i] = Infinity; if (nearOf[i] >= 0) { const nc = near[nearOf[i]]; nc.person = -1; nc.c.root.visible = false; parked.add(nc.c.root); nearOf[i] = -1; } lastAnim[i] = -1; continue; }
+        const p = people[i]; if (!p.active || p.held) { dist[i] = Infinity; if (nearOf[i] >= 0) { const nc = near[nearOf[i]]; nc.person = -1; nc.c.root.visible = false; parked.add(nc.c.root); nearOf[i] = -1; } lastAnim[i] = -1; continue; }
         if (lastAnim[i] !== p.anim) { phase[i] = p.anim === ANIM.walk || p.anim === ANIM.run || p.anim === ANIM.sit_down || p.anim === ANIM.stand_up ? (lastAnim[i] === ANIM.walk && p.anim === ANIM.run ? phase[i] : 0) : (i * 1.37) % 5; lastAnim[i] = p.anim; if (nearOf[i] >= 0 && near[nearOf[i]].pose !== -3) near[nearOf[i]].pose = -2; }
         phase[i] += dt * rateOf(p, p.av, p.anim);
         dist[i] = Math.hypot(p.x - cx, p.z - cz); cand[nc0++] = i;
       }
       // 2. the skinned tier: keep those still near, then fill free characters with the nearest people
-      for (const nc of near) if (nc.person >= 0 && (dist[nc.person] > NEAR_OUT || !people[nc.person].active)) { nearOf[nc.person] = -1; nc.person = -1; nc.c.root.visible = false; parked.add(nc.c.root); }
+      for (const nc of near) if (nc.person >= 0 && (dist[nc.person] > NEAR_OUT || !people[nc.person].active || people[nc.person].held)) { nearOf[nc.person] = -1; nc.person = -1; nc.c.root.visible = false; parked.add(nc.c.root); }
       let used = 0; for (const nc of near) if (nc.person >= 0) used++;
       if (used < nearSlots) {
         for (let k = 0; k < nc0 && used < nearSlots; k++) {
@@ -312,7 +312,7 @@ export async function createCrowd(scene, { renderer, cast: wanted, nearSlots = 1
       nMid = 0;
       for (let i = 0; i < CAPI; i++) {
         const p = i < people.length ? people[i] : null;
-        if (!p || !p.active || nearOf[i] >= 0) { batch.setVisibleAt(inst[i], false); continue; }
+        if (!p || !p.active || p.held || nearOf[i] >= 0) { batch.setVisibleAt(inst[i], false); continue; }
         const a = p.av, gid = dist[i] > lodFar ? lodId[a] : geomId[a]; if (instGeom[i] !== gid) { batch.setGeometryIdAt(inst[i], gid); instGeom[i] = gid; }
         const r = rootOf(p, a, alpha), c = Math.cos(r.yaw), s = Math.sin(r.yaw);
         mtx.set(c, 0, s, r.x, 0, 1, 0, r.y, -s, 0, c, r.z, 0, 0, 0, 1); batch.setMatrixAt(inst[i], mtx); batch.setVisibleAt(inst[i], true);

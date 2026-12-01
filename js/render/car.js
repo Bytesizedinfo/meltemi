@@ -7,7 +7,16 @@
 // Stations along the body map piecewise so the wheel arches sit over the simulated axles. The wheels follow the
 // suspension, steering and spin; brake lamps follow the pedal and the lamps come on after dark (with a beam).
 //   const view = createCarVisual(scene, spec); view.update(p, q, car); view.setNight(0..1, lampsOn)
+// A police car (spec.look.police = 'CARABINIERI' | 'POLIZIA LOCALE'): the hatch in a generic livery (dark blue, a white
+// band along the sides with the word in plain type; no crest, badge or real logo) and a light bar on the roof whose two
+// blue lenses flash in turn: view.setBeacon(on, seconds). Built lean, as there can be three about: the shell's parts
+// are merged into the body (the bumpers read a black texel of its map; the lamps are the ones painted on it), leaving
+// the body, the plates and the light bar; the four wheels are one instanced mesh with one material; the plates and the
+// bar and the wheels sit on layer 2 (not in the sea's reflection) and only the body casts a shadow; the paint is a plain
+// standard material; there is no headlamp beam (a light in every shader). Four draws in view, one in the shadow pass,
+// one in the reflection.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyLampLight } from './lampmap.js';   // street lamps and shopfronts light the cars after dark
 
 function spline(pts) {
@@ -57,7 +66,7 @@ function canvasTex(w, h, draw, srgb = true) {
   const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 // the hatch: paint, glass, arches, door lines, handles and lamps laid out by hand on its (u, v) map (the mockup's)
-function hatchTexture(paint, emissive) {
+function hatchTexture(paint, emissive, over = null) {
   return canvasTex(1024, 512, (g, w, h) => {
     const Ux = (u) => u * w, Vy = (v) => (1 - v) * h, R = (u0, v0, u1, v1) => g.fillRect(Ux(u0), Vy(v1), Ux(u1) - Ux(u0), Vy(v0) - Vy(v1));
     const poly = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(Ux(p[0]), Vy(p[1])) : g.moveTo(Ux(p[0]), Vy(p[1])))); g.closePath(); g.fill(); };
@@ -77,7 +86,41 @@ function hatchTexture(paint, emissive) {
       g.fillStyle = emissive ? '#ff1a12' : '#a8151a'; { const [a, b] = lo(0.225, 0.265); R(0.975, a, 1, b); }
     }
     if (!emissive) { g.fillStyle = '#0c181f'; poly([[0.318, 0.42], [0.318, 0.58], [0.452, 0.568], [0.452, 0.432]]); poly([[0.875, 0.41], [0.875, 0.59], [0.957, 0.6], [0.957, 0.4]]); }
+    if (over) over(g, w, h, Ux, Vy, R);
   }, !emissive);
+}
+// the police livery on the hatch's map: a white band along each side below the windows, the word on it in plain dark
+// type, read the right way round from either side, and a white roof panel
+function policeLivery(word) {
+  return (g, w, h, Ux, Vy, R) => {
+    for (const m of [0, 1]) {
+      const f = (v) => (m ? 1 - v : v), v0 = m ? f(0.25) : 0.205, v1 = m ? f(0.205) : 0.25;
+      g.fillStyle = '#f2f1ec'; R(0.05, v0, 0.955, v1);
+      g.save(); const cx = Ux(0.6), cy = (Vy(v0) + Vy(v1)) / 2; g.translate(cx, cy); if (m === 0) g.scale(-1, 1); else g.scale(1, -1);
+      g.fillStyle = '#14223c'; g.font = '700 21px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(word, 0, 1); g.restore();
+    }
+    g.fillStyle = '#e9e8e2'; R(0.47, 0.455, 0.85, 0.545);
+  };
+}
+// the light bar: a dark base and two lenses, one mesh. The lenses' emissive map has columns on, off, on, off... and its
+// offset steps by one column to swap which lens is lit (one draw, no new material at run time)
+function lightBar() {
+  const tex = (emis) => { const t = canvasTex(64, 8, (g) => { for (let k = 0; k < 8; k++) { g.fillStyle = emis ? (k === 0 || k === 2 ? '#fff' : '#000') : k < 3 ? '#2a4f9e' : '#1c1f24'; g.fillRect(k * 8, 0, 8, 8); } }, !emis); t.wrapS = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; };
+  const parts = [[new THREE.BoxGeometry(0.28, 0.05, 1.18), 0.6875, -0.01, 0], [new THREE.BoxGeometry(0.22, 0.1, 0.5), 0.0625, 0.03, 0.29], [new THREE.BoxGeometry(0.22, 0.1, 0.5), 0.1875, 0.03, -0.29]];
+  const geo = mergeGeometries(parts.map(([b, u, y, z]) => { const uv = b.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, u, 0.5); b.translate(0, y + 0.035, z); return b; }));
+  const emis = tex(true), mat = applyLampLight(new THREE.MeshStandardMaterial({ map: tex(false), emissiveMap: emis, emissive: 0x1f4dff, emissiveIntensity: 0, roughness: 0.35 }));
+  return { geo, mat, emis };
+}
+// one wheel, one material: the tyre's tread reads the dark half of the map, the caps the rim drawn on the other half
+let WHEEL_MAT = null;
+function leanWheel(spec) {
+  const g = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, 0.19, 22), uv = g.attributes.uv, idx = g.index.array;
+  for (const gr of g.groups) for (let k = gr.start; k < gr.start + gr.count; k++) { const i = idx[k]; if (gr.materialIndex === 0) uv.setXY(i, 0.25, 0.5); else uv.setXY(i, 0.5 + 0.5 * uv.getX(i), uv.getY(i)); }
+  g.clearGroups(); g.rotateX(Math.PI / 2);
+  if (!WHEEL_MAT) WHEEL_MAT = applyLampLight(new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.35, map: canvasTex(256, 128, (c) => { c.fillStyle = '#121314'; c.fillRect(0, 0, 256, 128); c.translate(192, 64); c.fillStyle = '#b9bdc2'; c.beginPath(); c.arc(0, 0, 42, 0, 7); c.fill(); c.fillStyle = '#1c1d1f';
+    for (let i = 0; i < 5; i++) { c.rotate(Math.PI * 2 / 5); c.beginPath(); c.moveTo(9, -8); c.lineTo(37, -15); c.lineTo(37, 15); c.lineTo(9, 8); c.closePath(); c.fill(); }
+    c.fillStyle = '#8d9196'; c.beginPath(); c.arc(0, 0, 8, 0, 7); c.fill(); }) }));
+  return g;
 }
 // the boxy body: every texel is classified by the point of the body it lands on
 function paintedTexture(S, xOf, axleX, wheelR, paint, emissive) {
@@ -126,9 +169,11 @@ export function createCarVisual(scene, spec) {
   const xOf = (u) => (u <= ua ? xF + (spec.a - xF) * (u / ua) : u <= ub ? spec.a + (-spec.b - spec.a) * ((u - ua) / (ub - ua)) : -spec.b + (xR + spec.b) * ((u - ub) / (1 - ub)));
   const X = (mx) => xOf(0.5 - mx / S.L);   // a mockup x (metres from its middle) on this car
   shell.scale.set(1, b.height / S.H, b.width / S.W); shell.position.y = -spec.cgHeight; root.add(shell);
-  const boxy = look.style === 'boxy';
-  const map = boxy ? paintedTexture(S, xOf, [spec.a, -spec.b], spec.wheelR, look.paint, false) : hatchTexture(look.paint, false);
-  const mat = applyLampLight(new THREE.MeshPhysicalMaterial({ map, emissiveMap: boxy ? null : SH.hatchEmis, emissive: boxy ? 0x000000 : 0xffffff, emissiveIntensity: 0, metalness: boxy ? 0.2 : 0.35, roughness: boxy ? 0.45 : 0.36, clearcoat: boxy ? 0.6 : 1, clearcoatRoughness: 0.08 }));
+  const boxy = look.style === 'boxy', police = !boxy && look.police ? look.police : null;
+  const map = boxy ? paintedTexture(S, xOf, [spec.a, -spec.b], spec.wheelR, look.paint, false) : hatchTexture(look.paint, false, police ? policeLivery(police) : null);
+  // a police car's paint is a plain standard material (no clearcoat layer: a cheaper shader, and fleet paint is matt)
+  const mat = police ? applyLampLight(new THREE.MeshStandardMaterial({ map, emissiveMap: SH.hatchEmis, emissive: 0xffffff, emissiveIntensity: 0, metalness: 0.3, roughness: 0.32 }))
+    : applyLampLight(new THREE.MeshPhysicalMaterial({ map, emissiveMap: boxy ? null : SH.hatchEmis, emissive: boxy ? 0x000000 : 0xffffff, emissiveIntensity: 0, metalness: boxy ? 0.2 : 0.35, roughness: boxy ? 0.45 : 0.36, clearcoat: boxy ? 0.6 : 1, clearcoatRoughness: 0.08 }));
   const body = new THREE.Mesh(bodyGeometry(S, xOf), mat); body.castShadow = true; body.receiveShadow = true; shell.add(body);
   const add = (geo, m, x, y, z, ry = 0, rz = 0) => { const q = new THREE.Mesh(geo, m); q.position.set(x, y, z); q.rotation.set(0, ry, rz); q.castShadow = true; shell.add(q); return q; };
   const tail = applyLampLight(new THREE.MeshStandardMaterial({ color: 0x8a1014, emissive: 0xff1a12, emissiveIntensity: 0, roughness: 0.3 })), head = applyLampLight(new THREE.MeshStandardMaterial({ color: 0xf2efe4, emissive: 0xfff0cc, emissiveIntensity: 0, roughness: 0.2 }));
@@ -148,21 +193,59 @@ export function createCarVisual(scene, spec) {
     add(bg, SH.tyre, X(-1.955), 0.4, 0); add(bg, SH.tyre, X(1.95), 0.38, 0); add(gg, SH.tyre, X(1.975), 0.59, 0);
     add(pg, plate, xR - 0.03, 0.62, 0, -Math.PI / 2); add(pg, plate, xF + 0.025, 0.4, 0, Math.PI / 2);
   }
-  // wheels at the simulated mounts (the body frame, not the scaled shell)
-  const wg = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, boxy ? 0.2 : 0.19, 22); wg.rotateX(Math.PI / 2);
-  const wheels = [0, 1, 2, 3].map(() => { const steer = new THREE.Group(), spin = new THREE.Group(), tyre = new THREE.Mesh(wg, [SH.tyre, SH.rim, SH.rim]); tyre.castShadow = true; spin.add(tyre); steer.add(spin); root.add(steer); return { steer, spin }; });
-  // headlight beam: always present (switching lights on and off would recompile every lit material), dark until used
-  const beam = new THREE.SpotLight(0xfff1d6, 0, 60, 0.5, 0.55, 1.6); beam.position.set(xF - 0.1, 0.1, 0); beam.target.position.set(xF + 12, -spec.cgHeight - 0.3, 0); root.add(beam, beam.target);
+  // the police car: a light bar on the roof, then every part of the shell merged per material (the body keeps its
+  // shadow and its reflection; the small parts go to layer 2 and cast none)
+  let bar = null;
+  if (police) {
+    bar = lightBar(); const ub = 0.62, bm = new THREE.Mesh(bar.geo, bar.mat); bm.position.set(xOf(ub), S.top(ub) - 0.012, 0); bm.scale.set(1, S.H / b.height, S.W / b.width); shell.add(bm);
+    // the lamp clusters go (the lamps painted on the body glow from its emissive map); the black bumpers and grille
+    // read a black texel of the body's own map and join the body
+    const groups = new Map();
+    for (const o of shell.children) {
+      if (!o.isMesh || o.material === tail || o.material === head) continue;
+      o.updateMatrix(); const g = o.geometry.clone().applyMatrix4(o.matrix);
+      let m = o.material; if (m === SH.tyre) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 0.05); m = mat; }
+      const k = m.uuid; if (!groups.has(k)) groups.set(k, { m, g: [] }); groups.get(k).g.push(g);
+    }
+    for (const o of [...shell.children]) if (o.isMesh) shell.remove(o);
+    for (const { m, g } of groups.values()) {
+      for (const x of g) for (const a of Object.keys(x.attributes)) if (!['position', 'normal', 'uv'].includes(a)) x.deleteAttribute(a);
+      const merged = new THREE.Mesh(mergeGeometries(g), m), main = m === mat;
+      merged.castShadow = main; merged.receiveShadow = main; if (!main) merged.layers.set(2); shell.add(merged);
+    }
+  }
+  // wheels at the simulated mounts (the body frame, not the scaled shell); a police car's are one instanced mesh
+  const wheels = [0, 1, 2, 3].map(() => { const steer = new THREE.Group(), spin = new THREE.Group(); steer.add(spin); return { steer, spin }; });
+  let leanWheels = null;
+  // the body's shadow covers them; they are culled with the car (a sphere round it) and are not in the sea's reflection
+  if (police) { const wgeo = leanWheel(spec); leanWheels = new THREE.InstancedMesh(wgeo, WHEEL_MAT, 4); leanWheels.castShadow = false; leanWheels.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), b.length / 2 + 0.5); leanWheels.layers.set(2); root.add(leanWheels); }
+  else {
+    const wg = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, boxy ? 0.2 : 0.19, 22); wg.rotateX(Math.PI / 2);
+    for (const w of wheels) { const tyre = new THREE.Mesh(wg, [SH.tyre, SH.rim, SH.rim]); tyre.castShadow = true; w.spin.add(tyre); root.add(w.steer); }
+  }
+  const wq = new THREE.Quaternion(), we = new THREE.Euler(0, 0, 0, 'YZX'), w1 = new THREE.Vector3(1, 1, 1), wm = new THREE.Matrix4();
+  // headlight beam: always present (switching lights on and off would recompile every lit material), dark until used;
+  // a police car has none (its lamps still glow)
+  const beam = police ? null : new THREE.SpotLight(0xfff1d6, 0, 60, 0.5, 0.55, 1.6);
+  if (beam) { beam.position.set(xF - 0.1, 0.1, 0); beam.target.position.set(xF + 12, -spec.cgHeight - 0.3, 0); root.add(beam, beam.target); }
   scene.add(root);
   let night = 0, lamps = false;
   return {
     root,
     // n: darkness 0..1; on: whether somebody is driving (parked cars keep their lamps off)
-    setNight(n, on = true) { night = n; lamps = on && n > 0.3; mat.emissiveIntensity = lamps && !boxy ? 1.2 : 0; head.emissiveIntensity = lamps ? 3 : 0; beam.intensity = lamps ? 40 : 0; },
+    setNight(n, on = true) { night = n; lamps = on && n > 0.3; mat.emissiveIntensity = lamps && !boxy ? 1.2 : 0; head.emissiveIntensity = lamps ? 3 : 0; if (beam) beam.intensity = lamps ? 40 : 0; },
+    // the light bar (police cars): lenses flashing in turn about twice a second, brighter after dark
+    setBeacon(on, t = 0) { if (!bar) return; bar.mat.emissiveIntensity = on ? (night > 0.3 ? 3 : 2.2) : 0; bar.emis.offset.x = on && Math.floor(t * 2.6) % 2 ? 0.125 : 0; },
+    // the top of the light bar in the world (for the glow the police system puts there)
+    barTop(out) { if (!bar) return null; out.set(xOf(0.62), S.top(0.62) * b.height / S.H - spec.cgHeight + 0.12, 0); return root.localToWorld(out); },
     // p, q: interpolated centre-of-mass position and orientation; car: the simulated Vehicle
     update(p, q, car) {
       root.position.copy(p); root.quaternion.copy(q);
-      car.wheels.forEach((w, i) => { const v = wheels[i]; v.steer.position.set(w.mount.x, w.mount.y - (spec.susp.restLen - (w.contact ? w.x : 0)), w.mount.z); v.steer.rotation.y = -w.steer; v.spin.rotation.z = -w.angle; });
+      car.wheels.forEach((w, i) => {
+        const v = wheels[i]; v.steer.position.set(w.mount.x, w.mount.y - (spec.susp.restLen - (w.contact ? w.x : 0)), w.mount.z); v.steer.rotation.y = -w.steer; v.spin.rotation.z = -w.angle;
+        if (leanWheels) { we.set(0, -w.steer, -w.angle); wq.setFromEuler(we); wm.compose(v.steer.position, wq, w1); leanWheels.setMatrixAt(i, wm); }
+      });
+      if (leanWheels) leanWheels.instanceMatrix.needsUpdate = true;
       tail.emissiveIntensity = car.input.brake > 0.05 && car.gear > 0 && lamps ? 2.8 : car.input.brake > 0.05 && car.gear > 0 && car.input.handbrake < 0.5 ? 2.8 : lamps ? 0.8 : 0;
     },
   };

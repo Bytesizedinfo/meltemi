@@ -1,7 +1,8 @@
 // The minimap: the island drawn once to an offscreen canvas (sea, land, buildings, streets), then a disc of it around
 // the player, turned so the view direction points up, with markers for the leads and the cars.
 //   const map = createMinimap(canvasEl, isl, buildings); map.draw(x, z, heading, markers)
-//   heading: compass radians of the view (0 north, clockwise); markers: [{ x, z, kind: 'me' | 'lead' | 'car', label }]
+//   heading: compass radians of the view (0 north, clockwise); markers: [{ x, z, kind: 'lead' | 'car' | 'police' }]
+//   map.draw(x, z, heading, markers, search): search { x, z, r } (metres) is the police search area, a translucent blue circle
 const PX = 2;   // metres per pixel of the base map
 
 export function createMinimap(canvas, isl, buildings) {
@@ -28,26 +29,27 @@ export function createMinimap(canvas, isl, buildings) {
     g.strokeStyle = pass ? (r.lane ? '#efe9dc' : '#ffd27a') : 'rgba(20,24,26,0.55)'; g.lineWidth = (r.lane ? 3 : 4.5) / PX * 2 + (pass ? 0 : 2);
     g.beginPath(); r.pts.forEach((p, q) => { const [px, pz] = P(p.x, p.z); q ? g.lineTo(px, pz) : g.moveTo(px, pz); }); g.stroke();
   }
-  const ctx = canvas.getContext('2d'), R = canvas.width / 2, scale = 0.9;   // 0.9 base pixels per screen pixel: about 180 m across
+  const ctx = canvas.getContext('2d'), R = canvas.width / 2, scale = 0.9, CORNER = 8;   // 0.9 base pixels per screen pixel: about 180 m across
   return {
-    draw(x, z, heading, markers) {
+    draw(x, z, heading, markers, search) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.save(); ctx.beginPath(); ctx.arc(R, R, R - 2, 0, Math.PI * 2); ctx.clip();
+      ctx.save(); ctx.beginPath(); ctx.roundRect(1, 1, canvas.width - 2, canvas.height - 2, CORNER); ctx.clip();
       ctx.fillStyle = '#18343f'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.translate(R, R); ctx.rotate(-heading); ctx.scale(1 / scale, 1 / scale);
       const [px, pz] = P(x, z); ctx.drawImage(base, -px, -pz);
+      if (search) { const [sx, sz] = P(search.x, search.z); ctx.fillStyle = 'rgba(95,155,255,0.18)'; ctx.strokeStyle = 'rgba(95,155,255,0.9)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx - px, sz - pz, search.r / PX, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       for (const m of markers) {
         const [mx, mz] = P(m.x, m.z), dx = mx - px, dz = mz - pz;
         ctx.save(); ctx.translate(dx, dz); ctx.rotate(heading);
         if (m.kind === 'car') { ctx.fillStyle = '#3cc4b9'; ctx.fillRect(-4, -6, 8, 12); }
+        else if (m.kind === 'police') { ctx.fillStyle = '#5f9bff'; ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill(); }
         else if (m.kind === 'lead') { ctx.fillStyle = '#ffc45a'; ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill(); }
         ctx.restore();
       }
       ctx.restore();
       // the player, always at the centre pointing up
-      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0b1216'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(R, R - 9); ctx.lineTo(R + 6, R + 7); ctx.lineTo(R, R + 3); ctx.lineTo(R - 6, R + 7); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = 'rgba(241,236,225,0.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(R, R, R - 2, 0, Math.PI * 2); ctx.stroke();
-      // north
+      ctx.fillStyle = '#ffc45a'; ctx.strokeStyle = '#0b1216'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(R, R - 10); ctx.lineTo(R + 7, R + 8); ctx.lineTo(R, R + 4); ctx.lineTo(R - 7, R + 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+            // north
       const nx = R - Math.sin(-heading) * (R - 12), ny = R - Math.cos(-heading) * (R - 12);
       ctx.fillStyle = '#f1ece1'; ctx.font = '700 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', nx, ny);
     },

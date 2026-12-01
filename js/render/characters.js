@@ -120,6 +120,9 @@ function loadGLB(name) {
   return cache.get(file);
 }
 
+// A clip file loaded whole and cached (the fight clips anim_f_fight and anim_m_fight, played by js/render/overlays.js)
+export const loadClipFile = (name) => loadGLB(name);
+
 // Atlas cells (tools/atlas.py): body and clothes (0,0), head (1,0), hair and lashes (0,1). A triangle's cell comes
 // from its texture coordinates, so the parts of an avatar can be separated without any extra data.
 export const PART = { body: 0, head: 1, hair: 2 };

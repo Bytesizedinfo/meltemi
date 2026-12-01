@@ -1,10 +1,17 @@
-:root { color-scheme: dark; --ink: #0b1216; --paper: #f1ece1; --mute: #a3b3b5; --sea: #3cc4b9; --sun: #ffc45a;
-  --display: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif; --body: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+@font-face { font-family: 'Barlow'; font-weight: 400; font-style: normal; font-display: swap; src: url(../assets/fonts/Barlow-400.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Barlow'; font-weight: 500; font-style: normal; font-display: swap; src: url(../assets/fonts/Barlow-500.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Barlow'; font-weight: 600; font-style: normal; font-display: swap; src: url(../assets/fonts/Barlow-600.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 500; font-style: normal; font-display: swap; src: url(../assets/fonts/BarlowCondensed-500.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 600; font-style: normal; font-display: swap; src: url(../assets/fonts/BarlowCondensed-600.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-style: normal; font-display: swap; src: url(../assets/fonts/BarlowCondensed-700.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* Barlow and Barlow Condensed, SIL OFL-1.1, latin subset, self-hosted (ASSETS.md); system fonts are the fallback */
+:root { color-scheme: dark; --ink: #0b1216; --paper: #f1ece1; --mute: #a3b3b5; --sea: #3cc4b9; --sun: #ffc45a; --heat: #ff5d4f; --law: #5f9bff;
+  --display: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif; --body: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif; }
 html, body { height: 100%; margin: 0; background: var(--ink); color: var(--paper); font: 14px/1.4 var(--body); overflow: hidden; }
 #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, .75); }
-.chip { background: rgba(11, 18, 22, .62); border: 1px solid rgba(241, 236, 225, .22); border-radius: 3px; padding: 6px 10px; }
-.hud-road { position: absolute; left: 16px; bottom: 226px; font: 600 13px var(--display); letter-spacing: .1em; text-transform: uppercase; }
+.chip { background: rgba(11, 18, 22, .62); border: 1px solid rgba(241, 236, 225, .22); border-radius: 3px; padding: 6px 10px; backdrop-filter: blur(3px); }
+.hud-road { font: 600 13px var(--display); letter-spacing: .1em; text-transform: uppercase; }
 .hud-keys { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); font-size: 12px; color: var(--mute); white-space: nowrap; }
 .hud-keys b { color: var(--paper); }
 .hud-speed { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-family: var(--display); }
@@ -15,12 +22,34 @@ html, body { height: 100%; margin: 0; background: var(--ink); color: var(--paper
 .rpm { width: clamp(110px, 14vw, 180px); height: 6px; background: rgba(241, 236, 225, .2); border-radius: 3px; overflow: hidden; }
 .rpm i { display: block; height: 100%; width: 10%; background: linear-gradient(90deg, var(--sea), var(--sun)); }
 #diag { position: fixed; left: 12px; top: 54px; right: 12px; max-height: 60%; overflow: auto; margin: 0; padding: 8px 10px; background: rgba(11, 18, 22, .82); border: 1px solid rgba(241, 236, 225, .25); border-radius: 4px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
-.hud-lead { position: absolute; left: 16px; top: 14px; display: flex; align-items: center; gap: 10px; }
+.hud-lead { display: flex; align-items: center; gap: 10px; }
 .hud-lead .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--sea); color: var(--ink); font: 700 16px var(--display); text-shadow: none; }
 .hud-lead b { display: block; font: 600 19px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
 .hud-lead small { display: block; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
-.hud-clock { position: absolute; right: 16px; top: 14px; font: 600 20px var(--display); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
-.hud-prompt { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); font: 600 15px var(--display); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
-.key { display: inline-block; min-width: 20px; padding: 1px 6px; margin-right: 6px; border: 1px solid rgba(241, 236, 225, .6); border-radius: 3px; text-align: center; }
+.hud-prompt { font: 600 16px var(--display); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.key { display: inline-block; min-width: 22px; padding: 1px 6px; margin-right: 8px; border: 1.5px solid var(--paper); border-radius: 3px; font: 700 13px var(--display); text-align: center; text-shadow: none; }
 [hidden] { display: none !important; }
-.hud-map { position: absolute; left: 16px; bottom: 16px; width: 200px; height: 200px; border-radius: 50%; box-shadow: 0 2px 10px rgba(0, 0, 0, .5); }
+.hud-map { width: clamp(104px, 15vw, 188px); height: clamp(104px, 15vw, 188px); border-radius: 6px; border: 1.5px solid rgba(241, 236, 225, .5); display: block; box-sizing: border-box; box-shadow: 0 2px 14px rgba(0, 0, 0, .5); }
+
+/* HUD panels in the look mockup's layout (js/ui/hud_panels.js, js/game/systems/ui.js) */
+.ui-tl, .ui-tr, .ui-bl, .ui-bc { position: absolute; display: flex; flex-direction: column; gap: 8px; font-family: var(--display); }
+.ui-tl { top: 16px; left: 16px; align-items: flex-start; max-width: 46%; }
+.ui-tr { top: 16px; right: 16px; align-items: flex-end; }
+.ui-bl { bottom: 16px; left: 16px; align-items: flex-start; }
+.ui-bc { bottom: 20px; left: 50%; transform: translateX(-50%); align-items: center; width: min(56%, 640px); text-align: center; }
+.ui-obj { font: 500 15px/1.3 var(--body); }
+.ui-obj em { font-style: normal; color: var(--sun); font-weight: 600; }
+.ui-clock { font-size: 26px; font-weight: 600; letter-spacing: .04em; font-variant-numeric: tabular-nums; line-height: 1; }
+.ui-clock small { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); margin-right: 8px; }
+.ui-money { font-size: 20px; font-weight: 600; color: var(--sun); font-variant-numeric: tabular-nums; line-height: 1; }
+.ui-heat { display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.ui-pips { display: flex; gap: 5px; }
+.ui-pips i { width: 11px; height: 11px; transform: rotate(45deg); border: 1.5px solid rgba(241, 236, 225, .55); display: block; }
+.ui-pips i.on { background: var(--heat); border-color: var(--heat); box-shadow: 0 0 8px var(--heat); }
+.ui-alert { font: 600 13px var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--law); }
+.ui-sub { font: 500 clamp(14px, 1.5vw, 19px)/1.35 var(--body); }
+.ui-sub b { color: var(--sun); font-weight: 600; }
+.ui-choices { display: flex; flex-direction: column; gap: 4px; align-items: stretch; width: 100%; font: 500 clamp(12px, 1.2vw, 15px) var(--body); text-align: left; }
+.ui-ch { background: rgba(11, 18, 22, .62); border: 1px solid rgba(241, 236, 225, .22); border-radius: 3px; padding: 5px 10px; backdrop-filter: blur(3px); }
+.ui-ch:first-child { border-color: var(--sun); }
+@media (max-width: 640px) { .ui-tl { max-width: 60%; } .ui-obj { font-size: 13px; } .ui-clock { font-size: 20px; } .ui-bc { width: calc(100% - 32px); bottom: calc(clamp(104px, 15vw, 188px) + 52px); } }

@@ -17,7 +17,14 @@
 //                        seatX, seatZ, seatYaw (for the sitting animations), gy (ground offset the game may add)
 //   peds.alarm(x, z, radius, severity, kind)   severity 0..1; kind 'crash' | 'fight' | 'danger' (anything else is
 //                        treated as 'danger' at severity >= 0.6): onlookers look and gather; people flee from danger
-//   peds.near(x, z, r, out) -> n  fills out[0..n-1] with { x, z, vx, vz, r, inRoad } (persistent objects, no allocation)
+//   peds.near(x, z, r, out) -> n  fills out[0..n-1] with { x, z, vx, vz, r, inRoad, uid, fx, fz } (persistent objects, no
+//                        allocation): uid is the person's own id, never reused (a witness keeps it until they leave), and
+//                        (fx, fz) the way they face (what they could have seen)
+//   peds.byUid(uid)      that person's record as near() gives it, or null once they have gone (or while held)
+//   peds.hold(uid) -> { av, x, y, z, yaw } | null   the game takes a person over (a fight, a fall): they are not
+//                        stepped, pushed, alarmed, drawn or listed by near() until peds.release(uid, x, z, yaw) puts
+//                        them back there (or ends them if their group left meanwhile)
+//   peds.hits[0..peds.nHits-1]   people a vehicle touched this step: { uid, x, z (the push, unit), speed (m/s) }
 //   peds.setSeats([{ x, y, z, yaw, kind: 'cafe' | 'bench' }]) (facing (sin yaw, cos yaw)),
 //   peds.setObstacles([{ x, z, r } | { x, z, hx, hz, yaw }]) (boxes turned by yaw like a building, half sizes)
 //   peds.count(), peds.stats(), peds.target (people wanted around the player now), peds.insideBuilding(x, z)
@@ -275,10 +282,10 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
   const people = [], groups = [];
   for (let i = 0; i < CAP_MAX; i++) people.push({ i, active: false, g: -1, slot: 0, av: 0, older: false, x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, vx: 0, vz: 0, yaw: 0, pyaw: 0, speed: 0, vdes: 1.2, tx: 0, tz: 0, anim: ANIM.idle,
     react: R_NONE, rt: 0, inc: -1, fleeV: 0, fdx: 0, fdz: 0, wx: 0, wz: 0, seat: -1, seatX: 0, seatZ: 0, seatYaw: 0, ax: 0, az: 0, lat: 0, ri: -1, inRoad: false, gy: 0, near: true, acc: 0, born: 0, hx: Infinity, hz: 0, hy: 0, gx: 0, gz: 0, onWalk: false, dodge: false,
-    pub: { x: 0, z: 0, vx: 0, vz: 0, r: RAD, inRoad: false, id: i } });
+    uid: 0, held: false, orphan: false, pub: { x: 0, z: 0, vx: 0, vz: 0, r: RAD, inRoad: false, id: i, uid: 0, fx: 0, fz: 1 } });
   for (let i = 0; i < CAP_MAX; i++) groups.push({ i, active: false, n: 0, m: new Int32Array(GMAX), purpose: 0, v: 1.2, spanR: new Int32Array(MAXS), spanA: new Float64Array(MAXS), spanB: new Float64Array(MAXS), spanSide: new Int8Array(MAXS), ns: 0, si: 0,
     s: 0, side: 1, crossSide: 1, edgeIn: 0.5, mode: M_ROAD, t: 0, door: -1, doorTo: -1, seatTo: -1, cross: createCrossing(), yielding: false, yieldT: 0, legs: 0, far: false, hurry: 1, lodNear: true, acc: 0, walked: 0, pOff: 0 });
-  let nPeople = 0, nGroups = 0, target = 0, rEff = pv('crowd_radius'), hourT = -1e9, popT = 0, simT = 0, first = true, steps = 0;
+  let uidN = 0, nPeople = 0, nGroups = 0, target = 0, rEff = pv('crowd_radius'), hourT = -1e9, popT = 0, simT = 0, first = true, steps = 0;
   const st = { goneIndoors: 0, goneAway: 0, goneOver: 0, goneLost: 0, goneNoRoute: 0, spawned: 0, despawned: 0, crossings: 0, contacts: 0, carHits: 0, yields: 0, alarms: 0 };
 
   // ---- routes ----
@@ -389,7 +396,7 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
       if (j > 0 && age !== 'child' && cast[people[g.m[0]].av].age === 'older' && rng.next() < 0.7) age = 'older';
       p.active = true; p.g = g.i; p.slot = j; p.av = pickAv(sex, age === 'adult' ? (pur === 0 ? 'adult' : 'any') : age); const a = cast[p.av].age; p.older = a === 'older';
       p.vdes = baseSpeed(PURPOSES[pur], a === 'child' ? 'child' : a === 'older' ? 'older' : 'adult', rng.normal()); speeds[j] = p.vdes;
-      p.react = R_NONE; p.rt = 0; p.inc = -1; p.seat = -1; p.anim = ANIM.walk; p.speed = 0; p.vx = p.vz = 0; p.gy = 0; p.born = simT; p.acc = 0;
+      p.react = R_NONE; p.rt = 0; p.inc = -1; p.seat = -1; p.anim = ANIM.walk; p.speed = 0; p.vx = p.vz = 0; p.gy = 0; p.born = simT; p.acc = 0; p.uid = p.pub.uid = ++uidN;
       g.m[g.n++] = p.i; nPeople++;
     }
     if (!g.n) { g.active = false; return null; }
@@ -407,7 +414,8 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
   const SPD = new Float64Array(GMAX);
   function place(p, x, z, yaw) { p.x = p.px = x; p.z = p.pz = z; p.hx = Infinity; groundY(p); p.py = p.y; p.yaw = p.pyaw = yaw; p.tx = x; p.tz = z; }
   function despawnGroup(g) {
-    for (let j = 0; j < g.n; j++) { const p = people[g.m[j]]; if (p.seat >= 0 && seatOcc[p.seat] === p.i) seatOcc[p.seat] = -1; p.active = false; p.seat = -1; nPeople--; st.despawned++; }
+    // someone the game holds stays until released (then goes)
+    for (let j = 0; j < g.n; j++) { const p = people[g.m[j]]; if (p.held) { p.orphan = true; continue; } if (p.seat >= 0 && seatOcc[p.seat] === p.i) seatOcc[p.seat] = -1; p.active = false; p.seat = -1; nPeople--; st.despawned++; }
     g.active = false; g.n = 0; nGroups--;
   }
 
@@ -658,7 +666,7 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
     const want = pv('bystanders');
     // nearest first: the closest notice first and the onlookers are the ones nearby
     for (let pass = 0; pass < 2; pass++) for (let i = 0; i < CAP_MAX; i++) {
-      const p = people[i]; if (!p.active || p.react === R_FLEE || p.react === R_WAIT || p.react === R_STAGGER) continue;
+      const p = people[i]; if (!p.active || p.held || p.react === R_FLEE || p.react === R_WAIT || p.react === R_STAGGER) continue;
       const d = Math.hypot(p.x - x, p.z - z); if (d > radius || (pass === 0) !== (d < radius * 0.5)) continue;
       const felt = severity * (1 - 0.6 * d / radius);
       if (p.seat >= 0) { if (danger) standUp(p); else continue; }
@@ -752,7 +760,7 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
       if (d < RAD) {
         // touched by a vehicle: pushed clear to the side and staggering; people around look (falls come with P4)
         const lat = RD.nx * -v.dz + RD.nz * v.dx >= 0 ? 1 : -1, push = RAD - d + 0.05;
-        if (v.speed > 0.8) { p.x += -v.dz * lat * push + RD.nx * 0.02; p.z += v.dx * lat * push + RD.nz * 0.02; p.vx = -v.dz * lat * 1.2 + v.dx * v.speed * 0.3; p.vz = v.dx * lat * 1.2 + v.dz * v.speed * 0.3; if (p.react !== R_STAGGER) { st.carHits++; p.react = R_STAGGER; p.rt = 1.2; p.fdx = -v.dz * lat; p.fdz = v.dx * lat; if (v.speed > 3) alarm(p.x, p.z, 25, Math.min(0.5, v.speed / 20), 'crash'); } }
+        if (v.speed > 0.8) { p.x += -v.dz * lat * push + RD.nx * 0.02; p.z += v.dx * lat * push + RD.nz * 0.02; p.vx = -v.dz * lat * 1.2 + v.dx * v.speed * 0.3; p.vz = v.dx * lat * 1.2 + v.dz * v.speed * 0.3; if (p.react !== R_STAGGER) { st.carHits++; if (nHits < HMAX) { const h = hits[nHits++]; h.uid = p.uid; h.x = -v.dz * lat; h.z = v.dx * lat; h.speed = v.speed; } p.react = R_STAGGER; p.rt = 1.2; p.fdx = -v.dz * lat; p.fdz = v.dx * lat; if (v.speed > 3) alarm(p.x, p.z, 25, Math.min(0.5, v.speed / 20), 'crash'); } }
         else { p.x += RD.nx * push; p.z += RD.nz * push; }
       }
     }
@@ -812,17 +820,17 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
   function publish(p) {
     const ri = p.ri >= 0 ? p.ri : -1, W = ri >= 0 ? roads[ri].width / 2 : 0;
     p.inRoad = ri >= 0 && ri < NRI && (Math.abs(p.lat) < W - 0.6 || groups[p.g].mode === M_CROSS) && p.anim !== ANIM.sit;
-    const o = p.pub; o.x = p.x; o.z = p.z; o.vx = p.vx; o.vz = p.vz; o.inRoad = p.inRoad;
+    const o = p.pub; o.x = p.x; o.z = p.z; o.vx = p.vx; o.vz = p.vz; o.inRoad = p.inRoad; o.fx = Math.sin(p.yaw); o.fz = Math.cos(p.yaw);
   }
 
   // pairwise contacts: separate anyone overlapping (and count real contacts between people not in the same group)
   function resolveContacts() {
     for (let i = 0; i < CAP_MAX; i++) {
-      const p = people[i]; if (!p.active) continue;
+      const p = people[i]; if (!p.active || p.held) continue;
       for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
         let j = head[hcell(p.x + a * 4, p.z + c * 4)];
         while (j >= 0) {
-          if (j > i) { const q = people[j]; if (q.active) { const dx = q.x - p.x, dz = q.z - p.z, d2 = dx * dx + dz * dz, m = 2 * RAD; if (d2 < m * m && d2 > 1e-8) { const d = Math.sqrt(d2), o = (m - d) / 2; if (m - d > 0.06) st.contacts++; const sp = p.anim === ANIM.sit || p.anim === ANIM.sit_talk || p.anim === ANIM.sit_phone, sq = q.anim === ANIM.sit || q.anim === ANIM.sit_talk || q.anim === ANIM.sit_phone; const kp = sp ? 0 : sq ? 2 : 1, kq = sq ? 0 : sp ? 2 : 1; p.x -= dx / d * o * kp; p.z -= dz / d * o * kp; q.x += dx / d * o * kq; q.z += dz / d * o * kq; } } }
+          if (j > i) { const q = people[j]; if (q.active && !q.held) { const dx = q.x - p.x, dz = q.z - p.z, d2 = dx * dx + dz * dz, m = 2 * RAD; if (d2 < m * m && d2 > 1e-8) { const d = Math.sqrt(d2), o = (m - d) / 2; if (m - d > 0.06) st.contacts++; const sp = p.anim === ANIM.sit || p.anim === ANIM.sit_talk || p.anim === ANIM.sit_phone, sq = q.anim === ANIM.sit || q.anim === ANIM.sit_talk || q.anim === ANIM.sit_phone; const kp = sp ? 0 : sq ? 2 : 1, kq = sq ? 0 : sp ? 2 : 1; p.x -= dx / d * o * kp; p.z -= dz / d * o * kp; q.x += dx / d * o * kq; q.z += dz / d * o * kq; } } }
           j = nextP[j];
         }
       }
@@ -830,9 +838,29 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
     }
   }
   let envRef = null;
+  // people a vehicle touched this step (the game makes them fall: ctx.fight.fall), and people the game holds
+  const HMAX = 8, hits = Array.from({ length: HMAX }, () => ({ uid: 0, x: 0, z: 0, speed: 0 })); let nHits = 0;
+  const HELD = { av: 0, x: 0, y: 0, z: 0, yaw: 0 };
+  function hold(uid) {
+    for (let i = 0; i < CAP_MAX; i++) {
+      const p = people[i]; if (!p.active || p.uid !== uid || p.held) continue;
+      if (p.seat >= 0) standUp(p);
+      p.held = true; p.orphan = false; p.vx = p.vz = 0; p.speed = 0; p.react = R_NONE;
+      HELD.av = p.av; HELD.x = p.x; HELD.y = p.y; HELD.z = p.z; HELD.yaw = p.yaw; return HELD;
+    }
+    return null;
+  }
+  function release(uid, x, z, yaw) {
+    for (let i = 0; i < CAP_MAX; i++) {
+      const p = people[i]; if (!p.active || p.uid !== uid || !p.held) continue;
+      p.held = false;
+      if (p.orphan) { p.orphan = false; p.active = false; nPeople--; st.despawned++; return; }   // their group left meanwhile
+      place(p, x, z, yaw); p.vx = p.vz = 0; p.react = R_NONE; p.anim = ANIM.walk; groups[p.g].far = true; publish(p); return;
+    }
+  }
 
   function step(dt, env) {
-    envRef = env; simT += dt; steps++;
+    envRef = env; simT += dt; steps++; nHits = 0;
     if (simT - hourT > 2 || first) { hourT = simT; setHour(env.clock, env.summer !== false); }
     for (let i = 0; i < CAP_MAX; i++) { const p = people[i]; if (!p.active) continue; p.px = p.x; p.pz = p.z; p.py = p.y; p.pyaw = p.yaw; }
     // census and spawning once a second (and filling the streets at the start)
@@ -854,29 +882,31 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
     // level of detail: the nearest FULL people every step, the rest every third step with three steps' time
     const px = env.player.x, pz = env.player.z;
     head.fill(-1);
-    for (let i = 0; i < CAP_MAX; i++) { const p = people[i]; if (!p.active) continue; const h = hcell(p.x, p.z); nextP[i] = head[h]; head[h] = i; }
+    for (let i = 0; i < CAP_MAX; i++) { const p = people[i]; if (!p.active || p.held) continue; const h = hcell(p.x, p.z); nextP[i] = head[h]; head[h] = i; }
     let nearN = 0;
     for (let i = 0; i < CAP_MAX; i++) { const g = groups[i]; if (!g.active) continue; const L = people[g.m[0]], d = Math.hypot(L.x - px, L.z - pz); g.lodNear = d < 45 || nearN < FULL; if (g.lodNear) nearN += g.n; }
     for (let i = 0; i < CAP_MAX; i++) {
       const g = groups[i]; if (!g.active) continue;
       g.acc += dt;
       // groups near the player think every other step, far groups every third, and coast on their velocity between
-      if ((steps + i) % (g.lodNear ? 2 : 3)) { for (let j = 0; j < g.n; j++) { const p = people[g.m[j]]; p.x += p.vx * dt; p.z += p.vz * dt; groundY(p); publish(p); } continue; }
+      if ((steps + i) % (g.lodNear ? 2 : 3)) { for (let j = 0; j < g.n; j++) { const p = people[g.m[j]]; if (p.held) continue; p.x += p.vx * dt; p.z += p.vz * dt; groundY(p); publish(p); } continue; }
       const gdt = Math.min(0.1, g.acc); g.acc = 0;
       stepGroup(g, gdt, env); if (!g.active) continue;
-      for (let j = 0; j < g.n; j++) stepPerson(people[g.m[j]], dt, env, gdt);
+      for (let j = 0; j < g.n; j++) { const p = people[g.m[j]]; if (!p.held) stepPerson(p, dt, env, gdt); }
     }
     resolveContacts();
   }
 
   function near(x, z, r, out) {
     out.length = 0; const r2 = r * r;
-    for (let i = 0; i < CAP_MAX; i++) { const p = people[i]; if (!p.active) continue; const dx = p.x - x, dz = p.z - z; if (dx * dx + dz * dz <= r2) out.push(p.pub); }
+    for (let i = 0; i < CAP_MAX; i++) { const p = people[i]; if (!p.active || p.held) continue; const dx = p.x - x, dz = p.z - z; if (dx * dx + dz * dz <= r2) out.push(p.pub); }
     return out.length;
   }
 
   return {
-    people, groups, step, alarm, near, setSeats, setObstacles, insideBuilding, nearRoad,
+    people, groups, step, alarm, near, setSeats, setObstacles, insideBuilding, nearRoad, hold, release, hits,
+    get nHits() { return nHits; },
+    byUid(uid) { for (let i = 0; i < CAP_MAX; i++) { const p = people[i]; if (p.active && !p.held && p.uid === uid) return p.pub; } return null; },
     count: () => nPeople,
     get target() { return target; }, get radius() { return rEff; },
     stats() {

@@ -49,7 +49,7 @@ export async function create(ctx) {
   // the played lead's position (their car's when driving): streaming follows it
   ctx.player = () => (lead().car ? lead().car.cur.p : lead().cur);
   ctx.onKey('KeyE', () => toggleCar());
-  ctx.onKey('Tab', () => { ctx.active = 1 - ctx.active; ctx.cam.init = false; if (!lead().car) ctx.cam.yaw = lead().walker.state.yaw; });   // the view starts behind the lead
+  ctx.onKey('Tab', () => { if (ctx.police && ctx.police.blocksSwitch && ctx.police.blocksSwitch()) return; ctx.active = 1 - ctx.active; ctx.cam.init = false; if (!lead().car) ctx.cam.yaw = lead().walker.state.yaw; });   // the view starts behind the lead
   ctx.expose({ leads, toggleCar, get active() { return ctx.active; } });
 
   return {
