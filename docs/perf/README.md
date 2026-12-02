@@ -149,6 +149,20 @@ What it took:
 | Routine patrol cars made real only within 90 m of the player | Fewer full vehicles near the harbour |
 | Police paint as a standard material without clearcoat | Cheaper fragments, same look |
 
+### P6 rides: scooters and boats
+
+Rotated runs at the harbour (`view=harbour`, 30 s each, six rounds, medians), with the rides on, with `&norides`, and the pushed P4 commit from a second checkout:
+
+| Build | Main thread p50 / p95 | GPU p50 / p95 | Sim p50 / p95 per frame | Frames over 50 ms |
+|---|---|---|---|---|
+| rides | 15.9 / 26.8 ms | 23.7 / 32.5 ms | 4.3 / 10.4 ms | 2.5 |
+| `&norides` | 15.1 / 23.0 | 22.2 / 30.2 | 4.2 / 8.4 | 1 |
+| P4 | 18.1 / 27.4 | 26.0 / 32.6 | 5.4 / 10.8 | 1.5 |
+
+The nine rides around the harbour cost under 1.5 ms. A CPU profile puts the rides system at 0.3 ms a frame with nothing else growing. What it took: moored boats sleep (no model step, no body; they bob in the frame like the dressing's boats), parked scooters are kinematic until ridden or struck, rides far from the player are switched off, instances are uploaded only when a ride moves, and the wake and lamp mesh is idle when empty.
+
+A lesson about the method: an earlier rotation always ran the rides first in each round and read them 5 ms slower in all six rounds, while the profile showed no difference. `tools/rotate.py` now changes the order of the arms every round, and the gap went away. Fixed-order rotations can carry a position bias on this laptop.
+
 ## Next levers
 
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.

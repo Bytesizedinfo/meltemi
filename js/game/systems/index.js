@@ -3,6 +3,7 @@
 // the systems above it.
 export const SYSTEMS = [
   ['vehicles', () => import('./vehicles.js')],   // the cars: handling on the fixed step, views, R reset, ?auto driver
+  ['rides', () => import('./rides.js')],         // scooters and boats the leads ride; AI riders and helmsmen (ctx.pilot); ?norides
   ['traffic', () => import('./traffic.js')],     // moving and parked traffic around the player, batched fleet, colliders; ?notraffic
   ['police', () => import('./police.js')],       // what the police know, witnesses, patrols, chases, the port, arrests, custody; ?nopolice
   ['leads', () => import('./leads.js')],         // Lena and Nico: walking, E in and out of cars, Tab to switch

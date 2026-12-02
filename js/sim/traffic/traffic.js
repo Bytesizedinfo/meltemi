@@ -720,6 +720,9 @@ export function createTraffic(G, isl, opts = {}) {
     // if close enough and roughly aligned) or is left as an obstruction other traffic passes (obstruct)
     lastRecover,
     hold(a) { a.ext = true; a.v = 0; a.acc = 0; a.brake = true; },
+    // a parked vehicle taken away (a rideable scooter stands in for it: js/game/systems/rides.js) and put back
+    take(slot) { const c = parked[slot]; if (!c || !c.on) return null; c.on = false; c.taken = true; if (c.block) { removeBlock(c.block); c.block = null; } return c; },
+    restore(slot) { const c = parked[slot]; if (!c || !c.taken) return false; c.on = true; c.taken = false; return true; },
     setPose(a, x, y, z, yaw) { a.x = x; a.y = y; a.z = z; a.yaw = yaw; a.hx = Math.cos(yaw); a.hz = -Math.sin(yaw); a.pitch = 0; },
     recover(a) {
       // where it is on its lane, projected exactly (not the nearest sample), so the box does not jump when the lane

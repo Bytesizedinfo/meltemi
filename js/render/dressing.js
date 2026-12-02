@@ -104,6 +104,119 @@ function boatShader(U) {
   };
 }
 
+// ---- Nico's hire hut (js/sim/world/dressing.js D.hire; an item 'kiosk' with hut: true): painted planks, a lean-to roof
+// with an overhang, a counter opening under a striped awning, a painted board lettered NOLEGGIO, a life ring, a fuel
+// can and a pair of oars against the wall. Front (the counter) along local +z. ----
+const FONT = { N: ['101', '111', '111', '111', '101'], O: ['111', '101', '101', '101', '111'], L: ['100', '100', '100', '100', '111'], E: ['111', '100', '110', '100', '111'], G: ['111', '100', '101', '101', '111'], I: ['111', '010', '010', '010', '111'] };
+function hireHut(m, k) {
+  const PL = col('#4d7d8a'), PL2 = mul(col('#4d7d8a'), 0.9), TRIM = col('#e9e4d6'), DARK = col('#1d2226'), ROOF = col('#7a4b33'), RED = col('#b5362c');
+  const H = 2.3, n = 9, pw = (2 * k) / n;
+  // walls of vertical planks (alternate shades), the front with its counter opening
+  for (let j = 0; j < n; j++) { const x = -k + pw * (j + 0.5), c = j % 2 ? PL : PL2;
+    m.box(x, H / 2, -k, pw / 2 - 0.004, H / 2, 0.03, c, 0, 2 | 16); m.box(-k, H / 2, x, 0.03, H / 2, pw / 2 - 0.004, c, 0, 8 | 16); m.box(k, H / 2, x, 0.03, H / 2, pw / 2 - 0.004, c, 0, 4 | 16);
+    if (Math.abs(x) > k - 0.45) m.box(x, H / 2, k, pw / 2 - 0.004, H / 2, 0.03, c, 0, 1 | 16);
+    else { m.box(x, 0.5, k, pw / 2 - 0.004, 0.5, 0.03, c, 0, 1); m.box(x, 2.05, k, pw / 2 - 0.004, 0.25, 0.03, c, 0, 1); } }
+  m.box(0, 1.4, k - 0.25, k - 0.42, 0.4, 0.02, DARK, 0, 1);   // the dark inside, seen through the opening
+  m.box(0, 1.02, k + 0.12, k - 0.38, 0.03, 0.17, mul(WOOD, 1.25));   // the counter
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.box(sx * k, H / 2, sz * k, 0.05, H / 2 + 0.02, 0.05, TRIM, 0, 15);   // corner trims
+  // the lean-to roof: high at the back, low over the front, overhanging all round
+  const o = 0.35, yb = H + 0.45, yf = H + 0.12, A = [-k - o, yb, -k - o], B = [k + o, yb, -k - o], C = [k + o, yf, k + o], D = [-k - o, yf, k + o];
+  m.qf(A, B, C, D, ROOF, [0, 1, 0], false); m.qf(D, C, [C[0], C[1] - 0.08, C[2]], [D[0], D[1] - 0.08, D[2]], mul(ROOF, 0.8), [0, 0, 1], false);
+  m.qf([A[0], A[1] - 0.08, A[2]], [B[0], B[1] - 0.08, B[2]], B, A, mul(ROOF, 0.8), [0, 0, -1], false);
+  m.qf(A, D, [D[0], D[1] - 0.08, D[2]], [A[0], A[1] - 0.08, A[2]], mul(ROOF, 0.8), [-1, 0, 0], false); m.qf(C, B, [B[0], B[1] - 0.08, B[2]], [C[0], C[1] - 0.08, C[2]], mul(ROOF, 0.8), [1, 0, 0], false);
+  for (const sx of [-k, k]) m.qf([sx, H, -k], [sx, H, k], [sx, yf, k], [sx, yb, -k], PL, [Math.sign(sx), 0, 0], false);   // the gable wedges under the slope
+  m.qf([-k, H, -k], [k, H, -k], [k, yb, -k], [-k, yb, -k], PL2, [0, 0, -1], false); m.qf([-k, H, k], [k, H, k], [k, yf, k], [-k, yf, k], PL, [0, 0, 1], false);
+  // the striped awning over the opening
+  const aw = k - 0.3, ns = 8;
+  for (let j = 0; j < ns; j++) { const x0 = -aw + (2 * aw) * j / ns, x1 = -aw + (2 * aw) * (j + 1) / ns, c = j % 2 ? TRIM : RED;
+    m.qf([x0, 2.25, k + 0.04], [x1, 2.25, k + 0.04], [x1, 1.98, k + 0.7], [x0, 1.98, k + 0.7], c, [0, 0.9, 0.4], false); m.qf([x0, 1.98, k + 0.7], [x1, 1.98, k + 0.7], [x1, 1.86, k + 0.72], [x0, 1.86, k + 0.72], mul(c, 0.9), [0, 0, 1], false); }
+  // the painted board under the roof's front edge, lettered in plain block capitals
+  const word = 'NOLEGGIO', px = 0.034, bw = word.length * 4 * px + px;
+  m.box(0, H + 0.02, k + 0.06, bw / 2 + 0.05, 5 * px / 2 + 0.05, 0.015, TRIM, 0, 1 | 16 | 32);
+  for (let ci = 0; ci < word.length; ci++) { const g = FONT[word[ci]]; for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (g[r][c] === '1') m.box(-bw / 2 + px * (ci * 4 + c + 1), H + 0.02 + (2 - r) * px, k + 0.077, px / 2, px / 2, 0.002, col('#203a5c'), 0, 1); }
+  // a life ring on the side wall, a fuel can, a pair of oars leaning on the other side
+  for (let j = 0; j < 12; j++) { const a = (j / 12) * 6.2832, rr = 0.26; m.box(k + 0.06, 1.55 + Math.sin(a) * rr, 0.3 + Math.cos(a) * rr, 0.04, 0.05, 0.06, j % 3 === 0 ? TRIM : col('#e0661c'), 0, 63); }
+  m.box(k + 0.22, 0.2, -0.6, 0.12, 0.2, 0.08, RED); m.box(k + 0.22, 0.43, -0.64, 0.02, 0.04, 0.03, mul(RED, 0.7));
+  for (const dz of [-0.35, -0.15]) { m.box(-k - 0.12, 1.25, dz, 0.025, 1.25, 0.025, mul(WOOD, 1.1), 0, 15); m.box(-k - 0.12, 0.25, dz, 0.012, 0.25, 0.07, mul(WOOD, 1.2), 0, 63); }
+}
+
+// ---- boats: a lofted hull (outside, inside, gunwale), floor, thwarts and fittings by kind, at two levels of detail
+// (hi: more sections, rubbing strake, cabin with windows and windscreen). bt: { x, z, yaw, L, B, kind: 'gozzo' | 'cabin'
+// | 'open', hull, accent, ph, lines, tubes?, jockey? }; bow along (cos yaw, -sin yaw). Exported for the rideable boats
+// (js/render/rides.js builds theirs at the origin, yaw 0, and drops the bob attributes). ----
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const GLASS = col('#16222a'), BOAT_EXTRAS = { aBob: 4, aBobW: 1 };
+export function boatGeometry(bt, hi) {
+  const m = new MB(BOAT_EXTRAS, 0), L = bt.L, Bm = bt.B, hull = col(bt.hull), acc = col(bt.accent), open = bt.kind === 'open';
+  m.cur.aBob[0] = bt.x; m.cur.aBob[1] = bt.z; m.cur.aBob[2] = bt.yaw; m.cur.aBob[3] = bt.ph; m.cur.aBobW[0] = 1;
+  m.frame(bt.x, 0, bt.z, bt.yaw + Math.PI / 2);   // the hull is built bow along local +z
+  const Dp = 0.35 + Bm * 0.12, F = (open ? 0.5 : 0.56) + Bm * 0.06, NU = hi ? 18 : 8, NV = hi ? 14 : 6;
+  const hw = (u) => Bm / 2 * (u < 0.55 ? (open ? 0.9 : 0.74) + (open ? 0.1 : 0.26) * sstep(0, 0.55, u) : Math.sqrt(Math.max(0, 1 - Math.pow((u - 0.55) / 0.45, 2.2))));
+  const sheer = (u) => F + (open ? 0.18 : 0.34) * Math.pow(Math.max(0, (u - 0.4) / 0.6), 2) + (open ? 0 : 0.08 * Math.pow(Math.max(0, (0.15 - u) / 0.15), 2));
+  const kf = (u) => 0.6 + 0.4 * Math.sin(Math.PI * Math.min(1, u * 1.15 + 0.05));
+  const out = (u, v) => [v * hw(u), sheer(u) - (Dp + F) * (1 - Math.pow(Math.abs(v), open ? 2.2 : 3.4)) * kf(u), (u - 0.5) * L];
+  const floorY = 0.08, inside = open ? col('#e7e3da') : col('#d9cfb6'), deck = col('#9a774f');
+  const inn = (u, v) => { const o = out(u, v * 0.9); return [o[0] * 0.92, Math.max(floorY, o[1] + 0.05), o[2] * 0.985]; };
+  const grid = (f, flip, colorAt, nv) => { const base = m.P.length / 3;
+    for (let i = 0; i <= NU; i++) for (let j = 0; j <= nv; j++) { const u = i / NU, v = (j / nv) * 2 - 1, p = f(u, v), pu = f(Math.min(1, u + 0.01), v), pv2 = f(u, Math.min(1, v + 0.02)), pv1 = f(u, Math.max(-1, v - 0.02));
+      const t1 = [pu[0] - p[0], pu[1] - p[1], pu[2] - p[2]], t2 = [pv2[0] - pv1[0], pv2[1] - pv1[1], pv2[2] - pv1[2]]; let n = [t1[1] * t2[2] - t1[2] * t2[1], t1[2] * t2[0] - t1[0] * t2[2], t1[0] * t2[1] - t1[1] * t2[0]];
+      const l = Math.hypot(...n) || 1; n = n.map((q) => (q / l) * (flip ? -1 : 1)); if (!(l > 1e-9)) n = [0, 1, 0]; m.v(p, n, colorAt(u, v, p)); }
+    for (let i = 0; i < NU; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j, b = a + nv + 1; if (flip) m.I.push(a, b + 1, b, a, a + 1, b + 1); else m.I.push(a, b, b + 1, a, b + 1, a + 1); } };
+  grid(out, true, (u, v, p) => (Math.abs(v) > 0.86 ? acc : p[1] < 0.06 ? mul(hull, 0.55) : hull), NV);
+  grid(inn, false, (u, v, p) => (p[1] <= floorY + 1e-3 ? deck : inside), hi ? 10 : 4);
+  // gunwale: the strip from the outer edge to the inner edge, both sides; transom at the stern
+  for (const sd of [-1, 1]) for (let i = 0; i < NU; i++) { const u0 = i / NU, u1 = (i + 1) / NU, o0 = out(u0, sd), o1 = out(u1, sd), i0 = inn(u0, sd), i1 = inn(u1, sd);
+    if (sd > 0) m.quad(o0, i0, i1, o1, open ? acc : WOOD); else m.quad(i0, o0, o1, i1, open ? acc : WOOD);
+    // the rubbing strake: a proud band just under the sheer
+    if (hi) { const k = 0.045, a0 = out(u0, sd * 0.97), a1 = out(u1, sd * 0.97), d0 = [a0[0] + sd * k, a0[1] - 0.04, a0[2]], d1 = [a1[0] + sd * k, a1[1] - 0.04, a1[2]], e0 = [a0[0] + sd * k, a0[1] - 0.13, a0[2]], e1 = [a1[0] + sd * k, a1[1] - 0.13, a1[2]];
+      m.qf(e0, e1, d1, d0, mul(acc, 0.8), [sd, 0, 0], false); m.qf(d0, d1, [a1[0], a1[1] - 0.04, a1[2]], [a0[0], a0[1] - 0.04, a0[2]], mul(acc, 0.9), [0, 1, 0], false); } }
+  for (const [f, cl, sgn] of [[out, hull, -1], [inn, inside, 1]]) { const nv = f === out ? NV : hi ? 10 : 4, b0 = m.P.length / 3; for (let j = 0; j <= nv; j++) { const v = (j / nv) * 2 - 1; m.v(f(0, v), [0, 0, sgn], cl); } const ct = m.v([0, Math.max(floorY, sheer(0) - (Dp + F) * 0.4), f(0, 0)[2]], [0, 0, sgn], cl);
+    for (let j = 0; j < nv; j++) if (sgn < 0) m.I.push(ct, b0 + j + 1, b0 + j); else m.I.push(ct, b0 + j, b0 + j + 1); }
+  // fittings
+  const fy = floorY;
+  m.box(0, fy + 0.012, 0, Bm * 0.3, 0.012, L * 0.34, deck, 0, 16);
+  if (!open) { m.box(0, sheer(0.55) + 0.1, L / 2 + 0.02, 0.05, 0.18, 0.05, acc); m.box(0, sheer(0) + 0.08, -L / 2 + 0.02, 0.05, 0.14, 0.05, acc);   // stem and stern posts
+    if (hi) { m.box(0, sheer(1) + 0.3, L / 2 + 0.06, 0.04, 0.1, 0.07, acc); for (const sd of [-1, 1]) for (const u of [0.38, 0.5]) { const o = out(u, sd * 0.96); m.box(o[0], o[1] + 0.06, o[2], 0.012, 0.06, 0.012, IRON, 0, 15); } } }   // stem head, oarlock pins
+  for (const u of [0.3, 0.62]) { const y = sheer(u) - 0.18; m.box(0, y, (u - 0.5) * L, hw(u) * 0.88, 0.025, 0.11, WOOD, 0, hi ? 63 : 17); }
+  if (bt.kind === 'gozzo') { m.box(0, fy + 0.22, -0.05 * L, Bm * 0.16, 0.2, L * 0.07, mul(WOOD, 0.9)); if (hi) { m.box(0, fy + 0.43, -0.05 * L, Bm * 0.17, 0.015, L * 0.075, mul(WOOD, 1.1)); m.cyl(Bm * 0.08, fy + 0.42, -0.05 * L - L * 0.05, 0.03, 0.03, 0.35, IRON, 5); } }   // the inboard's casing, its lid and exhaust
+  if (bt.kind === 'cabin') { const z0 = 0.05 * L, hl = L * 0.13, hwc = Bm * 0.3, y0 = fy, h = 1.35;
+    if (!hi) { m.box(0, y0 + h / 2, z0, hwc, h / 2, hl, inside); m.box(0, y0 + h * 0.78, z0 + 0.01, hwc + 0.01, h * 0.12, hl + 0.01, GLASS, 0, 15); m.box(0, y0 + h + 0.03, z0, hwc + 0.08, 0.03, hl + 0.1, acc); }
+    else {   // the wheel shelter: a low house, a band of windows on posts, a raked windscreen, a roof that overhangs, a mast light
+      m.box(0, y0 + 0.4, z0, hwc, 0.4, hl, inside); const wy0 = y0 + 0.8, wy1 = y0 + h;
+      for (const [x, z] of [[-hwc, -hl], [hwc, -hl], [-hwc, hl - 0.25], [hwc, hl - 0.25]]) m.box(x * 0.97, (wy0 + wy1) / 2, z0 + z, 0.035, (wy1 - wy0) / 2, 0.035, inside, 0, 15);
+      for (const sd of [-1, 1]) m.box(sd * hwc * 0.985, (wy0 + wy1) / 2, z0 - 0.12, 0.01, (wy1 - wy0) / 2 - 0.03, hl - 0.15, GLASS, 0, sd > 0 ? 4 : 8);
+      m.qf([-hwc, wy0, z0 + hl], [hwc, wy0, z0 + hl], [hwc * 0.95, wy1, z0 + hl - 0.25], [-hwc * 0.95, wy1, z0 + hl - 0.25], GLASS, [0, 0.4, 1], false);
+      m.box(0, wy1 + 0.035, z0 - 0.05, hwc + 0.1, 0.035, hl + 0.12, acc); m.box(0, wy1 + 0.07, z0 - 0.05, hwc * 0.8, 0.012, hl * 0.8, mul(acc, 1.1), 0, 16);
+      m.cyl(0, wy1 + 0.07, z0 - hl * 0.6, 0.025, 0.02, 0.9, IRON, 5); m.box(0, wy1 + 0.98, z0 - hl * 0.6, 0.05, 0.05, 0.05, col('#f3f0e8')); } }
+  if (open) { const cz = 0.02 * L;
+    m.box(0, fy + 0.45, cz, Bm * 0.17, 0.42, 0.25, col('#efede6'));   // console
+    if (hi) { m.qf([-Bm * 0.17, fy + 0.87, cz + 0.24], [Bm * 0.17, fy + 0.87, cz + 0.24], [Bm * 0.16, fy + 1.12, cz + 0.08], [-Bm * 0.16, fy + 1.12, cz + 0.08], GLASS, [0, 0.5, 1], false);
+      m.qf([Bm * 0.17, fy + 0.87, cz + 0.24], [-Bm * 0.17, fy + 0.87, cz + 0.24], [-Bm * 0.16, fy + 1.12, cz + 0.08], [Bm * 0.16, fy + 1.12, cz + 0.08], GLASS, [0, -0.5, -1], false);
+      m.box(0, fy + 0.88, cz - 0.05, Bm * 0.12, 0.012, 0.15, col('#2a2d30'), 0, 16); for (const sd of [-1, 1]) m.box(sd * Bm * 0.2, fy + 0.7, cz, 0.015, 0.2, 0.015, col('#c8c8c4'), 0, 15); }
+    else m.box(0, fy + 0.95, cz + 0.18, Bm * 0.17, 0.12, 0.02, GLASS);
+    m.box(0, sheer(0) - 0.05, -L / 2 - 0.22, 0.14, 0.42, 0.18, col('#d8d8d6')); m.box(0, sheer(0) + 0.32, -L / 2 - 0.25, 0.17, 0.14, 0.24, col('#2a2d30'));   // outboard
+    if (hi) m.box(0, sheer(0) + 0.47, -L / 2 - 0.25, 0.15, 0.02, 0.22, col('#3a3e42'), 0, 16);
+    m.box(0, fy + 0.3, -0.3 * L, Bm * 0.32, 0.12, 0.25, col('#c9c3b2')); }
+  // (the rides' boats, js/render/rides.js: a RHIB's tubes along the sheer and round the bow, a jockey seat behind the console)
+  if (bt.tubes) { const tc = col(bt.tubes), N = hi ? 16 : 8, RS = hi ? 8 : 5, tr = 0.2;
+    for (const sd of [-1, 1]) { const base = m.P.length / 3;
+      for (let i = 0; i <= N; i++) { const u = 0.04 + 0.95 * i / N, o = out(u, sd), cx = o[0] + sd * tr * 0.6, cy = o[1] - tr * 0.4, cz = o[2] + (u > 0.9 ? -tr : 0);
+        for (let j = 0; j <= RS; j++) { const a = (j / RS) * 6.2832, nx = Math.cos(a) * sd, ny = Math.sin(a); m.v([cx + nx * tr, cy + ny * tr, cz], [nx, ny, 0], tc); } }
+      for (let i = 0; i < N; i++) for (let j = 0; j < RS; j++) { const a = base + i * (RS + 1) + j, b = a + RS + 1; if (sd > 0) m.I.push(a, b, b + 1, a, b + 1, a + 1); else m.I.push(a, b + 1, b, a, a + 1, b + 1); } } }
+  if (bt.tiller) { const y = sheer(0) + 0.12; m.box(0, y - 0.3, -L / 2 + 0.06, 0.045, 0.32, 0.045, IRON); m.box(0, y, -L / 2 + 0.72, 0.035, 0.035, 0.68, col('#a8743f')); m.box(0, y, -L / 2 + 1.36, 0.045, 0.045, 0.06, col('#2a2420')); }   // rudder head, the varnished tiller and its grip
+  if (bt.jockey) { const cz = 0.02 * L; m.box(0, floorY + 0.36, cz - 0.62, 0.2, 0.32, 0.26, col('#2a2d30')); m.box(0, floorY + 0.71, cz - 0.62, 0.22, 0.05, 0.3, col('#1c1e20'));
+    // the wheel on the console's aft face, leaning back toward the helmsman
+    const wy = floorY + 0.98, wz = cz - 0.3, R = 0.17, DK = col('#1c1e20'); m.box(0, wy - 0.06, wz + 0.07, 0.025, 0.025, 0.07, DK);
+    for (let k = 0; k < 14; k++) { const a = (k / 14) * 6.2832; m.box(Math.cos(a) * R, wy + Math.sin(a) * R * 0.9, wz - Math.sin(a) * R * 0.35, 0.035, 0.022, 0.022, DK, a, 63); }
+    m.box(0, wy, wz, R, 0.012, 0.012, DK); }
+  m.frame();
+  // mooring lines: the boat end moves with the boat, the shore end stays put
+  for (const [x0, y0, z0, x1, y1, z1] of bt.lines) { const N2 = hi ? 5 : 3; for (let k = 0; k < N2; k++) { const t0 = k / N2, t1 = (k + 1) / N2, sag = (t) => -0.25 * 4 * t * (1 - t), P = (t) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sag(t), z0 + (z1 - z0) * t];
+    const a = P(t0), b = P(t1), w = 0.016, pts = [[a[0], a[1], a[2]], [b[0], b[1], b[2]], [b[0], b[1] + w, b[2]], [a[0], a[1] + w, a[2]]];
+    const wts = [1 - t0, 1 - t1, 1 - t1, 1 - t0], o = pts.map((q, i) => { m.cur.aBobW[0] = wts[i]; return m.v(q, [0, 1, 0], col('#d9d2bd'), true); }); m.I.push(o[0], o[1], o[2], o[0], o[2], o[3], o[0], o[2], o[1], o[0], o[3], o[2]); } }
+  return m.geometry();
+}
+
 export function createDressing(scene, D) {
   // ---- materials ----
   const tex = (id, metres) => { const t = polyHaven(id); return { t, s: 1 / metres }; };
@@ -239,7 +352,7 @@ export function createDressing(scene, D) {
       case 'pot': case 'potbig': { const [d, h] = it.t === 'pot' ? [p0d, p0h] : [p1d, p1h], tc = mul(TERRA, 0.85 + 0.25 * hash(it.x, it.z));
         m.cyl(0, 0, 0, d * 0.36, d / 2, h, tc, 7, false); m.cyl(0, h - 0.04, 0, d / 2 - 0.01, d / 2 - 0.01, 0.001, SOIL, 7); break; }
       case 'tree': m.cyl(0, -0.02, 0, 0.17, 0.1, it.h * 0.62, BARK, 6, false); m.box(0, 0.005, 0, 0.55, 0.005, 0.55, mul(IRON, 1.3), 0, 16); break;
-      case 'kiosk': { const k = pv('kiosk_side') / 2, G = col('#2f4a3a'), Gl = col('#1c2a30');   // a news kiosk: green steel, a roof that overhangs, the open front
+      case 'kiosk': if (it.hut) { hireHut(m, pv('kiosk_side') / 2); break; } { const k = pv('kiosk_side') / 2, G = col('#2f4a3a'), Gl = col('#1c2a30');   // a news kiosk: green steel, a roof that overhangs, the open front
         m.box(0, 1.25, 0, k, 1.25, k, G, 0, 31); m.box(0, 2.58, 0, k + 0.35, 0.08, k + 0.35, mul(G, 0.8)); m.box(0, 1.55, k + 0.01, k - 0.15, 0.55, 0.02, Gl, 0, 1);
         m.box(0, 0.95, k + 0.12, k - 0.1, 0.04, 0.14, mul(WOOD, 1.2)); for (let j = 0; j < 5; j++) m.box(-k + 0.35 + j * (2 * k - 0.7) / 4, 1.55, k + 0.03, 0.12, 0.17, 0.01, PARASOL[j % PARASOL.length], 0, 1); break; }
       case 'booth': { const hl = pv('booth_len') / 2, W2 = col('#e9ecec'), B2 = col('#27607a');   // a ticket booth: white panels, blue band, window
@@ -291,66 +404,7 @@ export function createDressing(scene, D) {
   // ---- boats: a lofted hull (outside, inside, gunwale), floor, thwarts and fittings by kind, at two levels of detail:
   // within BOAT_NEAR of the camera the fine hull (more sections, rubbing strake, cabin with windows and windscreen),
   // beyond it the coarse one; each boat is its own geometry in the boats batch, so the swap is per boat ----
-  const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const GLASS = col('#16222a');
-  const buildBoat = (bt, hi) => {
-    const m = new MB(EXTRAS.boats, 0), L = bt.L, Bm = bt.B, hull = col(bt.hull), acc = col(bt.accent), open = bt.kind === 'open';
-    m.cur.aBob[0] = bt.x; m.cur.aBob[1] = bt.z; m.cur.aBob[2] = bt.yaw; m.cur.aBob[3] = bt.ph; m.cur.aBobW[0] = 1;
-    m.frame(bt.x, 0, bt.z, bt.yaw + Math.PI / 2);   // the hull is built bow along local +z
-    const Dp = 0.35 + Bm * 0.12, F = (open ? 0.5 : 0.56) + Bm * 0.06, NU = hi ? 18 : 8, NV = hi ? 14 : 6;
-    const hw = (u) => Bm / 2 * (u < 0.55 ? (open ? 0.9 : 0.74) + (open ? 0.1 : 0.26) * sstep(0, 0.55, u) : Math.sqrt(Math.max(0, 1 - Math.pow((u - 0.55) / 0.45, 2.2))));
-    const sheer = (u) => F + (open ? 0.18 : 0.34) * Math.pow(Math.max(0, (u - 0.4) / 0.6), 2) + (open ? 0 : 0.08 * Math.pow(Math.max(0, (0.15 - u) / 0.15), 2));
-    const kf = (u) => 0.6 + 0.4 * Math.sin(Math.PI * Math.min(1, u * 1.15 + 0.05));
-    const out = (u, v) => [v * hw(u), sheer(u) - (Dp + F) * (1 - Math.pow(Math.abs(v), open ? 2.2 : 3.4)) * kf(u), (u - 0.5) * L];
-    const floorY = 0.08, inside = open ? col('#e7e3da') : col('#d9cfb6'), deck = col('#9a774f');
-    const inn = (u, v) => { const o = out(u, v * 0.9); return [o[0] * 0.92, Math.max(floorY, o[1] + 0.05), o[2] * 0.985]; };
-    const grid = (f, flip, colorAt, nv) => { const base = m.P.length / 3;
-      for (let i = 0; i <= NU; i++) for (let j = 0; j <= nv; j++) { const u = i / NU, v = (j / nv) * 2 - 1, p = f(u, v), pu = f(Math.min(1, u + 0.01), v), pv2 = f(u, Math.min(1, v + 0.02)), pv1 = f(u, Math.max(-1, v - 0.02));
-        const t1 = [pu[0] - p[0], pu[1] - p[1], pu[2] - p[2]], t2 = [pv2[0] - pv1[0], pv2[1] - pv1[1], pv2[2] - pv1[2]]; let n = [t1[1] * t2[2] - t1[2] * t2[1], t1[2] * t2[0] - t1[0] * t2[2], t1[0] * t2[1] - t1[1] * t2[0]];
-        const l = Math.hypot(...n) || 1; n = n.map((q) => (q / l) * (flip ? -1 : 1)); if (!(l > 1e-9)) n = [0, 1, 0]; m.v(p, n, colorAt(u, v, p)); }
-      for (let i = 0; i < NU; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j, b = a + nv + 1; if (flip) m.I.push(a, b + 1, b, a, a + 1, b + 1); else m.I.push(a, b, b + 1, a, b + 1, a + 1); } };
-    grid(out, true, (u, v, p) => (Math.abs(v) > 0.86 ? acc : p[1] < 0.06 ? mul(hull, 0.55) : hull), NV);
-    grid(inn, false, (u, v, p) => (p[1] <= floorY + 1e-3 ? deck : inside), hi ? 10 : 4);
-    // gunwale: the strip from the outer edge to the inner edge, both sides; transom at the stern
-    for (const sd of [-1, 1]) for (let i = 0; i < NU; i++) { const u0 = i / NU, u1 = (i + 1) / NU, o0 = out(u0, sd), o1 = out(u1, sd), i0 = inn(u0, sd), i1 = inn(u1, sd);
-      if (sd > 0) m.quad(o0, i0, i1, o1, open ? acc : WOOD); else m.quad(i0, o0, o1, i1, open ? acc : WOOD);
-      // the rubbing strake: a proud band just under the sheer
-      if (hi) { const k = 0.045, a0 = out(u0, sd * 0.97), a1 = out(u1, sd * 0.97), d0 = [a0[0] + sd * k, a0[1] - 0.04, a0[2]], d1 = [a1[0] + sd * k, a1[1] - 0.04, a1[2]], e0 = [a0[0] + sd * k, a0[1] - 0.13, a0[2]], e1 = [a1[0] + sd * k, a1[1] - 0.13, a1[2]];
-        m.qf(e0, e1, d1, d0, mul(acc, 0.8), [sd, 0, 0], false); m.qf(d0, d1, [a1[0], a1[1] - 0.04, a1[2]], [a0[0], a0[1] - 0.04, a0[2]], mul(acc, 0.9), [0, 1, 0], false); } }
-    for (const [f, cl, sgn] of [[out, hull, -1], [inn, inside, 1]]) { const nv = f === out ? NV : hi ? 10 : 4, b0 = m.P.length / 3; for (let j = 0; j <= nv; j++) { const v = (j / nv) * 2 - 1; m.v(f(0, v), [0, 0, sgn], cl); } const ct = m.v([0, Math.max(floorY, sheer(0) - (Dp + F) * 0.4), f(0, 0)[2]], [0, 0, sgn], cl);
-      for (let j = 0; j < nv; j++) if (sgn < 0) m.I.push(ct, b0 + j + 1, b0 + j); else m.I.push(ct, b0 + j, b0 + j + 1); }
-    // fittings
-    const fy = floorY;
-    m.box(0, fy + 0.012, 0, Bm * 0.3, 0.012, L * 0.34, deck, 0, 16);
-    if (!open) { m.box(0, sheer(0.55) + 0.1, L / 2 + 0.02, 0.05, 0.18, 0.05, acc); m.box(0, sheer(0) + 0.08, -L / 2 + 0.02, 0.05, 0.14, 0.05, acc);   // stem and stern posts
-      if (hi) { m.box(0, sheer(1) + 0.3, L / 2 + 0.06, 0.04, 0.1, 0.07, acc); for (const sd of [-1, 1]) for (const u of [0.38, 0.5]) { const o = out(u, sd * 0.96); m.box(o[0], o[1] + 0.06, o[2], 0.012, 0.06, 0.012, IRON, 0, 15); } } }   // stem head, oarlock pins
-    for (const u of [0.3, 0.62]) { const y = sheer(u) - 0.18; m.box(0, y, (u - 0.5) * L, hw(u) * 0.88, 0.025, 0.11, WOOD, 0, hi ? 63 : 17); }
-    if (bt.kind === 'gozzo') { m.box(0, fy + 0.22, -0.05 * L, Bm * 0.16, 0.2, L * 0.07, mul(WOOD, 0.9)); if (hi) { m.box(0, fy + 0.43, -0.05 * L, Bm * 0.17, 0.015, L * 0.075, mul(WOOD, 1.1)); m.cyl(Bm * 0.08, fy + 0.42, -0.05 * L - L * 0.05, 0.03, 0.03, 0.35, IRON, 5); } }   // the inboard's casing, its lid and exhaust
-    if (bt.kind === 'cabin') { const z0 = 0.05 * L, hl = L * 0.13, hwc = Bm * 0.3, y0 = fy, h = 1.35;
-      if (!hi) { m.box(0, y0 + h / 2, z0, hwc, h / 2, hl, inside); m.box(0, y0 + h * 0.78, z0 + 0.01, hwc + 0.01, h * 0.12, hl + 0.01, GLASS, 0, 15); m.box(0, y0 + h + 0.03, z0, hwc + 0.08, 0.03, hl + 0.1, acc); }
-      else {   // the wheel shelter: a low house, a band of windows on posts, a raked windscreen, a roof that overhangs, a mast light
-        m.box(0, y0 + 0.4, z0, hwc, 0.4, hl, inside); const wy0 = y0 + 0.8, wy1 = y0 + h;
-        for (const [x, z] of [[-hwc, -hl], [hwc, -hl], [-hwc, hl - 0.25], [hwc, hl - 0.25]]) m.box(x * 0.97, (wy0 + wy1) / 2, z0 + z, 0.035, (wy1 - wy0) / 2, 0.035, inside, 0, 15);
-        for (const sd of [-1, 1]) m.box(sd * hwc * 0.985, (wy0 + wy1) / 2, z0 - 0.12, 0.01, (wy1 - wy0) / 2 - 0.03, hl - 0.15, GLASS, 0, sd > 0 ? 4 : 8);
-        m.qf([-hwc, wy0, z0 + hl], [hwc, wy0, z0 + hl], [hwc * 0.95, wy1, z0 + hl - 0.25], [-hwc * 0.95, wy1, z0 + hl - 0.25], GLASS, [0, 0.4, 1], false);
-        m.box(0, wy1 + 0.035, z0 - 0.05, hwc + 0.1, 0.035, hl + 0.12, acc); m.box(0, wy1 + 0.07, z0 - 0.05, hwc * 0.8, 0.012, hl * 0.8, mul(acc, 1.1), 0, 16);
-        m.cyl(0, wy1 + 0.07, z0 - hl * 0.6, 0.025, 0.02, 0.9, IRON, 5); m.box(0, wy1 + 0.98, z0 - hl * 0.6, 0.05, 0.05, 0.05, col('#f3f0e8')); } }
-    if (open) { const cz = 0.02 * L;
-      m.box(0, fy + 0.45, cz, Bm * 0.17, 0.42, 0.25, col('#efede6'));   // console
-      if (hi) { m.qf([-Bm * 0.17, fy + 0.87, cz + 0.24], [Bm * 0.17, fy + 0.87, cz + 0.24], [Bm * 0.16, fy + 1.12, cz + 0.08], [-Bm * 0.16, fy + 1.12, cz + 0.08], GLASS, [0, 0.5, 1], false);
-        m.qf([Bm * 0.17, fy + 0.87, cz + 0.24], [-Bm * 0.17, fy + 0.87, cz + 0.24], [-Bm * 0.16, fy + 1.12, cz + 0.08], [Bm * 0.16, fy + 1.12, cz + 0.08], GLASS, [0, -0.5, -1], false);
-        m.box(0, fy + 0.88, cz - 0.05, Bm * 0.12, 0.012, 0.15, col('#2a2d30'), 0, 16); for (const sd of [-1, 1]) m.box(sd * Bm * 0.2, fy + 0.7, cz, 0.015, 0.2, 0.015, col('#c8c8c4'), 0, 15); }
-      else m.box(0, fy + 0.95, cz + 0.18, Bm * 0.17, 0.12, 0.02, GLASS);
-      m.box(0, sheer(0) - 0.05, -L / 2 - 0.22, 0.14, 0.42, 0.18, col('#d8d8d6')); m.box(0, sheer(0) + 0.32, -L / 2 - 0.25, 0.17, 0.14, 0.24, col('#2a2d30'));   // outboard
-      if (hi) m.box(0, sheer(0) + 0.47, -L / 2 - 0.25, 0.15, 0.02, 0.22, col('#3a3e42'), 0, 16);
-      m.box(0, fy + 0.3, -0.3 * L, Bm * 0.32, 0.12, 0.25, col('#c9c3b2')); }
-    m.frame();
-    // mooring lines: the boat end moves with the boat, the shore end stays put
-    for (const [x0, y0, z0, x1, y1, z1] of bt.lines) { const N2 = hi ? 5 : 3; for (let k = 0; k < N2; k++) { const t0 = k / N2, t1 = (k + 1) / N2, sag = (t) => -0.25 * 4 * t * (1 - t), P = (t) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sag(t), z0 + (z1 - z0) * t];
-      const a = P(t0), b = P(t1), w = 0.016, pts = [[a[0], a[1], a[2]], [b[0], b[1], b[2]], [b[0], b[1] + w, b[2]], [a[0], a[1] + w, a[2]]];
-      const wts = [1 - t0, 1 - t1, 1 - t1, 1 - t0], o = pts.map((q, i) => { m.cur.aBobW[0] = wts[i]; return m.v(q, [0, 1, 0], col('#d9d2bd'), true); }); m.I.push(o[0], o[1], o[2], o[0], o[2], o[3], o[0], o[2], o[1], o[0], o[3], o[2]); } }
-    return m.geometry();
-  };
+  const buildBoat = boatGeometry;
   const boatGeos = D.boats.map((bt) => ({ bt, hi: buildBoat(bt, true), lo: buildBoat(bt, false) }));
 
   // ---- plants: leaf cards like js/render/flora.js, in one instanced mesh streamed by chunk ----

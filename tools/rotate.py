@@ -3,7 +3,8 @@ runs differ by about 30% here when the laptop is in use, so one soak against ano
 Usage: python -I tools/rotate.py <reps> <seconds> name=port:query [name=port:query ...]
   e.g. python -I tools/rotate.py 4 30 "on=8951:view=harbour&debug&scale=0.75&cap=30" "off=8951:view=harbour&debug&scale=0.75&cap=30&nopolice"
 A second checkout served on another port (git worktree add, python -I tools/serve.py 8953 .) compares two commits.
-Prints main-thread, GPU and simulation p50 / p95, frames over 50 ms and draw calls per run, then the medians."""
+The order of the arms changes every round. Prints main-thread, GPU and simulation p50 / p95, frames over 50 ms and
+draw calls per run, then the medians."""
 import sys, statistics
 from playwright.sync_api import sync_playwright
 reps, secs = int(sys.argv[1]), float(sys.argv[2])
@@ -14,7 +15,9 @@ launch = ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute
 res = {n: [] for n, _, _ in arms}
 with sync_playwright() as p:
     for r in range(reps):
-        for name, port, q in arms:
+        k = r % len(arms); order = arms[k:] + arms[:k]   # a different arm goes first each round (the first run after a pause reads differently)
+        if r % 2: order = order[::-1]
+        for name, port, q in order:
             b = p.chromium.launch(channel="msedge", headless=True, args=launch)
             pg = b.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
             pg.goto("http://127.0.0.1:%s/index.html?%s" % (port, q), wait_until="load")

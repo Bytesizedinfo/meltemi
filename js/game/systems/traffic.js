@@ -8,14 +8,16 @@
 // Publishes: ctx.traffic { near(x, z, r, out) -> n (out filled with { x, y, z, yaw, hx, hz, speed, len, wid, length,
 //   width, kind, parked, id }; pooled records, no allocation), laneAt(x, z) -> { id, road, name, oneWay, hx, hz, lat,
 //   width, main, cls } or null (one reused object), connectors (where a lane's dead end is carried through to a street
-//   over open ground: scenery should leave them clear), stats() }
-// Reads: ctx.cars (systems/vehicles.js), ctx.player(), ctx.leads (systems/leads.js), ctx.crowd.near (the crowd, optional),
+//   over open ground: scenery should leave them clear), stats(), take(id) -> { x, y, z, yaw, kind, paint, id } | null
+//   (a parked vehicle hidden for a rideable one in its place), restore(id) }
+// Reads: ctx.cars (systems/vehicles.js), ctx.rides (systems/rides.js: ridden scooters, optional), ctx.player(), ctx.leads
+//   (systems/leads.js), ctx.crowd.near (the crowd, optional),
 //   ctx.camera, ctx.clock, ctx.DATE, ctx.env.night, ctx.buildings.
 // Physics group: traffic colliders are members of TRAFFIC (0x0008) only, so wheel and foot rays (GROUND_ONLY) pass
 // through them while car bodies and walkers still collide with them.
 import * as THREE from 'three';
 import { buildLanes } from '../../sim/traffic/lanes.js';
-import { createTraffic, trafficMass } from '../../sim/traffic/traffic.js';
+import { createTraffic, trafficMass, KIND_NAMES } from '../../sim/traffic/traffic.js';
 import { idmAccel } from '../../sim/traffic/idm.js';
 import { createFleet, createConnectorStrips } from '../../render/fleet.js';
 import { hashStr } from '../../sim/rng.js';
@@ -78,7 +80,10 @@ export async function create(ctx) {
       fw.set(1, 0, 0).applyQuaternion(c.cur.q); const l = Math.hypot(fw.x, fw.z) || 1, v = c.body.rb.linvel();
       addOb(p.x, p.z, v.x, v.z, fw.x / l, fw.z / l, c.spec.body.length, c.spec.body.width, true, ci);
     }
-    if (ctx.leads) for (const L of ctx.leads) { if (L.car || !L.cur) continue; addOb(L.cur.x, L.cur.z, (L.cur.x - L.prev.x) / ctx.DT, (L.cur.z - L.prev.z) / ctx.DT, 1, 0, 0.6, 0.6, false); }
+    // ridden or moving scooters (systems/rides.js) as vehicles their size; their riders are not people on foot
+    if (ctx.rides) for (const R of ctx.rides) { if (R.kind !== 'scooter' || R.retired || (!R.rider && !R.sim.v)) continue; const p = R.pos; if (Math.abs(p.x - px) > 150 || Math.abs(p.z - pz) > 150) continue;
+      const s = R.sim, hx = Math.cos(s.yaw), hz = -Math.sin(s.yaw), v = s.fallen ? 0 : s.v; addOb(p.x, p.z, hx * v, hz * v, hx, hz, s.spec.length, s.spec.width, true); }
+    if (ctx.leads) for (const L of ctx.leads) { if (L.car || L.ride || !L.cur) continue; addOb(L.cur.x, L.cur.z, (L.cur.x - L.prev.x) / ctx.DT, (L.cur.z - L.prev.z) / ctx.DT, 1, 0, 0.6, 0.6, false); }
     const C = ctx.crowd;
     if (C && typeof C.near === 'function') {
       let n = C.near(px, pz, 110, crowdBuf); if (typeof n !== 'number') n = crowdBuf.length;
@@ -214,6 +219,9 @@ export async function create(ctx) {
     near,
     laneAt(x, z) { const l = G.laneAt(x, z); if (!l) return null; const s = l.seg; LA.id = s.id; LA.road = s.road.id; LA.name = s.road.name; LA.oneWay = s.oneWay; LA.hx = l.hx; LA.hz = l.hz; LA.lat = l.lat; LA.width = s.width; LA.main = s.main; LA.cls = s.cls; return LA; },
     stats: () => T.stats(),
+    // a parked vehicle (near()'s id) taken away, for a rideable one in its place (js/game/systems/rides.js), and back
+    take(id) { const c = T.take(-1 - id); if (!c) return null; SY.len = -1; return { x: c.x, y: c.y, z: c.z, yaw: c.yaw, kind: KIND_NAMES[c.kind], paint: c.paint, id }; },
+    restore(id) { if (T.restore(-1 - id)) SY.len = -1; },
     connectors: G.connectors, graph: G, sim: T, colliders: pool, fleet, get show() { return show; }, get simTime() { return ctx.simTime; },   // (probes)
   };
   ctx.expose({ traffic: ctx.traffic });

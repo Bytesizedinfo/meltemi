@@ -20,6 +20,9 @@
 //   D.walls   [[[x, z, yTop, yBase]...]]  masonry parapets along main roads where the ground falls away to the sea
 //   D.boats   [{ x, z, yaw, L, B, kind: 'gozzo' | 'cabin' | 'open', hull, accent, ph, lines: [[x, y, z, x, y, z]] }]
 //             yaw as for cars: bow along (cos yaw, -sin yaw); lines run from the stern to a bollard or ring ashore
+//   D.hire    { hut: { x, y, z, yaw }, rack: [{ x, y, z, yaw }], berths: [{ x, z, yaw, step: { x, y, z } }] }  Nico's hire
+//             hut at the old jetty's root, the rack of four hire scooters beside it (yaw as for cars) and the three
+//             jetty berths of the hire gozzi (step: where one steps aboard from the jetty)
 // Lanes and squares:
 //   D.steps   [{ a: {x, y, z}, b: {x, y, z}, W, riser, tread, treads: [[s0, s1, y, ybottom]...] }]  stepped passages
 //             from a lower street edge a to a higher one b (s in metres from a)
@@ -253,6 +256,15 @@ export function buildDressing(isl, buildings) {
   const bwInner = []; { const [p, q] = D.bw.pts, L = Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) / L, uz = (q[1] - p[1]) / L;
     for (let a = D.decks[0].W + 6; a < L - 12; a += bSp * 2) { const x = p[0] + ux * a - D.bw.sx * (D.bw.capW / 2 - 0.45), z = p[1] + uz * a - D.bw.sz * (D.bw.capW / 2 - 0.45); addBollard(x, z, D.bw.capY); bwInner.push({ x, z, ux, uz }); } }
 
+  // ---- Nico's hire hut at the root of the old jetty (the story bible's place, about 232, -772): a timber hut (drawn
+  // as a kiosk) and beside it, along the walk, a rack where the four hire scooters stand nose to the road (the
+  // rideable ones: js/game/systems/rides.js); the furniture placed below keeps clear of both. D.hire also lists the
+  // jetty berths freed for the three hire gozzi (filled where the jetty's boats are moored, below) ----
+  { const ks = pv('kiosk_side'), hx = 232, hz = -772.4, hp = promAt(hx, hz), k = hp.r.k, yaw = Math.atan2(k.ux, k.uz), ax = k.uz, az = -k.ux;   // along the walk, westward
+    item('kiosk', hx, hp.y, hz, yaw, { hut: true }); take(hx, hz, ks * 0.75); D.obstacles.push({ x: hx, z: hz, hx: r2(ks / 2), hz: r2(ks / 2), yaw: Math.round(yaw * 1000) / 1000 });
+    D.hire = { hut: { x: hx, y: r2(hp.y), z: hz, yaw: Math.round(yaw * 1000) / 1000 }, rack: [], berths: [] };
+    for (let i = 0; i < 4; i++) { const o = ks / 2 + 1.0 + i * 1.05, x = hx + ax * o, z = hz + az * o, pa = promAt(x, z);
+      D.hire.rack.push({ x: r2(x), y: r2(pa.y), z: r2(z), yaw: Math.round(Math.atan2(k.uz, -k.ux) * 1000) / 1000 }); take(x, z, 0.75, false); } }
   // ---- quay trees between the harbour-front lamps, benches facing the sea every bench_interval, cafes opposite bars ----
   const treeH = pv('quay_tree_h');
   const tree = (p, e) => { const y = deckY(p.x, p.z, e), h = treeH * rng.range(0.85, 1.12), cr = h * 0.36;
@@ -403,7 +415,12 @@ export function buildDressing(isl, buildings) {
       i += rng.int(2, 7);
     }
     // alongside the jetty, both sides
-    for (const sd of [-1, 1]) for (let a = 7; a < jetty.L - 4; a += 0) { const bt = boatOf(rng.next() < 0.7 ? 'gozzo' : 'open'), p = deckPt(jetty, a + bt.L / 2, sd * (jetty.W / 2 + bt.B / 2 + 0.35)); moor(bt, p.x, p.z, Math.atan2(-jetty.uz, jetty.ux) + rng.range(-0.03, 0.03), false, (cx, cz) => nearestBollard(cx, cz, 7)); a += bt.L + rng.range(0.8, 3.5); }
+    // (the west side is the hire's: its first three berths are the hire gozzi's, D.hire.berths, the boats drawn by the
+    // rides; the water beyond them is left clear, so the outermost gozzo can leave and come back past the jetty's head)
+    for (const sd of [-1, 1]) for (let a = 7; a < jetty.L - 4; a += 0) { const bt = boatOf(rng.next() < 0.7 ? 'gozzo' : 'open'), p = deckPt(jetty, a + bt.L / 2, sd * (jetty.W / 2 + bt.B / 2 + 0.35)), yaw = Math.atan2(-jetty.uz, jetty.ux) + rng.range(-0.03, 0.03);
+      if (sd < 0 && D.hire && D.hire.berths.length < 3) { const q = deckPt(jetty, a + 3.25, sd * (jetty.W / 2 + 3.1 / 2 + 0.35)), st = deckPt(jetty, a + 3.25, sd * (jetty.W / 2 - 0.5)); D.hire.berths.push({ x: r2(q.x), z: r2(q.z), yaw: Math.round(Math.atan2(-jetty.uz, jetty.ux) * 1000) / 1000, step: { x: r2(st.x), y: jetty.y, z: r2(st.z) } }); }
+      else if (!(sd < 0 && D.hire)) moor(bt, p.x, p.z, yaw, false, (cx, cz) => nearestBollard(cx, cz, 7));
+      a += bt.L + rng.range(0.8, 3.5); }
     // stern-to along the breakwater's inner face (bigger boats)
     for (const q of bwInner) { if (rng.next() < 0.35) continue; const bt = boatOf(rng.next() < 0.6 ? 'cabin' : 'gozzo'), cx = q.x - D.bw.sx * (0.45 + gap + bt.L / 2), cz = q.z - D.bw.sz * (0.45 + gap + bt.L / 2); moor(bt, cx, cz, Math.atan2(D.bw.sz, -D.bw.sx), true, (x, z) => nearestBollard(x, z, 7)); }
     // a few on moorings in the middle of the basin

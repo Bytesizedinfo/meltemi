@@ -323,7 +323,7 @@ function scooterWheel(R, rimR, seg) {
 // rolled edge, the fork cover from the headset to the mudguard over the front wheel, a fork with two legs, a headset
 // carrying the headlamp, speedometer, bars, grips, levers and mirrors, a long seat with a chrome rack behind, the tail
 // lamp and plate. x forward from the middle of the wheelbase, y up from the ground, z to the right.
-function scooterParts(D, lod = false) {
+export function scooterParts(D, lod = false) {
   const [, W, , WB] = D, R = pv('scooter_tyre_r'), seatH = pv('scooter_seat_h'), xf = WB / 2, xr = -WB / 2, rimR = 0.127;
   const q = (n) => Math.max(3, Math.round(lod ? n / 4 : n));
   const S = { paint: [], trim: [], seat: [], chrome: [], grey: [], rubber: [], plastic: [], lensW: [], lensR: [], glass: [], alu: [] };
@@ -743,4 +743,41 @@ export async function createFleet(scene, opts = {}) {
     stats: () => ({ instances: na - 1, lamps: nb - 1, parkedNear: nNear, parkedFar: nFar }),
     meshes: [A, B, Cb, PN, PF],
   };
+}
+
+// ---- the rideable scooter (js/render/rides.js) is this model: its parts at full detail, the jet helmet fitted to a
+// head, the parked colour by place, and a material like the fleet's over a small atlas: the corner of the fleet's atlas
+// that the scooter and the helmet use (rim, plate and swatches: canvas pixels 1536-2048 x 256-512), so their texture
+// coordinates are remapped into it ----
+const KIT = [1536, 256, 512, 256];
+export function scooterKit() {
+  const parts = scooterParts(kindDims()[4]);
+  const c = canvas(KIT[2], KIT[3]), g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, KIT[2], KIT[3]);
+  g.save(); g.translate(-KIT[0], -KIT[1]); swatchCanvas(g); g.restore();
+  // (the painted swatches' alpha is written with image data, which the translation does not move: again, here)
+  for (const n of PAINTED) { const i = SWN.indexOf(n), x = RG.sw[0] + 8 + (i % 16) * 32 - KIT[0], y = RG.sw[1] + 8 + Math.floor(i / 16) * 32 - KIT[1];
+    const id = g.getImageData(x - 4, y - 4, 24, 24); for (let k = 0; k < id.data.length; k += 4) { id.data[k] = id.data[k + 1] = id.data[k + 2] = 255; id.data[k + 3] = PAINT_A; } g.putImageData(id, x - 4, y - 4); }
+  // roughness (G), metalness (B), clearcoat (R) per swatch, as the fleet's second atlas; the rim is metal
+  const o = canvas(KIT[2], KIT[3]), og = o.getContext('2d'); og.fillStyle = 'rgb(0,178,0)'; og.fillRect(0, 0, KIT[2], KIT[3]);
+  for (const n of SWN) { const i = SWN.indexOf(n), x = RG.sw[0] + 8 + (i % 16) * 32 - KIT[0], y = RG.sw[1] + 8 + Math.floor(i / 16) * 32 - KIT[1]; og.fillStyle = `rgb(${Math.round(SW[n][3] * 255)},${Math.round(SW[n][1] * 255)},${Math.round(SW[n][2] * 255)})`; og.fillRect(x - 6, y - 6, 28, 28); }
+  og.fillStyle = 'rgb(0,89,191)'; og.fillRect(RG.rim[0] - KIT[0], RG.rim[1] - KIT[1], RG.rim[2], RG.rim[3]);
+  const remap = (geo) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.75) * 4, (uv.getY(i) - 0.5) * 4); uv.needsUpdate = true; return geo; };
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+  const orm = new THREE.CanvasTexture(o); orm.anisotropy = 4;
+  // (a standard material, not the fleet's physical one with clearcoat: a few rides close to the camera, so cheaper pixels)
+  const mat = new THREE.MeshStandardMaterial({ map, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  diffuseColor.rgb *= mix( vColor.rgb * clamp( sampledDiffuseColor.a / 0.4, 0.0, 1.0 ), sampledDiffuseColor.rgb, smoothstep( 0.42, 0.6, sampledDiffuseColor.a ) );
+#endif`)
+      .replace('#include <color_fragment>', '');
+  };
+  mat.customProgramCacheKey = () => 'ride-scooter';
+  applyLampLight(mat);
+  const lamp = (geo) => flatUV(clean(geo.clone()), 'lensW');
+  return { body: remap(parts.body), wheel: remap(parts.wheelGeo), head: remap(lamp(parts.head)), tail: remap(flatUV(clean(parts.tail.clone()), 'lensR')), wheels: parts.wheels, wheelR: parts.wheelR,
+    seat: parts.seat, grips: parts.grips, floor: parts.floor, material: mat, helmet: (fit) => remap(helmetGeo(fit, false)),
+    paintAt: (x, z) => paintOf(4, 0, x, z), paints: SCOOTER_PAINTS, helmets: HELMETS };
 }

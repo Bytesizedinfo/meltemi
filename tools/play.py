@@ -1,13 +1,71 @@
 """Scripted play check with real keyboard input in headless Edge: accelerate, steer, brake, reset.
 Serve the repo first:  python -I tools/serve.py 8951 .
-Usage: python -I tools/play.py [out.png]"""
-import sys
+Then the rides: a hire scooter ridden 100 m along Via Marina and the San Gennaro taken out past the old jetty and back.
+Usage: python -I tools/play.py [out.png] [--norides]"""
+import sys, math, time
 from playwright.sync_api import sync_playwright
 
-out = sys.argv[1] if len(sys.argv) > 1 else None
+out = next((a for a in sys.argv[1:] if not a.startswith('--')), None)
 state = """() => { const g = window.__game, p = g.body.rb.translation(), r = g.isl.road(p.x, p.z);
   return { kmh: +g.car.kmh().toFixed(1), x: +p.x.toFixed(1), y: +p.y.toFixed(2), z: +p.z.toFixed(1), gear: g.car.gear,
            onRoad: !!(r && r.excess < 0.5), ground: +g.isl.height(p.x, p.z).toFixed(2), steer: +g.car.steerAngle.toFixed(3) }; }"""
+RS = """() => { const g = window.__game, L = g.leads[g.active], R = L.ride, f = L.walker.feet();
+  return { riding: R ? R.id : null, kind: R ? R.kind : null, x: R ? R.pos.x : f.x, z: R ? R.pos.z : f.z, yaw: R ? R.sim.yaw : 0,
+    v: R ? (R.kind === 'scooter' ? R.sim.v : R.sim.u) : 0, fallen: R && R.kind === 'scooter' ? R.sim.fallen : false }; }"""
+def wrap(a):
+    while a > math.pi: a -= 2 * math.pi
+    while a < -math.pi: a += 2 * math.pi
+    return a
+def steer_to(pg, s, tx, tz, held):   # A or D held toward a point (the keys a player would press)
+    err = wrap(s["yaw"] - math.atan2(-(tz - s["z"]), tx - s["x"])); key = "KeyD" if err > 0.08 else "KeyA" if err < -0.08 else None
+    if key != held:
+        if held: pg.keyboard.up(held)
+        if key: pg.keyboard.down(key)
+    return key
+def ride_checks(b):
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&notraffic&at=226,-764,107", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2000)
+    out = {}
+    # a hire scooter from the rack by Nico's hut: E, ride east along Via Marina for 100 m, stop, E
+    pg.evaluate("() => { const g = window.__game, L = g.leads[0], R = g.rides[0]; L.walker.place(R.pos.x + Math.cos(R.sim.yaw) * 1.2, R.pos.y, R.pos.z - Math.sin(R.sim.yaw) * 1.2, 0); }")
+    pg.wait_for_timeout(800); pg.keyboard.press("KeyE"); pg.wait_for_timeout(1200); s0 = pg.evaluate(RS); print("on scooter   ", s0)
+    road = pg.evaluate("() => window.__game.isl.roads.find((q) => q.id === 'via_marina').pts.filter((p) => p.x > 232 && p.x < 380).map((p) => [p.x, p.z])")
+    road.sort(key=lambda q: q[0]); goals = [(227.2, -763.8)] + [tuple(q) for i, q in enumerate(road) if i % 3 == 0]
+    gi, held, t0, far = 0, None, time.time(), 0; pg.keyboard.down("KeyW")
+    while time.time() - t0 < 45 and s0["riding"] is not None:
+        s = pg.evaluate(RS); far = max(far, math.hypot(s["x"] - s0["x"], s["z"] - s0["z"]))
+        if s["riding"] is None or s["fallen"] or far > 102: break
+        if s["v"] > 8.5: pg.keyboard.up("KeyW")   # about 30 km/h along the harbour front
+        elif s["v"] < 7.5: pg.keyboard.down("KeyW")
+        g = goals[gi]
+        if (math.hypot(g[0] - s["x"], g[1] - s["z"]) < 6 or (g[0] - s["x"]) * math.cos(s["yaw"]) - (g[1] - s["z"]) * math.sin(s["yaw"]) < 0) and gi < len(goals) - 1: gi += 1
+        held = steer_to(pg, s, *goals[gi], held); pg.wait_for_timeout(120)
+    if held: pg.keyboard.up(held)
+    pg.keyboard.up("KeyW"); pg.keyboard.down("KeyS"); pg.wait_for_timeout(2500); pg.keyboard.up("KeyS"); pg.wait_for_timeout(300)
+    s1 = pg.evaluate(RS); pg.keyboard.press("KeyE"); pg.wait_for_timeout(1000); s2 = pg.evaluate(RS); print("rode, got off", round(far, 1), "m", s2, "last hit", pg.evaluate("() => window.__game.rides[0].lastHit || null"))
+    out["scooter"] = s0["kind"] == "scooter" and far >= 100 and not s1["fallen"] and s1["riding"] is not None and s2["riding"] is None
+    # the San Gennaro at the old jetty: E from the jetty, out past the jetty's head, round to port, back alongside, E
+    if s2["riding"] is not None: pg.evaluate("() => window.__game.dismountRide()")
+    pg.evaluate("() => { const g = window.__game, L = g.leads[0], R = g.rides.find((r) => r.name === 'San Gennaro'), s = R.sim; L.walker.place(s.x + Math.sin(s.yaw) * (R.spec.B / 2 + 1.1), 1.6, s.z + Math.cos(s.yaw) * (R.spec.B / 2 + 1.1), 0); }")
+    pg.wait_for_timeout(1500); pg.keyboard.press("KeyE"); pg.wait_for_timeout(1200); s0 = pg.evaluate(RS); print("aboard       ", s0)
+    goals = [(s0["x"] + 0.3, -850), (205, -852), (205, -885), (s0["x"], -888), None]   # out past the head, a loop to port, then down the berth's line
+    gi, held, t0, minz = 0, None, time.time(), 0; pg.keyboard.down("KeyW")
+    while time.time() - t0 < 150 and s0["kind"] == "boat":
+        s = pg.evaluate(RS); minz = min(minz, s["z"]); g = goals[gi] or (s0["x"], s["z"] + 16)
+        if goals[gi] is None:
+            if s["z"] > s0["z"] - 18: break   # astern from here stops her by her berth
+        elif math.hypot(g[0] - s["x"], g[1] - s["z"]) < 9: gi += 1
+        held = steer_to(pg, s, *g, held); pg.wait_for_timeout(150)
+    if held: pg.keyboard.up(held)
+    pg.keyboard.up("KeyW"); pg.keyboard.down("KeyS"); t1 = time.time()
+    while time.time() - t1 < 10 and pg.evaluate(RS)["v"] > 0.3: pg.wait_for_timeout(150)
+    pg.keyboard.up("KeyS"); pg.wait_for_timeout(300)
+    s1 = pg.evaluate(RS); pg.keyboard.press("KeyE"); pg.wait_for_timeout(1000); s2 = pg.evaluate(RS); print("back, ashore ", round(minz, 1), s1, s2)
+    out["boat"] = s0["kind"] == "boat" and minz < -825 and math.hypot(s1["x"] - s0["x"], s1["z"] - s0["z"]) < 12 and s2["riding"] is None
+    if errs: print("ride page errors:", errs[:3])
+    out["errors"] = errs
+    pg.close(); return out
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -21,6 +79,9 @@ with sync_playwright() as p:
     pg.keyboard.up("KeyW"); pg.keyboard.down("KeyS"); pg.wait_for_timeout(2500); s3 = pg.evaluate(state); pg.keyboard.up("KeyS"); print("2.5 s brake  ", s3)
     if out: pg.screenshot(path=out)
     pg.keyboard.press("KeyR"); pg.wait_for_timeout(1200); s4 = pg.evaluate(state); print("after reset  ", s4)
+    # ---- rides (systems/rides.js): Lena on foot at the harbour (no traffic, so the road is clear), steered by keys ----
+    pg.close()   # one game page at a time (two would halve the frame rate the keys are timed against)
+    rides = ride_checks(b) if "--norides" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -31,6 +92,10 @@ checks = {
     "stays on the ground": abs(s3["y"] - s3["ground"]) < 1.2,
     "R puts it back on the road at rest": s4["onRoad"] and abs(s4["kmh"]) < 3,
 }
+if rides:
+    checks["mounts a scooter, rides 100 m and gets off"] = rides["scooter"]
+    checks["boards the gozzo, motors out past the old jetty and comes back"] = rides["boat"]
+    errs += rides["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)
