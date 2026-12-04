@@ -2,10 +2,15 @@
 // Lateral: Magic Formula with load-dependent coefficients (Stanford ME 106/227), slip angle in degrees, Fz in kN.
 // Longitudinal: constant-coefficient Magic Formula (Edy's Projects), dry 10/1.9/1/0.97, slip as a fraction,
 // with the same relative load sensitivity as the lateral curve. Combined slip by friction-ellipse scaling.
-// Surface grip scales the peak relative to dry tarmac.
+// Surface grip scales the peak relative to dry tarmac; the weather's wet grip (GRIP) scales the surface's.
 import { pv } from '../params.js';
 
 const DEG = 180 / Math.PI;
+
+// The weather's wet grip: per ground surface, the share of the dry peak the tyres have now (js/sim/weather.js
+// gripTable; js/game/systems/weather.js keeps it up to date). Every car's tyres read it (vehicle.js); 1 = dry.
+export const GRIP = { asphalt: 1, asphalt_wet: 1, cobble: 1, earth: 1, grass: 1, sand: 1 };
+export const surfaceGrip = (surface) => { const g = GRIP[surface]; return g === undefined ? 1 : g; };
 const MU_REF = 0.891;                 // lateral peak of the Stanford tyre at its 4 kN reference load (dry tarmac)
 
 // Lateral force (N) for slip angle alpha (radians) at load Fz (N). Positive alpha gives positive force.

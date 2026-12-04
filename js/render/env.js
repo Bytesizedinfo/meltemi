@@ -6,9 +6,16 @@
 // relative to the approved midday colour: golden and saturated low down, unchanged at midday.
 // After dark the sea shows glints and streaks of the lanterns by the shore (setGlint: the nearest sixteen, set by
 // js/game/systems/light.js), a specular term on the wave normals with the lanterns' intensity by angle.
+// Weather (setWeather, from js/game/systems/weather.js): overcast fills the sky with grey cloud, hides the sun's disc and
+// glow and dims the direct sun (the sky's light then comes from the re-baked grey sky), the fog thickens and greys in rain;
+// at overcast 0 and no rain nothing changes. The sea (setSea) is the boats' sea: the three swells of js/sim/boat.js
+// seaSample from the sea state's Hs, period and direction, cut by the harbour's shelter (boat.js seaShelter) and near the
+// shore, displace a camera-centred grid (fading out with distance, where a vertex would alias) and tilt the normals;
+// the wind roughens the small waves and breaks whitecaps over the share Monahan's law gives (js/sim/weather.js whitecap).
 // Layers: 0 = reflected in the sea, 1 = characters and small plants, 2 = details and ground surfaces (not reflected).
 import * as THREE from 'three';
 import { islandSun } from '../sim/sun.js';
+import { SEA_SWELLS, SEA_NORM as SEA_NORM_, HARBOUR_SHELTER } from '../sim/boat.js';
 import { sunColour } from '../sim/world/lighting.js';
 import { LAMP_GLSL } from './lampmap.js';
 
@@ -35,6 +42,50 @@ function blend(e) {
   return o;
 }
 export const MOON_DIR = new THREE.Vector3(0.35, 0.5, 0.79).normalize();
+const G = 9.80665, f6 = (v) => (+v).toFixed(6);
+// the swells as GLSL: uSw[i] = (k_x, k_z, phase now, amplitude) set each frame by setSea; seaSwell(p, dist) returns the
+// elevation and its slope (d/dx, d/dz); the slope fades with distance as the mockup's small waves do (a wave of length L
+// by 70 L); seaShelter is boat.js seaShelter
+export const SEA_GLSL = `uniform vec4 uSw[3]; uniform vec4 uShel; uniform float uShelK;
+float seaShelter(vec2 p){ float d = length(p - uShel.xy); return d < uShel.z ? uShelK : d > uShel.w ? 1.0 : uShelK + (1.0 - uShelK) * (d - uShel.z) / (uShel.w - uShel.z); }
+vec3 seaSwell(vec2 p, float dist){ vec3 r = vec3(0.0); float ph, k;
+${[0, 1, 2].map((i) => `  ph = dot(uSw[${i}].xy, p) + uSw[${i}].z; k = length(uSw[${i}].xy); r.x += uSw[${i}].w * cos(ph); r.yz -= uSw[${i}].w * sin(ph) * uSw[${i}].xy / (1.0 + pow(dist * k / ${f6(2 * Math.PI * 70)}, 2.0));`).join('\n')}
+  return r; }
+`;
+// the sea's grid: rings round the camera, each 6 % wider than the last (fine near, coarse far), out past the old plane's corners
+function seaGeometry(seg = 128, r1 = 6400, f = 1.06) {
+  const radii = [0]; for (let r = 0.8; r < r1; r *= f) radii.push(r); radii.push(r1);
+  const nR = radii.length, pos = new Float32Array((1 + (nR - 1) * seg) * 3), idx = [];
+  for (let k = 1; k < nR; k++) for (let j = 0; j < seg; j++) { const a = (j / seg) * 2 * Math.PI, o = (1 + (k - 1) * seg + j) * 3; pos[o] = Math.cos(a) * radii[k]; pos[o + 2] = Math.sin(a) * radii[k]; }
+  const v = (k, j) => (k === 0 ? 0 : 1 + (k - 1) * seg + (j % seg));
+  for (let j = 0; j < seg; j++) idx.push(0, v(1, j + 1), v(1, j));
+  for (let k = 1; k < nR - 1; k++) for (let j = 0; j < seg; j++) { const a = v(k, j), b = v(k, j + 1), c = v(k + 1, j), d = v(k + 1, j + 1); idx.push(a, b, c, b, d, c); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), r1 + 10); return g;
+}
+// the whitecaps' noise (vn below, two octaves) as numbers: its quantiles, so a coverage maps to a threshold
+const NQ = (() => {
+  const fr = (x) => x - Math.floor(x), h21 = (x, y) => { x = fr(x * 123.34); y = fr(y * 456.21); const d = x * (x + 45.32) + y * (y + 45.32); x += d; y += d; return fr(x * y); };
+  const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, w = y - j; u = u * u * (3 - 2 * u); w = w * w * (3 - 2 * w); const a = h21(i, j), b = h21(i + 1, j), c = h21(i, j + 1), d = h21(i + 1, j + 1); return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * w; };
+  const s = new Float64Array(8192); for (let n = 0; n < 8192; n++) { const x = (n % 128) * 0.731 + 3.1, y = Math.floor(n / 128) * 0.917 + 7.3; s[n] = vn(x, y) * 0.65 + vn(x * 2.3 + 5.2, y * 2.3 + 5.2) * 0.35; }
+  return s.sort();
+})();
+const wcThreshold = (cover) => NQ[Math.max(0, Math.min(NQ.length - 1, Math.floor((1 - cover) * NQ.length)))];
+const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+// the sky's keys under cloud (ov 0..1) and in rain (0..1): a grey sky as bright as the clear horizon was, no sun disc or
+// glow, the direct sun dimmed, the fog thicker and grey; a new object (the keys are left alone)
+function weatherKey(T, ov, rain) {
+  const o = { ...T }, Gy = lum(T.hor) * (0.95 - 0.25 * rain), mixv = (a, b, t) => a.map((v, j) => v + (b[j] - v) * t);
+  o.zen = mixv(T.zen, [Gy * 0.9, Gy * 0.93, Gy], ov); o.hor = mixv(T.hor, [Gy * 1.04, Gy * 1.05, Gy * 1.08], ov);
+  o.glow = T.glow.map((v) => v * (1 - ov)); o.cloud = T.cloud + (1.12 - T.cloud) * ov; o.disc = T.disc * (1 - ov) * (1 - ov);
+  o.cl = mixv(T.cl, [Gy * 1.08, Gy * 1.1, Gy * 1.14], ov); o.cs = mixv(T.cs, [Gy * 0.56, Gy * 0.58, Gy * 0.62], ov);
+  o.sunI = T.sunI * (1 - 0.94 * ov); o.env = T.env * (1 + 0.35 * ov);
+  o.fog = mixv(T.fog, o.hor, Math.max(ov, rain)); o.fogD = T.fogD * (1 + 0.8 * ov + 2.5 * rain);
+  // the sea under cloud: darker and greyer (the blue and turquoise are the sun's)
+  const grey = (c, k) => { const l = lum(c); return c.map((v) => (v + (l - v) * 0.6 * ov) * (1 - k * ov)); };
+  o.deep = grey(T.deep, 0.35); o.shal = grey(T.shal, 0.5); o.spec = T.spec * (1 - ov);
+  return o;
+}
 
 export function createEnv({ renderer, scene, isl }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -73,18 +124,25 @@ export function createEnv({ renderer, scene, isl }) {
   const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
   // the reflection renders exactly like the screen (tone mapped, sRGB) so no material swaps shader between passes
   rt.isXRRenderTarget = true; rt.texture.colorSpace = THREE.SRGBColorSpace;
-  const waterU = { uGlint: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uGlintCol: { value: new THREE.Vector3() }, tRefl: { value: rt.texture }, tCoast: { value: coastTex }, uCoast: { value: new THREE.Vector4(CX, CZ, 2 * CX, 2 * CZ) }, uRes: { value: new THREE.Vector2(1, 1) }, uSun: skyU.uSun, uSunCol: { value: new THREE.Vector3() }, uDeep: { value: new THREE.Vector3() }, uShal: { value: new THREE.Vector3() }, uFog: { value: new THREE.Vector3() }, uTime: skyU.uTime, uFogD: { value: 0.001 }, uSpec: { value: 1 }, uChop: { value: 1 }, uAmb: { value: 1 } };
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: waterU, fog: false,
-    vertexShader: `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: `uniform sampler2D tRefl, tCoast; uniform vec4 uCoast; uniform vec2 uRes; uniform vec3 uSun,uSunCol,uDeep,uShal,uFog; uniform float uTime,uFogD,uSpec,uChop,uAmb; varying vec3 vW;
-    uniform vec4 uGlint[16]; uniform vec3 uGlintCol;
-    ${LAMP_GLSL}
+  const waterU = { uGlint: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uGlintCol: { value: new THREE.Vector3() }, tRefl: { value: rt.texture }, tCoast: { value: coastTex }, uCoast: { value: new THREE.Vector4(CX, CZ, 2 * CX, 2 * CZ) }, uRes: { value: new THREE.Vector2(1, 1) }, uSun: skyU.uSun, uSunCol: { value: new THREE.Vector3() }, uDeep: { value: new THREE.Vector3() }, uShal: { value: new THREE.Vector3() }, uFog: { value: new THREE.Vector3() }, uTime: skyU.uTime, uFogD: { value: 0.001 }, uSpec: { value: 1 }, uChop: { value: 1 }, uAmb: { value: 1 },
+    uSw: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uShel: { value: new THREE.Vector4(HARBOUR_SHELTER.x, HARBOUR_SHELTER.z, HARBOUR_SHELTER.r0, HARBOUR_SHELTER.r1) }, uShelK: { value: HARBOUR_SHELTER.k },
+    uSeaFar: { value: 200 }, uHsA: { value: 0 }, uWc: { value: new THREE.Vector4(1, 0, 1, 0) } };
+  const water = new THREE.Mesh(seaGeometry(), new THREE.ShaderMaterial({ uniforms: waterU, fog: false,
+    vertexShader: `uniform sampler2D tCoast; uniform vec4 uCoast; uniform float uSeaFar; varying vec3 vW; varying float vSeaA;
+    ${SEA_GLSL}
+    void main(){ vec4 w=modelMatrix*vec4(position,1.); float A=0.;
+      if(uSw[0].w>0.){ float off=texture2D(tCoast,(w.xz+uCoast.xy)/uCoast.zw).r*255.; A=seaShelter(w.xz)*smoothstep(1.,14.,off);
+        w.y+=A*(1.-smoothstep(uSeaFar*0.6,uSeaFar,length(w.xz-cameraPosition.xz)))*seaSwell(w.xz,0.).x; }
+      vW=w.xyz; vSeaA=A; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `uniform sampler2D tRefl, tCoast; uniform vec4 uCoast; uniform vec2 uRes; uniform vec3 uSun,uSunCol,uDeep,uShal,uFog; uniform float uTime,uFogD,uSpec,uChop,uAmb; varying vec3 vW; varying float vSeaA;
+    uniform vec4 uGlint[16]; uniform vec3 uGlintCol; uniform float uHsA; uniform vec4 uWc;
+    ${LAMP_GLSL}${SEA_GLSL}${NOISE}
     void wv(inout vec2 g, vec2 p, vec2 dir, float len, float st, float t, float dist){ vec2 k=normalize(dir)*(6.2832/len); float f=1./(1.+pow(dist/(len*70.),2.)); g+=st*f*normalize(dir)*cos(dot(k,p)+t*sqrt(61.64/len)); }
     void main(){ vec3 Vv=cameraPosition-vW; float dist=length(Vv); vec3 V=Vv/dist; vec2 p=vW.xz; float t=uTime;
       p+=1.6*vec2(sin(p.y*0.13+t*0.11),sin(p.x*0.11-t*0.09)); vec2 g=vec2(0.);
       wv(g,p,vec2(1.,0.3),11.,0.035,t,dist); wv(g,p,vec2(0.6,0.8),6.3,0.045,t,dist); wv(g,p,vec2(-0.4,0.9),3.7,0.055,t,dist); wv(g,p,vec2(0.9,-0.4),2.2,0.06,t,dist);
       wv(g,p,vec2(0.2,1.),1.3,0.06,t,dist); wv(g,p,vec2(-0.8,0.5),0.8,0.055,t,dist); wv(g,p,vec2(0.5,-0.9),0.47,0.05,t,dist); wv(g,p,vec2(-0.3,-1.),0.29,0.04,t,dist);
-      g*=uChop; vec3 n=normalize(vec3(-g.x,1.,-g.y));
+      g*=uChop; vec3 sw=vSeaA>0.? seaSwell(vW.xz,dist)*vSeaA : vec3(0.); g+=sw.yz; vec3 n=normalize(vec3(-g.x,1.,-g.y));
       float F=0.02+0.98*pow(1.-max(dot(n,V),0.),5.); F=clamp(F,0.,0.96);
       vec2 suv=gl_FragCoord.xy/uRes; vec2 ruv=vec2(suv.x,1.-suv.y)+vec2(g.x*0.22,g.y*0.5)/(1.+dist*0.012); ruv=clamp(ruv,vec2(0.002),vec2(0.998));
       vec3 refl=texture2D(tRefl,ruv).rgb;
@@ -101,6 +159,11 @@ export function createEnv({ renderer, scene, isl }) {
       col+=uGlintCol*gs;
       float fm=(1.-smoothstep(0.3,3.5,d+0.9*sin(vW.x*0.35+t*0.9)))*(0.55+0.45*sin(vW.x*1.7+t*1.3)*sin(vW.z*1.3-t));
       float fa=clamp(fm,0.,1.)*0.7, fogK=1.-exp(-dist*uFogD);
+      // whitecaps: patches of the two-octave noise over the threshold the coverage gives, more on the swells' crests,
+      // drifting downwind; fewer in the harbour's shelter
+      if(uWc.y>0.){ vec2 wd=uWc.zw, wc2=vec2(-wd.y,wd.x), pw=vec2(dot(vW.xz,wd),dot(vW.xz,wc2));   // streaked along the wind
+        vec2 q=mod(vec2(pw.x*0.12,pw.y*0.3)-vec2(uTime*0.15,0.),289.); float wn=vn(q)*0.65+vn(q*2.3+5.2)*0.35+0.08*clamp(sw.x/(uHsA+0.01),-1.,1.);
+        float wc=smoothstep(uWc.x,uWc.x+0.05,wn)*uWc.y*smoothstep(0.3,0.9,vSeaA)/(1.+dist/1500.); fa=max(fa,wc*0.85); }
       col=mix(col,vec3(0.92)*uAmb*1.25,fa);
       col=mix(col,uFog,fogK);
       gl_FragColor=vec4(col,1.);
@@ -111,17 +174,18 @@ export function createEnv({ renderer, scene, isl }) {
   water.renderOrder = 5; scene.add(water);
 
   const mcam = new THREE.PerspectiveCamera(), dir = new THREE.Vector3(), lightDir = new THREE.Vector3();
-  let state = null, lastEnvSun = null, nightAmount = 0, timeSec = 0, reflFrame = 0;
+  let state = null, lastEnvSun = null, lastEnvOv = 0, nightAmount = 0, timeSec = 0, reflFrame = 0;
+  const wx = { ov: 0, rain: 0, wind: 0 };   // the weather the sky shows (setWeather)
   const api = {
     sun, water, sky, rt,
     get night() { return nightAmount; },
     get state() { return state; },
     // set the game clock: date and minutes since midnight (local time)
     setClock(y, m, d, minutes) {
-      const s = islandSun(y, m, d, minutes), T = blend(s.elevation); state = { ...s, T };
+      const s = islandSun(y, m, d, minutes), T0 = blend(s.elevation), T = wx.ov > 0 || wx.rain > 0 ? weatherKey(T0, wx.ov, wx.rain) : T0; state = { ...s, T };
       skyU.uSun.value.set(s.dir.x, s.dir.y, s.dir.z); skyU.uSunCol.value.set(...T.sunCol); skyU.uZen.value.set(...T.zen); skyU.uHor.value.set(...T.hor); skyU.uGlow.value.set(...T.glow); skyU.uCl.value.set(...T.cl); skyU.uCs.value.set(...T.cs);
       skyU.uNight.value = T.night; skyU.uCloud.value = T.cloud;
-      waterU.uSunCol.value.set(...T.sunCol); waterU.uDeep.value.set(...T.deep); waterU.uShal.value.set(...T.shal); waterU.uFog.value.set(...T.fog); waterU.uFogD.value = T.fogD; waterU.uSpec.value = T.spec; waterU.uChop.value = T.chop; waterU.uAmb.value = T.amb;
+      waterU.uSunCol.value.set(...T.sunCol); waterU.uDeep.value.set(...T.deep); waterU.uShal.value.set(...T.shal); waterU.uFog.value.set(...T.fog); waterU.uFogD.value = T.fogD; waterU.uSpec.value = T.spec; waterU.uChop.value = T.chop * (1 + 0.07 * Math.max(0, wx.wind - 4)); waterU.uAmb.value = T.amb;
       scene.fog.color.setRGB(...T.fog); scene.fog.density = T.fogD; renderer.toneMappingExposure = T.exp;
       // below about -4 deg the light comes from the moon
       const moon = s.elevation < -4; lightDir.copy(moon ? MOON_DIR : new THREE.Vector3(s.dir.x, Math.max(s.dir.y, 0.03), s.dir.z).normalize());
@@ -131,9 +195,9 @@ export function createEnv({ renderer, scene, isl }) {
       skyU.uSunCol.value.set(...sc); waterU.uSunCol.value.set(...sc); state.sunCol = sc;
       sun.color.setRGB(...sc); sun.intensity = T.sunI; hemi.intensity = 0.1 * T.night; nightAmount = T.night;
       // re-light from the sky only when the sun has moved noticeably (the PMREM bake costs a few ms)
-      if (!lastEnvSun || Math.abs(lastEnvSun - s.elevation) > 1.5) {
+      if (!lastEnvSun || Math.abs(lastEnvSun - s.elevation) > 1.5 || Math.abs(wx.ov - lastEnvOv) > 0.08) {
         skyU.uDisc.value = T.disc * 0.03;                                   // keep the disc out of the light probe
-        if (envRT) envRT.dispose(); envRT = pmrem.fromScene(envScene, 0, 1, 10000); scene.environment = envRT.texture; lastEnvSun = s.elevation;
+        if (envRT) envRT.dispose(); envRT = pmrem.fromScene(envScene, 0, 1, 10000); scene.environment = envRT.texture; lastEnvSun = s.elevation; lastEnvOv = wx.ov;
       }
       skyU.uDisc.value = T.disc; scene.environmentIntensity = T.env;
       return state;
@@ -148,6 +212,17 @@ export function createEnv({ renderer, scene, isl }) {
     // times its output (cd); the colour is the lanterns' times scene units per lux
     setGlint(i, x, y, z, w) { waterU.uGlint.value[i].set(x, y, z, w); },
     setGlintColour(r, g, b) { waterU.uGlintCol.value.set(r, g, b); },
+    // the weather the sky and the small waves show: overcast 0..1, rain 0..1, wind m/s (taken at the next setClock)
+    setWeather(ov, rain, wind) { wx.ov = ov; wx.rain = rain; wx.wind = wind; },
+    // the sea each frame: sea { hs, period, dir } (the open sea; js/sim/boat.js seaSample), t its clock (s, the rides'
+    // ctx.simTime), whitecap share, the wind's direction (where it blows to, as sea.dir)
+    setSea(sea, t, cover, windDir) {
+      const hs = sea.hs > 0 ? sea.hs : 0, L0 = G * sea.period * sea.period / (2 * Math.PI), SW = waterU.uSw.value;
+      for (let i = 0; i < 3; i++) { const s = SEA_SWELLS[i], k = 2 * Math.PI / (L0 * s[0]), d = sea.dir + s[1], ph = (s[3] - Math.sqrt(G * k) * t) % (2 * Math.PI);
+        SW[i].set(k * Math.cos(d), k * Math.sin(d), ph, s[2] * hs / (4 * SEA_NORM_)); }
+      waterU.uHsA.value = hs * 0.5; waterU.uSeaFar.value = Math.min(900, 4 * L0 + 60);
+      const wc = waterU.uWc.value; if (cover > 0.002) wc.set(wcThreshold(cover), 1, Math.cos(windDir), Math.sin(windDir)); else wc.y = 0;
+    },
     resize(bw, bh) { waterU.uRes.value.set(bw, bh); rt.setSize(Math.max(2, bw >> 1), Math.max(2, bh >> 1)); },
     // mirrored pass into the reflection target: everything on layer 0 seen from below the sea surface
     // the mirrored pass runs every other frame; in between the sea shows the previous one (its waves blur it anyway)

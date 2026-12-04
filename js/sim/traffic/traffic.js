@@ -7,7 +7,8 @@
 //   T.step(dt, env)   env: { x, z (the player), date: [y, m, d], minute (0..1440), visible(x, y, z) -> bool (spawning and
 //                     despawning only out of sight), obst: { n, x, z, vx, vz, hx, hz, len, wid, car } (the player's
 //                     cars and people near the road: leaders for the traffic), ring (m, optional), fill (bool: spawn
-//                     anywhere in the ring, used at start) }
+//                     anywhere in the ring, used at start), speedK, volumeK (rain: desired speeds and the
+//                     volume times these, js/game/systems/weather.js; default 1) }
 //   T.agents          the pool: { active, id, kind, len, wid, h, x, y, z, yaw, pitch, hx, hz, v, brake, back, lat,
 //                     paint, helmet, rider, seg, s, ... }; poses are for the end of the step (px, pz, pyaw: the step before)
 //   T.parked          [{ x, y, z, yaw, pitch, kind, len, wid, paint, double, on (present now) }]
@@ -564,7 +565,7 @@ export function createTraffic(G, isl, opts = {}) {
     let inRing = 0; for (const a of agents) if (a.active) { const dx = a.x - px, dz = a.z - pz, d2 = dx * dx + dz * dz;
       if (d2 > (R + 40) * (R + 40) && !env.visible(a.x, a.y, a.z)) { despawn(a); continue; }
       if (d2 < R2) inRing++; }
-    const want = Math.min(MAX - 4, Math.round(pv('trf_density_peak') * (trafficVolume(env.date, env.minute) * (len - lenZ) + trafficVolume(env.date, env.minute, true) * lenZ) / 1000));
+    const want = Math.min(MAX - 4, Math.round(pv('trf_density_peak') * (env.volumeK ?? 1) * (trafficVolume(env.date, env.minute) * (len - lenZ) + trafficVolume(env.date, env.minute, true) * lenZ) / 1000));
     const zAccept = restrictedNow ? pv('trf_restricted') : 1;   // spawns inside the zone thinned in its restricted hours
     if (inRing > want * 1.15 + 1) {   // thin out, out of sight
       for (const a of agents) { if (!a.active || inRing <= want) continue; const dx = a.x - px, dz = a.z - pz; if (dx * dx + dz * dz > R_SPAWN * R_SPAWN && !env.visible(a.x, a.y, a.z)) { despawn(a); inRing--; } }
@@ -617,7 +618,7 @@ export function createTraffic(G, isl, opts = {}) {
       a.px = a.x; a.py = a.y; a.pz = a.z; a.pyaw = a.yaw; a.ppitch = a.pitch;
       if (a.ext) { a.why = 'shoved'; continue; }
       leader(a); a.why = L_gap < 1e6 ? 'leader' : '';
-      let v0 = a.v0;
+      let v0 = a.v0 * (env.speedK ?? 1);   // rain (js/game/systems/weather.js): slower
       const sg = a.seg;
       // junction
       if (sg.kind === 'link') {

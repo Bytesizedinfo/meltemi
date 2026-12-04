@@ -3,10 +3,11 @@
 // plain and runs under Node for tests; createPanels(els) is the only part that touches the DOM.
 //   wrapText(text) -> pages: [[line, line], ...]   words broken at 42 characters, 2 lines a page
 //   subtitleSeconds(chars)                         max(0.83, chars / 20) + 0.3, at most 7
-//   createSubtitles(show, hide)                    .say(speaker, line), .update(dt), .clear(), .active()
+//   createSubtitles(show, hide)                    .say(speaker, line, colour?), .update(dt), .clear(), .active()
 //   createChoices(show, hide)                      .open(texts, { timeout, fallback }) -> Promise<index>, .press(n), .update(dt), .clear()
 //   formatDistance(m), formatMoney(eur), weekdayName(date, clockMinutes)
 //   createPanels(els) -> { objective, money, heat, showSub, hideSub, showChoices, hideChoices, setDay }   els: DOM elements by role
+//   (showSub takes an optional speaker colour; showChoices an optional timeout in seconds, drawn as a bar that empties)
 import { register, S, C, pv } from '../sim/params.js';
 
 register({
@@ -39,10 +40,10 @@ export const subtitleSeconds = (chars) => Math.min(pv('sub_max'), Math.max(pv('s
 // Subtitles queue up: each page of a line is its own event, shown for its own time, the speaker on the first page only.
 export function createSubtitles(show, hide) {
   const queue = []; let cur = null, left = 0;
-  const next = () => { cur = queue.shift() || null; if (cur) { left = cur.time; show(cur.speaker, cur.lines); } else hide(); };
+  const next = () => { cur = queue.shift() || null; if (cur) { left = cur.time; show(cur.speaker, cur.lines, cur.colour); } else hide(); };
   return {
-    say(speaker, line) {
-      wrapText(line).forEach((lines, i) => queue.push({ speaker: i ? '' : speaker, lines, time: subtitleSeconds(lines.join(' ').length) }));
+    say(speaker, line, colour) {
+      wrapText(line).forEach((lines, i) => queue.push({ speaker: i ? '' : speaker, lines, colour, time: subtitleSeconds(lines.join(' ').length) }));
       if (!cur) next();
     },
     update(dt) { if (!cur) return; left -= dt; if (left <= 0) next(); },
@@ -61,7 +62,7 @@ export function createChoices(show, hide) {
     open(list, opt = {}) {
       if (res) finish(-1);
       texts = list.slice(0, MAX_CHOICES); fallback = opt.fallback === undefined ? -1 : opt.fallback; left = opt.timeout > 0 ? opt.timeout : Infinity;
-      return new Promise((resolve) => { res = resolve; show(texts); });
+      return new Promise((resolve) => { res = resolve; show(texts, left < Infinity ? left : 0); });
     },
     press(n) { if (!texts || n < 1 || n > texts.length) return false; finish(n - 1); return true; },
     update(dt) { if (texts && (left -= dt) <= 0) finish(fallback); },
@@ -95,15 +96,19 @@ export function createPanels(els) {
       banner = banner || ''; if (banner !== lastBanner) { lastBanner = banner; alert.textContent = banner; alert.hidden = !banner; }
     },
     setDay(t) { if (day.textContent !== t) day.textContent = t; },
-    showSub(speaker, lines) {
+    showSub(speaker, lines, colour) {
       sub.replaceChildren();
-      lines.forEach((l, i) => { if (i) sub.append(el('br')); if (i === 0 && speaker) sub.append(el('b', '', speaker + ':'), ' '); sub.append(l); });
+      lines.forEach((l, i) => { if (i) sub.append(el('br')); if (i === 0 && speaker) { const b = el('b', '', speaker + ':'); if (colour) b.style.color = colour; sub.append(b, ' '); } sub.append(l); });
       sub.hidden = false;
     },
     hideSub() { sub.hidden = true; },
-    showChoices(texts) {
+    showChoices(texts, timeout) {
       choices.replaceChildren(...texts.map((t, i) => { const r = el('span', 'ui-ch'); r.append(el('span', 'key', String(i + 1)), t); return r; }));
       choices.hidden = false;
+      if (timeout > 0) {   // a timed choice: a bar that empties over the time left (laid out shown, then set going)
+        const bar = el('i'); bar.style.cssText = 'display:block;height:3px;width:100%;background:var(--heat);border-radius:2px;margin-top:2px;transition:width linear';
+        bar.style.transitionDuration = timeout + 's'; choices.append(bar); void bar.offsetWidth; bar.style.width = '0%';
+      }
     },
     hideChoices() { choices.hidden = true; },
   };

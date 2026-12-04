@@ -11,9 +11,13 @@
 // The grid is a ring buffer of 32 x 32-cell tiles: a module worker (lampmap_worker.js) builds a tile once (which sources
 // reach each cell, 2D visibility against the building footprints), the main thread keeps built tiles and copies at
 // most a few into the texture a frame as the window follows the camera (no hitch); a tile not built yet is blank.
-// ?nolampmap turns all of this off (applyLampLight does nothing; js/render/lamps.js keeps its three point lights).
+// The same hook adds the weather's wet surfaces (LAMP_U.uWet, set by js/game/systems/weather.js): porous surfaces darken,
+// everything turns glossier (so the sky and the lamps reflect in it), up-facing surfaces most (walls only streak), and as
+// the film deepens puddles gather in a world-space pattern on flat ground (after Lagarde, "Water drop 2b: dynamic rain and
+// its effects", 2013). Dry (uWet 0) it is one uniform test a pixel.
+// ?nolampmap turns the lamp map off (applyLampLight adds only the wet term; js/render/lamps.js keeps its three point lights).
 //   applyLampLight(material)   -> material (after its own onBeforeCompile and customProgramCacheKey are set)
-//   LAMP_U                     the shared uniforms;  LAMPMAP_ON  false under ?nolampmap;  LAMP_GLSL  the lantern shape
+//   LAMP_U                     the shared uniforms (uWet: wet 0..1, puddles 0..1);  LAMPMAP_ON  false under ?nolampmap;  LAMP_GLSL  the lantern shape
 //   const map = createLampMap(renderer, sources, footprints)   sources: js/sim/world/lighting.js; footprints [x, z, yaw, w, d]...
 //   map.update(camera, level, open)   level: street lamps' output 0..1, open: [shop, restaurant, bar] shares lit
 //   map.cell(x, z), map.source(i), map.stats(), map.ready   debug and tools
@@ -31,11 +35,25 @@ export const LAMP_U = {
   uLampWin: { value: new THREE.Vector4(0, 0, N, CS) },   // first cell of the window (global cell indices), cells per side, cell size
   uLampLv: { value: new THREE.Vector4(0, 0, 0, 0) },     // street lamps' output; shares of shops, restaurants, bars lit
   uLampCol: { value: new THREE.Vector3() }, uShopCol: { value: new THREE.Vector3() },   // colour x scene units per lux
+  uWet: { value: new THREE.Vector2(0, 0) },             // the weather: surfaces wet 0..1, puddles 0..1
 };
 
 // the lantern's intensity by angle, as GLSL (lanternShape in js/sim/world/lighting.js, from the same registry values)
 const c0 = Math.cos(92 * Math.PI / 180), c1 = Math.cos(pv('lantern_cut') * Math.PI / 180);
 export const LAMP_GLSL = `float lampShape(float c) { float t = clamp((c - ${f6(c0)}) / ${f6(c1 - c0)}, 0.0, 1.0); return (1.0 + ${f6(pv('lantern_side'))} * (1.0 - c)) * t * t * (3.0 - 2.0 * t); }\n`;
+// the street lamps' light at a point, no surface (for what floats in the air: the rain's streaks), as GLSL with the uniforms
+export const LAMP_POINT_GLSL = `uniform highp sampler2D tLampIdx; uniform highp sampler2D tLampSrc; uniform vec4 uLampWin; uniform vec4 uLampLv; uniform vec3 uLampCol;
+${LAMP_GLSL}
+vec3 lampPoint(vec3 w) {
+  if (uLampLv.x <= 0.0) return vec3(0.0);
+  vec2 c = floor(w.xz / uLampWin.w) - uLampWin.xy;
+  if (c.x < 0.0 || c.y < 0.0 || c.x >= uLampWin.z || c.y >= uLampWin.z) return vec3(0.0);
+  vec4 e = texelFetch(tLampIdx, ivec2(mod(c + uLampWin.xy, uLampWin.z)), 0); vec3 s = vec3(0.0);
+  ${['x', 'y', 'z', 'w'].map((k) => `if (e.${k} > 0.5) { int id = int(e.${k}) - 1; ivec2 t = ivec2((id % ${SW}) * 2, id / ${SW}); vec4 A = texelFetch(tLampSrc, t, 0), B = texelFetch(tLampSrc, t + ivec2(1, 0), 0);
+    if (B.x < 1.5) { vec3 d = A.xyz - w; float d2 = dot(d, d) + ${f6(NEAR2)}; s += uLampCol * (A.w * lampShape(d.y * inversesqrt(d2)) * uLampLv.x / d2); } }`).join('\n  ')}
+  return s;
+}
+`;
 const PARS = `uniform highp sampler2D tLampIdx; uniform highp sampler2D tLampSrc; uniform vec4 uLampWin; uniform vec4 uLampLv; uniform vec3 uLampCol; uniform vec3 uShopCol;
 ${LAMP_GLSL}`;
 // after lights_fragment_begin (geometry in view space). Every source adds diffuse irradiance (Lambert on the normal),
@@ -56,6 +74,9 @@ const SLOT = (c) => `
       float lmS = mix(mix(mod(lmM, 2.0), mod(floor(lmM * 0.5), 2.0), lmQ2.x), mix(mod(floor(lmM * 0.25), 2.0), floor(lmM * 0.125), lmQ2.x), lmQ2.y) * lmF * lmF;
       vec3 lmCol = lmK * (lmI * lmS / lmR2);
       lmIrr += lmCol * max(dot(lmN, lmL), 0.0); lmSpD += lmL * (lmCol.r + lmCol.g + lmCol.b); lmSpC += lmCol;
+      // wet level ground: the source's reflection drawn out into a streak toward the viewer (the half vector's tilt
+      // from the normal: narrow across the view, long along it)
+      if (wtSp > 0.0) { vec3 lmH = normalize(lmL + lmVw); float lmHa = dot(lmH, lmTa), lmHs = dot(lmH, lmTs); lmWs += lmCol * exp(-lmHs * lmHs * 900.0 - lmHa * lmHa * 45.0); }
       if (lmB.x < 1.5) {   // the paving's glow: the lantern's flux sent back up from the ground under it (lmB.z: its height)
         vec3 lmG = vec3(lmA.x, lmA.y - lmB.z + 0.3, lmA.z) - lmW; float lmG2 = dot(lmG, lmG); vec3 lmGl = lmG * inversesqrt(max(lmG2, 1e-6));
         lmIrr += uLampCol * (lmA.w * ${f6(pv('ground_rho') * FLUX_K / Math.PI)} * uLampLv.x * max(-lmGl.y, 0.0) * lmS / (lmG2 + lmB.z * lmB.z)) * max(dot(lmN, lmGl), 0.0);
@@ -69,8 +90,13 @@ if (uLampLv.x + uLampLv.y + uLampLv.z + uLampLv.w > 0.0) {
     vec4 lmE = texelFetch(tLampIdx, ivec2(mod(lmC + uLampWin.xy, uLampWin.z)), 0);
     vec3 lmN = normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz), lmIrr = vec3(0.0), lmSpD = vec3(0.0), lmSpC = vec3(0.0);
     vec2 lmQ2 = clamp((fract(lmW.xz / uLampWin.w) - 0.25) * 2.0, 0.0, 1.0);
+    vec3 lmVw = vec3(0.0, 1.0, 0.0), lmTa = vec3(1.0, 0.0, 0.0), lmTs = vec3(0.0, 0.0, 1.0), lmWs = vec3(0.0);
+    if (wtSp > 0.0) {   // wet ground only (dry, this costs nothing): the view and its direction along the surface for the streaks
+      lmVw = normalize(cameraPosition - lmW); lmTa = lmVw - lmN * dot(lmVw, lmN); lmTa *= inversesqrt(max(dot(lmTa, lmTa), 1e-6)); lmTs = cross(lmN, lmTa);
+    }
     ${SLOT('x')}${SLOT('y')}${SLOT('z')}${SLOT('w')}
     #ifdef STANDARD
+      if (wtSp > 0.0) reflectedLight.directSpecular += lmWs * wtSp * (0.08 + 0.9 * pow(1.0 - saturate(dot(lmN, lmVw)), 5.0));
       reflectedLight.directDiffuse += lmIrr * BRDF_Lambert(material.diffuseContribution);
       if ((material.roughness < 0.6 || material.metalness > 0.3) && dot(lmSpD, lmSpD) > 1e-8) {   // only glossy surfaces show a lamp's highlight
         vec3 lmSL = normalize((viewMatrix * vec4(lmSpD, 0.0)).xyz);
@@ -85,19 +111,56 @@ if (uLampLv.x + uLampLv.y + uLampLv.z + uLampLv.w > 0.0) {
   }
 }
 `;
-function lampShader(sh) {
-  for (const k in LAMP_U) sh.uniforms[k] = LAMP_U[k];
-  sh.fragmentShader = sh.fragmentShader.replace('void main() {', PARS + 'void main() {').replace('#include <lights_fragment_maps>', MAIN + '#include <lights_fragment_maps>');
+// wet surfaces, before the lighting reads the albedo and roughness (after the normal maps: "normal" is the shading normal
+// in view space). Porosity from roughness and metalness: plaster, stone and tarmac darken; car paint and glass only
+// get the film. The AO map (where a material has one) marks the joints and hollows, which fill first.
+const WET_PARS = `uniform vec2 uWet;
+float wetHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float wetNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wetHash(i), wetHash(i + vec2(1.0, 0.0)), f.x), mix(wetHash(i + vec2(0.0, 1.0)), wetHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+`;
+const WET = `
+float wtSp = 0.0;   // how wet and level the surface is: the lamps' reflections streak on it (MAIN)
+if (uWet.x > 0.0) {
+  vec3 wtN = (vec4(normal, 0.0) * viewMatrix).xyz;   // the normal in world space
+  float wtUp = smoothstep(0.35, 0.9, wtN.y), wtK = uWet.x * (0.3 + 0.7 * wtUp);
+  #ifdef STANDARD
+    float wtPor = smoothstep(0.2, 0.55, roughnessFactor) * (1.0 - smoothstep(0.1, 0.3, metalnessFactor)), wtPd = 0.0, wtCav = 0.3;   // stone, plaster, tarmac; not paint or metal
+    #ifdef USE_AOMAP
+      wtCav = clamp((1.0 - texture2D(aoMap, vAoMapUv).r) * 2.5, 0.0, 1.0);   // the joints between setts and slabs hold the water first
+    #endif
+    if (uWet.y > 0.0 && wtN.y > 0.97 && vViewPosition.z < 70.0) {   // puddles stand only on near-level ground (and are drawn near the camera)
+      vec3 wtW = ((vec4(-vViewPosition, 1.0) - viewMatrix[3]) * viewMatrix).xyz;
+      float n = wetNoise(wtW.xz * 0.45) * 0.85 + wetNoise(wtW.xz * 1.7 + 7.0) * 0.15;
+      wtPd = smoothstep(0.86 - 0.12 * uWet.y, 0.9 - 0.12 * uWet.y, n) * smoothstep(0.97, 0.995, wtN.y) * (1.0 - smoothstep(30.0, 70.0, length(vViewPosition)));   // a few per cent of level ground, near the camera
+      normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, wtPd));   // standing water is flat
+    }
+    // water in the pores darkens a porous surface (here to half its albedo, a third in the joints; a look choice after
+    // Lagarde), the film makes it glossy; the texture's own roughness pattern is kept (scaled), the joints glossiest, so setts
+    // and slabs still read
+    diffuseColor.rgb *= (1.0 - (0.5 + 0.2 * wtCav) * wtK * wtPor) * (1.0 - 0.55 * wtPd);
+    roughnessFactor = mix(mix(roughnessFactor, min(roughnessFactor, mix(0.55, roughnessFactor * mix(0.42, 0.26, wtCav), wtUp)), wtK), 0.06, wtPd);
+    wtSp = uWet.x * wtUp * (1.0 + wtPd);
+  #else
+    diffuseColor.rgb *= 1.0 - 0.35 * wtK;
+  #endif
+}
+`;
+function lampShader(sh, lamp) {
+  sh.uniforms.uWet = LAMP_U.uWet;
+  if (lamp) for (const k in LAMP_U) sh.uniforms[k] = LAMP_U[k];
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', WET_PARS + (lamp ? PARS : '') + 'void main() {').replace('#include <emissivemap_fragment>', WET + '#include <emissivemap_fragment>');
+  if (lamp) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', MAIN + '#include <lights_fragment_maps>');
 }
 const hooked = new WeakSet();
-// Adds the lamp term to a lit material (MeshStandardMaterial or MeshPhysicalMaterial): wraps its onBeforeCompile and
-// extends its program cache key, so call it after setting those. Returns the material.
+// Adds the lamp term and the wet term (only the wet term under ?nolampmap) to a lit material (MeshStandardMaterial or
+// MeshPhysicalMaterial): wraps its onBeforeCompile and extends its program cache key, so call it after setting those.
+// Returns the material.
 export function applyLampLight(m) {
-  if (!LAMPMAP_ON || !m || hooked.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) return m;
+  if (!m || hooked.has(m) || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) return m;
   hooked.add(m);
-  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey, own = prevKey !== THREE.Material.prototype.customProgramCacheKey;
-  m.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); lampShader(sh); };
-  m.customProgramCacheKey = function () { return (own ? prevKey.call(this) : prev.toString()) + '|lampmap'; };
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey, own = prevKey !== THREE.Material.prototype.customProgramCacheKey, lamp = LAMPMAP_ON;
+  m.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); lampShader(sh, lamp); };
+  m.customProgramCacheKey = function () { return (own ? prevKey.call(this) : prev.toString()) + (lamp ? '|lampmap' : '|wet'); };
   return m;
 }
 export const isLampHooked = (m) => hooked.has(m);

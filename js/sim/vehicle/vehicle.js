@@ -7,7 +7,7 @@
 // Per world step (60 Hz): one suspension ray per wheel, then 4 substeps of tyre, wheel-spin and drivetrain at 240 Hz
 // against a locally predicted body velocity; the summed impulse is applied once.
 import { v3, add, sub, scale, dot, cross, norm, len, rot, rotInv, quatAxisAngle, clamp, interp } from '../vmath.js';
-import { combined, relax, lowSpeedDamping, lateralPeakMu } from './tyre.js';
+import { combined, relax, lowSpeedDamping, lateralPeakMu, surfaceGrip } from './tyre.js';
 import { SURFACES } from './specs.js';
 import { pv } from '../params.js';
 
@@ -34,7 +34,7 @@ export class Vehicle {
 
   // effective road-wheel lock at speed v: keeps the front tyres near the grip limit for keyboard steering
   maxSteer(v) {
-    const s = this.spec, mu = SURFACES[this.wheels[0].surface].mu() * (s.tyreGrip ? s.tyreGrip[1] : 1), aMax = mu * G * pv('steer_assist_grip');
+    const s = this.spec, mu = SURFACES[this.wheels[0].surface].mu() * surfaceGrip(this.wheels[0].surface) * (s.tyreGrip ? s.tyreGrip[1] : 1), aMax = mu * G * pv('steer_assist_grip');
     return clamp(Math.atan(s.wheelbase * aMax / Math.max(v * v, 1e-3)), pv('steer_min_deg') * Math.PI / 180, s.steerLock);
   }
 
@@ -111,7 +111,7 @@ export class Vehicle {
         const sa = w.steer ? quatAxisAngle(up, -w.steer) : null;
         let f = sa ? rot(sa, fwdB) : fwdB; f = norm(sub(f, scale(w.normal, dot(f, w.normal))));
         const lat = norm(cross(f, w.normal));
-        const vx = dot(vc, f), vy = dot(vc, lat), R = s.wheelR, mu = SURFACES[w.surface].mu();
+        const vx = dot(vc, f), vy = dot(vc, lat), R = s.wheelR, mu = SURFACES[w.surface].mu() * surfaceGrip(w.surface);   // the weather's wet grip (tyre.js GRIP)
         relax(w.slip, w.omega * R, vx, vy, h);
         let { fx, fy } = combined(w.slip.kappa, Math.atan(w.slip.tanAlpha), w.Fz, mu, s.tyreGrip ? s.tyreGrip[0] : 1, s.tyreGrip ? s.tyreGrip[1] : 1);
         const cd = lowSpeedDamping(w.Fz, mu, Math.hypot(vx, vy));

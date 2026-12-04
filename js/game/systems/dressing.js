@@ -19,7 +19,8 @@
 //   surfaceAt(x, z)  the walkable height of a deck or step there, else null (set-up only: it scans)
 // }   (all empty under ?nodress)
 // Reads: ctx.traffic.connectors (systems/traffic.js: nothing of ours stands within 1 m of their driven paths),
-// ctx.player() (systems/leads.js) for the colliders, ctx.camera and ctx.env.night each frame.
+// ctx.player() (systems/leads.js) for the colliders, ctx.camera and ctx.env.night each frame, ctx.weather.parasols (systems/
+// weather.js, optional: the cafes close their parasols in rain or wind).
 import { DRESSING } from '../../../data/dressing.js';
 import { surfaceAt, clearOfPaths } from '../../sim/world/dressing.js';
 import { createDressing } from '../../render/dressing.js';
@@ -40,7 +41,7 @@ export function create(ctx) {
   return {
     step() { const p = ctx.player(); colliders.update(p.x, p.z); },
     // the night-only glows stay in the scene for the shell's shader compile, then follow the dark
-    frame(dt) { if (!warmed && ctx.frames > 2) { dr.warmed(); warmed = true; } dr.update(ctx.camera, ctx.env.night, dt); },
+    frame(dt) { if (!warmed && ctx.frames > 2) { dr.warmed(); warmed = true; } dr.update(ctx.camera, ctx.env.night, dt, ctx.weather ? ctx.weather.parasols : 0); },   // parasols close in rain or wind (systems/weather.js)
     stats: () => ({ ...dr.stats(), dressColliders: colliders.count() }),
   };
 }

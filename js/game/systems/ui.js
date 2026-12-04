@@ -1,7 +1,9 @@
 // HUD panels in the look mockup's style (js/ui/hud_panels.js): objective, money, heat and banner, subtitles, dialogue choices.
 // Publishes ctx.ui: objective(text, metres | label), money(eur), heat(n0to5, banner), say(speaker, line) (queued, timed by
 // the subtitle rule), choices([texts], { timeout, fallback }) -> Promise<index> (keys 1-4), clear() (objective, subtitles and
-// choices; money and heat stay), mapExtras() (what the minimap draws besides the markers: { search, markers }).
+// choices; money and heat stay), mapExtras() (what the minimap draws besides the markers: { search, markers }), skip()
+// (the subtitles on screen and queued), waypoint(key, { x, z } | null) (a minimap marker: 'mission', 'phone'); say takes an
+// optional speaker colour and a timed choice shows a bar (systems/dialogue.js, systems/phone.js).
 // Reads: ctx.police.status() -> { known 0..5, searching, area {x,z,r} | null, banner } if the police system exists (it then
 // drives heat, banner and the search circle; ctx.ui.heat() applies while it does not), ctx.lead() (leads), ctx.clock, ctx.DATE.
 // ?uidemo[=harbour|coast|lane|night] fills the panels with the mockup's sample content for that view (default: ?view).
@@ -26,12 +28,15 @@ export function create(ctx) {
   const subs = createSubtitles(P.showSub, P.hideSub), ch = createChoices(P.showChoices, P.hideChoices);
   const name = ctx.q.get('uidemo') || (ctx.q.has('uidemo') ? ctx.q.get('view') : null), demo = DEMO[name] || null;
   let manualHeat = 0, manualBanner = '';
+  const wp = {}, marks = [];   // waypoints (drawn as the minimap's lead dots until it has a marker of their own)
   const extras = { search: null, markers: [] }, area = { x: 0, z: 0, r: 0 }, dots = [{ x: 0, z: 0, kind: 'police' }, { x: 0, z: 0, kind: 'police' }];
 
   const ui = {
     objective: P.objective, money: P.money,
     heat(n, banner) { manualHeat = n; manualBanner = banner || ''; },
-    say: (speaker, line) => subs.say(speaker, line),
+    say: (speaker, line, colour) => subs.say(speaker, line, colour),
+    skip: () => subs.clear(),
+    waypoint(key, p) { if (p) { wp[key] = wp[key] || { x: 0, z: 0, kind: 'lead', waypoint: key }; wp[key].x = p.x; wp[key].z = p.z; } else wp[key] = null; marks.length = 0; for (const k in wp) if (wp[k]) marks.push(wp[k]); },
     choices: (texts, opt) => ch.open(texts, opt),
     clear() { P.objective(''); subs.clear(); ch.clear(); },
     mapExtras: () => extras,
@@ -58,7 +63,7 @@ export function create(ctx) {
       if (demo) { n = demo.heat[0]; banner = demo.heat[1]; if (demo.search && L) { const p = L.car ? L.car.cur.p : L.cur; area.x = p.x + demo.search[0]; area.z = p.z + demo.search[1]; area.r = demo.search[2]; a = area; } }
       P.heat(n, banner);
       extras.search = a;
-      if (demo && demo.marks && L) { const p = L.car ? L.car.cur.p : L.cur; extras.markers = dots; demo.marks.forEach(([dx, dz], i) => { dots[i].x = p.x + dx; dots[i].z = p.z + dz; }); } else extras.markers = EMPTY;
+      if (demo && demo.marks && L) { const p = L.car ? L.car.cur.p : L.cur; extras.markers = dots; demo.marks.forEach(([dx, dz], i) => { dots[i].x = p.x + dx; dots[i].z = p.z + dz; }); } else extras.markers = marks.length ? marks : EMPTY;
     },
   };
 }

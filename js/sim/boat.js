@@ -21,6 +21,9 @@
 //   b.u (m/s ahead), b.knots, b.heave, b.pitch (+ bow up), b.roll (+ to starboard), b.planing 0..1, b.spray 0..1,
 //   b.event (0, 1 grounded this step, 2 bump), b.eventSpeed, b.aground
 //   seaSample(sea, x, z, t) -> elevation (m); seaZones(isl) -> { at(x, z) -> { zone, kn } }
+//   SEA_SWELLS (the three swells: wavelength factor, direction offset, amplitude weight, phase) and SEA_NORM, HARBOUR_SHELTER
+//   and seaShelter(x, z) (the share of the open sea's Hs inside the harbour): the water shader (js/render/env.js) draws the
+//   same sea from these, so a boat sits on the waves the player sees
 // Frames as the cars: forward is (cos yaw, -sin yaw), starboard (right) is (sin yaw, cos yaw); helm to starboard
 // (steer > 0) makes yaw decrease.
 import { register, S, C, K, pv } from './params.js';
@@ -119,6 +122,11 @@ export function thrust(spec, u, throttle) {
 // it), amplitudes scaled so their Hs is the sea state's ----
 const SW = [[1, 0, 1], [0.62, 0.55, 0.62], [0.38, -0.85, 0.42]];   // wavelength factor, direction offset, amplitude weight
 const SWN = Math.sqrt(SW.reduce((a, s) => a + s[2] * s[2] / 2, 0));
+export const SEA_SWELLS = SW.map((s, i) => [s[0], s[1], s[2], i * 1.7]), SEA_NORM = SWN;
+// the harbour's shelter (the moles and the breakwater): the swells inside are this share of the open sea's, rising to
+// the whole sea from r0 to r1 metres from the basin's middle (the rides' boats and the water shader read the same)
+export const HARBOUR_SHELTER = { x: 205, z: -855, r0: 120, r1: 220, k: 0.35 };
+export function seaShelter(x, z) { const H = HARBOUR_SHELTER, d = Math.hypot(x - H.x, z - H.z); return d < H.r0 ? H.k : d > H.r1 ? 1 : H.k + (1 - H.k) * (d - H.r0) / (H.r1 - H.r0); }
 export function seaSample(sea, x, z, t) {
   const hs = sea.hs, L0 = G * sea.period * sea.period / (2 * Math.PI); let e = 0;
   for (let i = 0; i < 3; i++) {

@@ -12,7 +12,8 @@
 //   (a parked vehicle hidden for a rideable one in its place), restore(id) }
 // Reads: ctx.cars (systems/vehicles.js), ctx.rides (systems/rides.js: ridden scooters, optional), ctx.player(), ctx.leads
 //   (systems/leads.js), ctx.crowd.near (the crowd, optional),
-//   ctx.camera, ctx.clock, ctx.DATE, ctx.env.night, ctx.buildings.
+//   ctx.camera, ctx.clock, ctx.DATE, ctx.env.night, ctx.buildings, ctx.weather.traffic (systems/weather.js, optional: the
+//   rain's speed and volume multipliers, handed to the simulation as env.speedK and env.volumeK).
 // Physics group: traffic colliders are members of TRAFFIC (0x0008) only, so wheel and foot rays (GROUND_ONLY) pass
 // through them while car bodies and walkers still collide with them.
 import * as THREE from 'three';
@@ -243,6 +244,7 @@ export async function create(ctx) {
     step(dt) {
       const ts0 = performance.now();
       const pp = ctx.player(); env.x = pp.x; env.z = pp.z; env.minute = ctx.clock;
+      if (ctx.weather) { env.speedK = ctx.weather.traffic.speed; env.volumeK = ctx.weather.traffic.volume; }   // rain: slower and fewer (systems/weather.js)
       pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pm);
       fillObstacles(pp.x, pp.z);
       const t0 = performance.now();

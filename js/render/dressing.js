@@ -470,7 +470,7 @@ export function createDressing(scene, D) {
   };
   return {
     batches, leaves, chunkCount: chunks.size,
-    update(camera, darkness, dt) {
+    update(camera, darkness, dt, shut = 0) {   // shut: the weather closes the parasols (0..1, rain or wind)
       time += dt; U.uTime.value = time;
       const cx = camera.position.x, cz = camera.position.z;
       // boats: the fine hull within BOAT_NEAR (a few metres of hysteresis), the coarse one out to the chunks' range
@@ -484,7 +484,7 @@ export function createDressing(scene, D) {
       }
       const ci = Math.floor(cx / DCHUNK), cj = Math.floor(cz / DCHUNK), pk = Math.floor(cx / 32) * 65536 + Math.floor(cz / 32); if (pk !== lastPk) { lastPk = pk; rebuildPlants(ci, cj, cx, cz); }
       // parasols close as the dark comes; harbour lights run from dusk to dawn, flashing their characters
-      const night = Math.min(1, Math.max(0, (darkness - 0.15) / 0.35)); U.uNight.value = night; U.uClose.value = Math.min(1, Math.max(0, (darkness - 0.25) / 0.3));
+      const night = Math.min(1, Math.max(0, (darkness - 0.15) / 0.35)); U.uNight.value = night; U.uClose.value = Math.max(shut, Math.min(1, Math.max(0, (darkness - 0.25) / 0.3)));
       U.uBlinkG.value = 0; U.uBlinkR.value = 0;
       const ca = hl.attributes.color.array;
       for (let i = 0; i < D.lights.length; i++) { const l = D.lights[i], on = (time % l.period) < l.flash ? 1 : 0, k = on * night; if (l.color === 'G') U.uBlinkG.value = on; else U.uBlinkR.value = on; ca[i * 3] = lightCol[i][0] * k; ca[i * 3 + 1] = lightCol[i][1] * k; ca[i * 3 + 2] = lightCol[i][2] * k; }

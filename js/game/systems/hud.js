@@ -1,15 +1,29 @@
 // The HUD, redrawn every sixth frame: the played lead and who Tab switches to, the clock, the road and its limit (the
 // ground when off road), speed, gear and revs in a car, km/h on a scooter and knots with the sea's speed limit in a
 // boat, the prompt near a car or a ride, the key hints, and the minimap.
-// Reads: ctx.lead(), ctx.leads, ctx.active, ctx.carNear, ctx.driverOf (systems/leads.js), ctx.cars, ctx.clock, ctx.hud,
+// The weather's glyph stands by the clock (sun or moon, cloud, rain, storm, wind).
+// Reads: ctx.lead(), ctx.leads, ctx.active, ctx.carNear, ctx.driverOf (systems/leads.js), ctx.cars, ctx.clock, ctx.hud, ctx.weather,
 //   ctx.rideNear, ctx.seaZone (systems/rides.js, optional; lead.ride is the scooter or boat a lead rides).
 import * as THREE from 'three';
 import { createMinimap } from '../../ui/minimap.js';
 
 const fmtClock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
-const KEYS = { scooter: '<b>W</b> throttle &nbsp; <b>S</b> brake &nbsp; <b>A D</b> lean &nbsp; <b>E</b> get off &nbsp; <b>Tab</b> switch', boat: '<b>W</b> ahead &nbsp; <b>S</b> astern &nbsp; <b>A D</b> helm &nbsp; <b>E</b> step ashore at a landing &nbsp; <b>Tab</b> switch', car: '<b>W A S D</b> drive &nbsp; <b>Space</b> handbrake &nbsp; <b>E</b> get out &nbsp; <b>Tab</b> switch &nbsp; <b>R</b> back to the road', foot: '<b>W A S D</b> walk &nbsp; <b>Shift</b> run &nbsp; <b>E</b> get in &nbsp; <b>Tab</b> switch &nbsp; <b>click</b> look around, then punch &nbsp; <b>J</b> punch &nbsp; <b>K</b> heavy &nbsp; <b>Q</b> block &nbsp; <b>Space</b> dodge &nbsp; <b>F</b> shove' };
+const KEYS = { scooter: '<b>W</b> throttle &nbsp; <b>S</b> brake &nbsp; <b>A D</b> lean &nbsp; <b>E</b> get off &nbsp; <b>Tab</b> switch', boat: '<b>W</b> ahead &nbsp; <b>S</b> astern &nbsp; <b>A D</b> helm &nbsp; <b>E</b> step ashore at a landing &nbsp; <b>Tab</b> switch', car: '<b>W A S D</b> drive &nbsp; <b>Space</b> handbrake &nbsp; <b>E</b> get out &nbsp; <b>Tab</b> switch &nbsp; <b>R</b> back to the road', foot: '<b>W A S D</b> walk &nbsp; <b>Shift</b> run &nbsp; <b>E</b> get in &nbsp; <b>Tab</b> switch &nbsp; <b>click</b> look around, then punch &nbsp; <b>J</b> punch &nbsp; <b>K</b> heavy &nbsp; <b>Q</b> block &nbsp; <b>Space</b> dodge &nbsp; <b>F</b> shove &nbsp; <b>T</b> talk &nbsp; <b>P</b> phone',
+  talk: '<b>1</b>-<b>4</b> choose &nbsp; <b>Enter</b> skip the line',
+  phone: '<b>W S</b> choose &nbsp; <b>E</b> open &nbsp; <b>A D</b> tabs &nbsp; <b>1</b>-<b>4</b> reply &nbsp; <b>P</b> close the phone' };
 
 const STREET_REACH = 25;   // m from the street's edge: ESTIMATE, the chip's reach (not measured)
+// the weather glyph by the clock (ctx.weather, systems/weather.js): line icons in the HUD's muted ink, as the mockup's labels
+const CLOUD = '<path d="M7 17.5h10.2a3.8 3.8 0 0 0 .5-7.6 5.8 5.8 0 0 0-11.1 1.4A3.1 3.1 0 0 0 7 17.5z"/>';
+const WX_GLYPH = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/>',
+  moon: '<path d="M15.2 4.2a8 8 0 1 0 4.6 11.4 6.4 6.4 0 0 1-4.6-11.4z"/>',
+  cloud: CLOUD,
+  rain: '<g transform="translate(0 -3)">' + CLOUD + '</g><path d="M9 17.5l-1.3 3M13 17.5l-1.3 3M17 17.5l-1.3 3"/>',
+  storm: '<g transform="translate(0 -3.5)">' + CLOUD + '</g><path d="M8.5 16.5l-2.4 4.5M12.5 16.5l-2.4 4.5M16.5 16.5l-2.4 4.5"/>',
+  wind: '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h7"/>',
+};
+const wxKindOf = (w, night) => (w.rain > 0.05 ? (w.wind.speed >= 13.9 ? 'storm' : 'rain') : w.overcast > 0.5 ? 'cloud' : w.wind.speed >= 13.9 ? 'wind' : night > 0.5 ? 'moon' : 'sun');   // 13.9 m/s: force 7
 const wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 export function create(ctx) {
@@ -22,20 +36,24 @@ export function create(ctx) {
     return bn;
   };
   const minimap = hud.map ? createMinimap(hud.map, isl, buildings) : null;
+  const wxEl = document.createElement('span'); let wxKind = '';
+  wxEl.style.cssText = 'display:inline-block;width:17px;height:17px;margin-right:7px;vertical-align:-1px;color:var(--mute)';
+  if (hud.clock && hud.clock.parentElement) hud.clock.parentElement.insertBefore(wxEl, hud.clock);
   let hudMode = null;
   return {
     hud() {
-      const L = ctx.lead(), C = L.car, R = L.ride, mode = C ? 'car' : R ? R.kind : 'foot', other = leads[1 - ctx.active].name;
-      if (mode !== hudMode) { hudMode = mode; hud.keys.innerHTML = KEYS[mode]; hud.speedBox.hidden = mode === 'foot'; const unit = hud.speed.nextElementSibling; if (unit) unit.textContent = mode === 'boat' ? 'kn' : 'km/h'; if (hud.gear.parentElement) hud.gear.parentElement.hidden = mode === 'scooter'; }
+      const L = ctx.lead(), C = L.car, R = L.ride, mode = ctx.phone && ctx.phone.isOpen() ? 'phone' : ctx.dialogue && ctx.dialogue.busy() ? 'talk' : C ? 'car' : R ? R.kind : 'foot', other = leads[1 - ctx.active].name;
+      if (mode !== hudMode) { hudMode = mode; hud.keys.innerHTML = KEYS[mode]; hud.speedBox.hidden = mode === 'foot' || mode === 'talk' || mode === 'phone'; const unit = hud.speed.nextElementSibling; if (unit) unit.textContent = mode === 'boat' ? 'kn' : 'km/h'; if (hud.gear.parentElement) hud.gear.parentElement.hidden = mode === 'scooter'; }
       hud.lead.innerHTML = `<span class="av">${L.name[0]}</span><div><b>${L.name}</b><small>Tab: switch to ${other}</small></div>`;
       hud.clock.textContent = fmtClock(ctx.clock);
+      if (ctx.weather) { const k = wxKindOf(ctx.weather, ctx.env ? ctx.env.night : 0); if (k !== wxKind) { wxKind = k; wxEl.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${WX_GLYPH[k]}</svg>`; } }
       const pp = C ? C.cur.p : L.cur, r = isl.road(pp.x, pp.z), on = r && r.excess < STREET_REACH && !(R && R.kind === 'boat');   // the nearest street within reach, also from the promenade or a path along it
       hud.road.textContent = on ? `${r.road.name}${placeAt(pp.x, pp.z) && !r.road.name.includes(placeAt(pp.x, pp.z)) ? ' · ' + placeAt(pp.x, pp.z) : ''}${C ? ` · limit ${r.road.limit}` : ''}` : C ? `Off road · ${isl.groundSurface(pp.x, pp.z)}` : placeAt(pp.x, pp.z);
       if (R && R.kind === 'boat' && ctx.seaZone) { const z = ctx.seaZone(pp.x, pp.z); hud.road.textContent = `${z.zone === 'bathing' ? 'Bathing strip' : z.zone === 'coast' ? 'Within 300 m of the coast' : z.zone === 'park' ? 'Marine park' : 'Shallows'}${z.kn ? ` · limit ${z.kn} kn` : ''}`; }
       hud.road.hidden = !hud.road.textContent;
       if (R) { const boat = R.kind === 'boat', v = boat ? R.sim.knots : R.sim.v * 3.6; hud.speed.textContent = Math.round(Math.abs(v)); if (boat) hud.gear.textContent = R.sim.thr < -0.05 ? 'R' : R.sim.thr > 0.05 ? 'F' : 'N'; hud.rpm.style.width = Math.min(100, Math.abs(boat ? R.sim.thr : R.sim.input.throttle) * 100) + '%'; }
       if (C) { hud.speed.textContent = Math.round(Math.abs(C.sim.kmh())); hud.gear.textContent = C.sim.gear < 0 ? 'R' : C.sim.gear; hud.rpm.style.width = Math.min(100, C.sim.rpm / C.spec.engine.redline * 100) + '%'; }
-      const near = C || R ? null : ctx.carNear(L), who = near && ctx.driverOf(near), rn = !near && !C && !R && ctx.rideNear ? ctx.rideNear(L) : null;
+      const talk = mode === 'talk' || mode === 'phone', near = C || R || talk ? null : ctx.carNear(L), who = near && ctx.driverOf(near), rn = !near && !C && !R && !talk && ctx.rideNear ? ctx.rideNear(L) : null;
       const prompt = near ? (who ? `${who.name} is in the car` : `<span class="key">E</span> Get in the ${near.spec.name === 'small4x4' ? '4x4' : 'car'}`) : rn ? `<span class="key">E</span> ${rn.traffic ? 'Take the scooter' : rn.ride.kind === 'boat' ? `Board the ${rn.ride.name || 'boat'}` : rn.ride.sim.fallen ? 'Pick up the scooter' : 'Ride the scooter'}` : '';
       hud.prompt.innerHTML = prompt; hud.prompt.hidden = !prompt;
       if (minimap) { const d = new THREE.Vector3(); camera.getWorldDirection(d); const pp2 = C ? C.cur.p : L.cur;

@@ -3,15 +3,17 @@
 // does not follow the pitching; on foot, an orbit behind the lead's shoulder that the mouse turns (click for pointer
 // lock) and that otherwise settles behind the walking direction.
 // Publishes: ctx.cam { yaw, pitch, look, init } (walking is relative to cam.yaw; set cam.init = false to cut to the
-//   new view instead of easing into it), ctx.focus (the point the camera follows: the scenery and the sun's shadows
-//   follow it, systems/world.js)
+//   new view instead of easing into it; cam.shot = { p, t, f, cut } from systems/dialogue.js: a conversation's camera at p
+//   looking at t, cut to when cut is set, focus f), ctx.focus (the point the camera follows: the scenery and the sun's
+//   shadows follow it, systems/world.js)
 // Reads: ctx.lead() (systems/leads.js) and its car's interpolated pose (systems/vehicles.js) or its ride's
 //   (systems/rides.js: ride.ip { x, y, z, yaw, pitch, roll }).
 import * as THREE from 'three';
 
 export function create(ctx) {
   const { isl, camera, canvas } = ctx;
-  const cam = ctx.cam = { yaw: 0, pitch: 0.12, look: false, init: false };
+  const cam = ctx.cam = { yaw: 0, pitch: 0.12, look: false, init: false, shot: null };
+  const talkT = new THREE.Vector3();
   canvas.addEventListener('click', () => { if (canvas.requestPointerLock) canvas.requestPointerLock(); });
   document.addEventListener('pointerlockchange', () => { cam.look = document.pointerLockElement === canvas; });
   addEventListener('mousemove', (e) => { if (!cam.look) return; cam.yaw -= e.movementX * 0.0025; cam.pitch = Math.max(-0.35, Math.min(0.9, cam.pitch + e.movementY * 0.002)); });
@@ -22,6 +24,11 @@ export function create(ctx) {
   return {
     frame(dt) {
       const L = ctx.lead(), C = L.car, R = L.ride;
+      if (cam.shot) {   // a conversation: its shot, cut to on a new speaker, eased otherwise
+        const s = cam.shot, k = 1 - Math.exp(-dt * 3);
+        if (s.cut || !cam.init) { camPos.copy(s.p); talkT.copy(s.t); cam.init = true; s.cut = false; } else { camPos.lerp(s.p, k); talkT.lerp(s.t, k); }
+        camera.position.copy(camPos); camera.up.copy(up); camera.lookAt(talkT); ctx.focus = s.f; return;
+      }
       if (R) {
         // ride cameras: a scooter's close and low, rolling a little with the lean; a boat's high and back, eased in height
         const p = R.ip, boat = R.kind === 'boat', fx = Math.cos(p.yaw), fz = -Math.sin(p.yaw);

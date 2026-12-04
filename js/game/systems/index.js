@@ -10,12 +10,17 @@ export const SYSTEMS = [
   ['dressing', () => import('./dressing.js')],   // harbour works, boats, steps, laundry, pots, plants, cafe furniture; ?nodress
   ['crowd', () => import('./crowd.js')],        // the islanders in the streets: schedules, walking, crossing, reactions; ?nocrowd
   ['fight', () => import('./fight.js')],         // fist fights, the police grapple, falls (ctx.fight); ?nofight, ?fight, ?fightdemo
+  ['story', () => import('./story.js')],         // the story state, missions, objectives and the purse (ctx.story); ?nostory, ?mission=mNN
+  ['cast', () => import('./cast.js')],           // the named characters standing where the story clock puts them (ctx.cast)
+  ['dialogue', () => import('./dialogue.js')],   // scenes in the world: subtitles, choices, the conversation camera, acts; T talks (ctx.dialogue)
   ['camera', () => import('./camera.js')],       // chase and on-foot views, mouse look
   ['views', () => import('./views.js')],         // ?view=harbour|coast|lane|night: the mockup's four framings (look parity)
   ['audio', () => import('./audio.js')],         // engine, tyres and wind; M mutes
   ['world', () => import('./world.js')],         // colliders streamed around the player, scenery around the camera
+  ['weather', () => import('./weather.js')],     // calendar days, rain, wind, sea state, wet surfaces and grip (ctx.weather); ?weather=clear|cloudy|rain|storm, ?norain
   ['light', () => import('./light.js')],         // lamp map (street lamps, quay lanterns, open shopfronts light everything), sea glints; ?nolampmap
   ['hud', () => import('./hud.js')],             // HUD and minimap
   ['ui', () => import('./ui.js')],               // HUD panels: objective, money, heat, subtitles, choices (ctx.ui); ?uidemo
+  ['phone', () => import('./phone.js')],         // the phone: threads, replies, contacts and waypoints; P opens it (ctx.phone)
   ['saves', () => import('./saves.js')],         // load at start, save every 20 s and on hide (keep last)
 ];

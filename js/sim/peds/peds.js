@@ -11,7 +11,8 @@
 //       around the walkways so people crossing the paving to a promenade stand on it
 //   peds.step(dt, env)   env: { clock, summer, player: { x, z, vx, vz }, leads: [{ x, z, vx, vz }] (people on foot the
 //                        crowd avoids), nLeads, vehicles: [{ x, z, dx, dz, speed, length, width, isCar }], nVehicles,
-//                        visible(x, y, z) -> bool (is the point in the camera's view) }
+//                        visible(x, y, z) -> bool (is the point in the camera's view), outK (the share of the
+//                        people out who stay out: rain, js/game/systems/weather.js; default 1) }
 //   peds.people          the pool (CAP_MAX records; .active marks the live ones): x, y, z (feet), px, py, pz (the
 //                        previous step's, for interpolation), yaw, pyaw (facing: +z when 0), speed, anim (ANIM), av,
 //                        seatX, seatZ, seatYaw (for the sitting animations), gy (ground offset the game may add)
@@ -422,16 +423,16 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
   // ---- population control: once a second, how many people should be around the player, and spawn/despawn ----
   const BINS = 24, binRho = new Float64Array(BINS), cand = new Int32Array(4096), candW = new Float64Array(4096);
   function census(px, pz) {
-    const R = pv('crowd_radius'); binRho.fill(0);
+    const R = pv('crowd_radius'), K = envRef && envRef.outK !== undefined ? envRef.outK : 1; binRho.fill(0);   // K: rain keeps people in (js/game/systems/weather.js)
     for (let a = Math.floor((px - R) / PG); a <= Math.floor((px + R) / PG); a++) for (let c = Math.floor((pz - R) / PG); c <= Math.floor((pz + R) / PG); c++) {
       const L = pgrid.get(bkey(a, c)); if (!L) continue;
       for (let n = 0; n < L.length; n++) { const i = L[n], d = Math.hypot(spX[i] - px, spZ[i] - pz); if (d < R) binRho[Math.min(BINS - 1, Math.floor(d / R * BINS))] += rho(i); }
     }
     let tot = 0; for (let b = 0; b < BINS; b++) tot += binRho[b];
-    if (tot <= CAP) { rEff = R; target = tot; return; }
+    if (tot <= CAP) { rEff = R; target = tot * K; return; }
     // more people expected than the cap: draw fewer of them, but never in a disc smaller than a street view (90 m)
     let acc = 0; for (let b = 0; b < BINS; b++) { if (acc + binRho[b] > CAP) { rEff = Math.max(90, R * (b + (CAP - acc) / binRho[b]) / BINS); break; } acc += binRho[b]; }
-    target = CAP;
+    target = CAP * K;
   }
   function spawnSome(env, init, maxGroups) {
     const px = env.player.x, pz = env.player.z, rMin = init ? 0 : Math.min(45, rEff * 0.5);

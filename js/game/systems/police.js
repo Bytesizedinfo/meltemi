@@ -466,7 +466,7 @@ export async function create(ctx) {
   const p95 = () => { if (!tn) return 0; const a = Array.from(times.subarray(0, tn)).sort((x, y) => x - y); return +a[Math.floor(0.95 * (tn - 1))].toFixed(3); };
   const status = () => P.status();
   ctx.police = {
-    crime: (c) => { try { return P.crime(c || {}); } catch (e) { console.warn('police.crime', e); return null; } },
+    crime: (c) => { if (ctx.story && ctx.story.quiet && ctx.story.quiet()) return null; try { return P.crime(c || {}); } catch (e) { console.warn('police.crime', e); return null; } },
     status, setOutfit: (who, colour) => P.setOutfit(who, colour), setHidden: (h) => { hidden = !!h; },
     // true while the played lead is chased, searched for or held: Tab (systems/leads.js) should not switch lead then
     blocksSwitch: () => P.blocksSwitch(),
@@ -481,7 +481,7 @@ export async function create(ctx) {
       if (!ferryDone) findFerry();
       if (demo && !demoDone && ctx.frames > 20 && ctx.simTime > (demo === 'arrest' ? 6 : 0)) setupDemo(pp);   // the arrest a few seconds in (review shots catch it)
       if (demoUnit) { demoUnit.mode = 'respond'; demoUnit.lights = true; demoUnit.goalX = demoUnit.carX; demoUnit.goalZ = demoUnit.carZ; demoUnit.arrived = false; demoUnit.t = 0; }
-      detect();
+      if (!(ctx.story && ctx.story.quiet && ctx.story.quiet())) detect();   // nothing is seen as a crime while a procession is in the street (story bible 1.3)
       adapter.player(look);
       const tb = performance.now(); P.step(dt, ctx.clock); const tb1 = performance.now(); PROF[0] = Math.max(PROF[0], tb1 - tb); RB[0][ti] = tb1 - tb;
       if ((bindT -= dt) <= 0) { bindT = 0.5; bind(pp); PROF[1] = Math.max(PROF[1], performance.now() - tb1); }

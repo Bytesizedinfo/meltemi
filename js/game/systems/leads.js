@@ -54,8 +54,9 @@ export async function create(ctx) {
   ctx.lead = lead; ctx.driverOf = driverOf; ctx.carNear = carNear; ctx.toggleCar = toggleCar;
   // the played lead's position (their car's when driving): streaming follows it
   ctx.player = () => (lead().car ? lead().car.cur.p : lead().ride ? lead().ride.pos : lead().cur);
-  ctx.onKey('KeyE', () => toggleCar());
-  ctx.onKey('Tab', () => { if (ctx.police && ctx.police.blocksSwitch && ctx.police.blocksSwitch()) return; ctx.active = 1 - ctx.active; ctx.cam.init = false; if (!lead().car && !lead().ride) ctx.cam.yaw = lead().walker.state.yaw; });   // the view starts behind the lead
+  const busy = () => !!(ctx.dialogue && ctx.dialogue.busy());   // in a conversation or on the phone (systems/dialogue.js)
+  ctx.onKey('KeyE', () => { if (!busy()) toggleCar(); });
+  ctx.onKey('Tab', () => { if ((ctx.police && ctx.police.blocksSwitch && ctx.police.blocksSwitch()) || busy()) return; ctx.active = 1 - ctx.active; ctx.cam.init = false; if (!lead().car && !lead().ride) ctx.cam.yaw = lead().walker.state.yaw; });   // the view starts behind the lead
   ctx.expose({ leads, toggleCar, get active() { return ctx.active; } });
 
   return {
@@ -68,7 +69,7 @@ export async function create(ctx) {
         if (W === L && !auto) {
           const f = (down('KeyW', 'ArrowUp') ? 1 : 0) - (down('KeyS', 'ArrowDown') ? 1 : 0), s = (down('KeyD', 'ArrowRight') ? 1 : 0) - (down('KeyA', 'ArrowLeft') ? 1 : 0);
           const dx = Math.sin(ctx.cam.yaw), dz = Math.cos(ctx.cam.yaw), rx = -dz, rz = dx;
-          input = { fx: dx * f + rx * s, fz: dz * f + rz * s, run: down('ShiftLeft', 'ShiftRight') };
+          input = { fx: dx * f + rx * s, fz: dz * f + rz * s, run: down('ShiftLeft', 'ShiftRight') && !(ctx.story && ctx.story.quiet && ctx.story.quiet()) };
         }
         W.walker.step(dt, input);
       }

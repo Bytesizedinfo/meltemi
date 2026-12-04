@@ -13,7 +13,7 @@
 // Reads: ctx.player(), ctx.leads, ctx.lead() (systems/leads.js), ctx.cars (systems/vehicles.js), ctx.traffic.near
 //   (the traffic package, optional), ctx.dressing.seats, .obstacles, .paths and .surfaceAt (the set-dressing package,
 //   optional: people walk on its promenade and walkways, at the heights of its decks),
-//   ctx.camera, ctx.clock, ctx.DATE.
+//   ctx.camera, ctx.clock, ctx.DATE, ctx.weather.walk (systems/weather.js, optional: handed to the simulation as env.outK).
 import * as THREE from 'three';
 import { createPeds } from '../../sim/peds/peds.js';
 import { hashStr } from '../../sim/rng.js';
@@ -63,6 +63,7 @@ export async function create(ctx) {
   }
   function fillEnv() {
     const pp = ctx.player(); env.clock = ctx.clock; env.player.x = pp.x; env.player.z = pp.z;
+    env.outK = ctx.weather ? ctx.weather.walk : 1; env.summer = ctx.DATE[1] >= 6 && ctx.DATE[1] <= 9;   // rain keeps people in (systems/weather.js: the share still out walking); the season follows the calendar
     env.nLeads = 0;
     for (const L of ctx.leads) { if (L.car) continue; const o = leadsBuf[env.nLeads++]; o.x = L.cur.x; o.z = L.cur.z; o.vx = (L.cur.x - L.prev.x) / DT; o.vz = (L.cur.z - L.prev.z) / DT; }
     let k = 0;

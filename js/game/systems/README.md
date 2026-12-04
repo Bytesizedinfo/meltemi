@@ -31,13 +31,18 @@ Every hook runs in list order.
 | dressing | colliders round the player | | | dressing chunks, plants, night glows | `?nodress`; stats `dressChunks`, `dressPlants`, `dressVerts`, `dressColliders` |
 | crowd | the islanders: who is out, routes, social force, crossing, reactions, seats; capsules near the player on foot | | | two-tier crowd drawing | stats `crowd`, `crowdDraws`, `crowdNear`, `crowdMid`, `crowdStepMs`; not saved (regenerated) |
 | fight | the player's fight keys, the fight model, bystanders who step in, the police grapple, falls; moves its own characters | | read back its characters | clip layers and procedural poses after each character's owner | J, K, Q, Space, F, click; `?nofight`, `?fight`, `?fightdemo`, `?blackprobe`; stats `fightActive`, `fightPuppets`, `fightOwn`, `fightStepMs`, `fightSimMs`, `fightStats`; not saved |
+| story | the hidden story state (relationships, flags, evidence), the mission engine, days passing (gossip, time together) | | | | objective and purse in `hud()`; `?nostory`, `?mission=m05`, `?storybot=`; saves `story` |
+| cast | which named characters stand where by the story clock (at most 4 drawn, the rest out of the scene) | | | their characters, culled off camera | `?castdemo` |
+| dialogue | scenes from `data/dialogue/`: lines, choices, timed choices, acts, ambient lines from passers-by | | | conversation camera, poses, the cut-away | T talks, 1-4 choose, Enter skips; `?scene=` |
 | camera | | | | chase or on-foot view, `ctx.focus` | mouse look |
 | views | places the view on the first step; coast: scripted driver | | | holds the framing; `viewReady` | `?view`, `?cam` |
 | audio | | | | engine, tyres, wind | M |
 | world | colliders around the player | | | sky, sea, ground, town, plants, lamps around the camera | stats |
+| weather | the day's weather and sea state, wetness and drying, ferries running or not (every sixth step) | | | sky, fog, sun, sea, wet surfaces, rain streaks | `?weather=clear\|cloudy\|rain\|storm`, `?date=2026-04-03`, `?norain`; saves `weather` (with the date) |
 | light | | | | lamp map window and uploads, lamp level, shop hours, sea glints | `?nolampmap`; stats `lampTiles`, `lampBuilt`, `lampBuildMs` |
 | hud | | | | | `hud()`: HUD and minimap |
 | ui | | | | subtitles and choice timing | HUD panels (objective, money, heat, subtitles, choices); keys 1-4 for choices; `?uidemo` |
+| phone | threads arriving by flag and date | | | | P opens it; replies, contacts, waypoints; `?phone=`; saves `phone` |
 | saves | | | | | loads at create; keep it last |
 
 Where a new system goes: one that drives cars (traffic, police) after `vehicles` (its step overrides the parked input vehicles gives every car nobody drives; the handling model then runs for all cars); people after `leads`; anything that follows the view after `camera`; always before `saves`.
@@ -54,13 +59,13 @@ From the shell:
 | `start`, `alongRoad(ahead, off)` | the start `{ x, z, yaw, fwd, right }`; a point further along the road there |
 | `terrain`, `walls` | ground and building colliders (streamed by world) |
 | `renderer`, `scene`, `camera`, `env`, `land`, `town`, `flora`, `lamps` | rendering and scenery (`flora` is null under `?noflora`) |
-| `clock`, `timeScale`, `DATE` | game minutes since midnight, game seconds per real second, the date |
+| `clock`, `timeScale`, `DATE`, `calendar` | game minutes since midnight, game seconds per real second, the date; `calendar` `{ y, m, d, dow, doy, set(y, m, d) }` turns at midnight |
 | `frames`, `simTime` | frames rendered (during `frame`: before this one), simulated seconds |
 | `keys`, `down(...codes)`, `onKey(code, fn)` | keys held; any of them held; call `fn` on a press (not on repeats) |
 | `expose(props)` | add properties (getters too) to `window.__game` |
 | `systems` | the created systems, each with its `name` |
 
-Published by systems: `cars`, `addCar`, `resetCar`, `snapCar`, `focusCar` (vehicles); `rides`, `rideOf`, `mountOf`, `addRide`, `pilot`, `focusRide`, `seaZone`, `rideNear`, `mount`, `dismount` (rides); `leads`, `active`, `lead()`, `player()`, `driverOf`, `carNear`, `toggleCar` (leads); `cam`, `focus` (camera); `streamAt(x, z)` (world); `traffic` (traffic: `near`, `laneAt`, `connectors`, `stats`, `take`, `restore`); `dressing` (dressing: `seats`, `paths`, `obstacles`, `bays`, `stops`, `lights`, `harbourLights`, `ferry`, `surfaceAt`); `police` (police: `crime`, `status`, `setOutfit`, `setHidden`, `brain`, `cars`); `crowd` (crowd: `near`, `alarm`, `count`, `stats`, `person`, `hits`, `nHits`, `hold`, `release`); `fight` (fight: `active`, `grapple`, `fall`, `carSeverity`, `release`, `stats`, `spawn`); `lampMap` (light); `ui` (ui: `objective`, `money`, `heat`, `say`, `choices`, `clear`, `mapExtras`). Each module's top comment says what it publishes and reads.
+Published by systems: `cars`, `addCar`, `resetCar`, `snapCar`, `focusCar` (vehicles); `rides`, `rideOf`, `mountOf`, `addRide`, `pilot`, `focusRide`, `seaZone`, `rideNear`, `mount`, `dismount` (rides); `leads`, `active`, `lead()`, `player()`, `driverOf`, `carNear`, `toggleCar` (leads); `cam`, `focus` (camera); `streamAt(x, z)` (world); `traffic` (traffic: `near`, `laneAt`, `connectors`, `stats`, `take`, `restore`); `dressing` (dressing: `seats`, `paths`, `obstacles`, `bays`, `stops`, `lights`, `harbourLights`, `ferry`, `surfaceAt`); `police` (police: `crime`, `status`, `setOutfit`, `setHidden`, `brain`, `cars`); `crowd` (crowd: `near`, `alarm`, `count`, `stats`, `person`, `hits`, `nHits`, `hold`, `release`); `fight` (fight: `active`, `grapple`, `fall`, `carSeverity`, `release`, `stats`, `spawn`); `weather` (weather: `rain`, `wet`, `wind`, `cloud`, `sea`, `ferries`, `gripFactor(surface)`, `force(preset, hours)`, `release()`); `lampMap` (light); `story` (story: `flag`, `setFlag`, `has`, `give`, `rel`, `tier`, `money`, `apply`, `test`, `mission`, `quiet`, `log`); `dialogue` (dialogue: `play(sceneId)`, `active()`, `skip()`); `cast` (cast: `get`, `place`, `hide`); `phone` (phone: `open`, `close`, `notify`); `ui` (ui: `objective`, `money`, `heat`, `say`, `choices`, `clear`, `mapExtras`). Each module's top comment says what it publishes and reads.
 
 ## Saves
 

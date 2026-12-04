@@ -5,7 +5,8 @@
 //   startGame({ RAPIER, canvas, hud, say, q })   hud: the HUD's DOM elements; say(text, replaceLast): status panel
 // URL switches read here (the systems read their own):
 //   ?scale=0.75  fixed render scale (otherwise the scale adapts to hold the frame time)
-//   ?time=17:30  starting clock (local time, 15 July 2026)   ?timescale=30  game seconds per real second
+//   ?time=17:30  starting clock (local time)   ?timescale=30  game seconds per real second
+//   ?date=2026-04-03  the calendar's date (a new game starts on 15 July 2026; the date turns at midnight)
 //   ?notown      leave the buildings out (performance comparisons)   ?noflora  leave the plants out
 //   ?cap=30      at most 30 frames a second (performance soak)   ?norefl  no sea reflection   ?noaa  no antialiasing
 //   ?at=x,z,deg  start at (x, z) facing a compass heading (screenshots)   ?auto  start on the test loop
@@ -28,10 +29,11 @@ import { TOWN } from '../../data/town.js';
 import { unpackTown } from '../sim/world/town.js';
 import { litWindowShare } from '../sim/daily.js';
 import { pv } from '../sim/params.js';
+import { createCalendar, parseDate } from '../sim/calendar.js';
 import { SYSTEMS } from './systems/index.js';
 
 const DT = 1 / 60;
-const DATE = [2026, 7, 15];
+const DATE0 = [2026, 7, 15];   // a new game's date (systems/weather.js restores a saved one)
 // keys the browser would otherwise use to scroll the page or move the focus
 const NO_DEFAULT = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'];
 
@@ -68,7 +70,9 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
 
   // game clock, minutes since midnight
   const tq0 = (q.get('time') || '17:30').split(':'), clock = (+tq0[0] || 0) * 60 + (+tq0[1] || 0);
-  env.setClock(...DATE, clock);
+  // the calendar: ctx.calendar, and ctx.DATE its [y, m, d] (one array, kept up to date as the days turn)
+  const cal = createCalendar(...(parseDate(q.get('date')) || DATE0));
+  env.setClock(cal.y, cal.m, cal.d, clock);
   let scale = q.has('scale') ? Math.min(1, Math.max(0.4, +q.get('scale'))) : 1; const adaptive = !q.has('scale');
   const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5) * scale); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); const v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); env.resize(v.x, v.y); };
   addEventListener('resize', resize); resize();
@@ -79,7 +83,7 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
     RAPIER, world, DT, q, auto, say, hud, canvas,
     isl, buildings, testLoop, start: { x: start.x, z: start.z, yaw: start.yaw, fwd: cf, right: cr }, alongRoad,
     terrain, walls, renderer, scene, camera, env, land, town, flora, lamps,
-    DATE, clock, timeScale: q.has('timescale') ? +q.get('timescale') : 30, frames: 0, simTime: 0,
+    DATE: cal.date, calendar: cal, clock, timeScale: q.has('timescale') ? +q.get('timescale') : 30, frames: 0, simTime: 0,
     keys, down: (...c) => c.some((k) => keys.has(k)), onKey: (code, fn) => { keyHandlers.push([code, fn]); },
     expose: (props) => Object.defineProperties(game, Object.getOwnPropertyDescriptors(props)),
     systems: [],
@@ -146,8 +150,8 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
     if (steps === 4) acc = 0;
     const simMs = performance.now() - ts, alpha = acc / DT; if (prof) { rec('frame.steps', steps); rec('frame.sim', simMs); }
     // the clock; every tenth frame the sky and the town's lit windows follow it (systems read env.night after this)
-    ctx.clock = (ctx.clock + dt * ctx.timeScale / 60) % 1440;
-    if (ctx.frames % 10 === 0) { env.setClock(...DATE, ctx.clock); town.setLights(env.night, litWindowShare(ctx.clock)); }
+    const c1 = ctx.clock + dt * ctx.timeScale / 60; if (c1 >= 1440) cal.next(); ctx.clock = c1 % 1440;   // midnight: the next day
+    if (ctx.frames % 10 === 0) { env.setClock(cal.y, cal.m, cal.d, ctx.clock); town.setLights(env.night, litWindowShare(ctx.clock)); }
     for (const s of frameS) s.frame(dt, alpha);
     let qq = null; if (tq) { qq = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, qq); }
     renderer.info.reset(); if (reflect) { town.reflect(true); env.renderReflection(camera); town.reflect(false); } renderer.render(scene, camera);

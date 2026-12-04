@@ -503,7 +503,7 @@ export async function create(ctx) {
       // a punch with nobody fighting: lock on to an islander in front (they become the opponent)
       if (!F && keyq.length && L && !L.car) {
         const k = keyq[0];
-        if ((k === 'light' || k === 'heavy' || k === 'shove') && crowdCanHold()) {
+        if ((k === 'light' || k === 'heavy' || k === 'shove') && crowdCanHold() && !(ctx.story && ctx.story.quiet && ctx.story.quiet())) {
           if (!claiming) { const PP = puppetOf(L); engageCrowd(PP).then((P) => { if (P && !F) { startFight(PP, null); addOpponent(P); } else if (!P) keyq.length = 0; }); }
         } else keyq.length = 0;
       }

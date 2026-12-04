@@ -1,7 +1,8 @@
 """Scripted play check with real keyboard input in headless Edge: accelerate, steer, brake, reset.
 Serve the repo first:  python -I tools/serve.py 8951 .
 Then the rides: a hire scooter ridden 100 m along Via Marina and the San Gennaro taken out past the old jetty and back.
-Usage: python -I tools/play.py [out.png] [--norides]"""
+Then a conversation: Lena talks to her mother (T), skips lines (Enter), picks a choice (1) and reaches the end.
+Usage: python -I tools/play.py [out.png] [--norides] [--nostory]"""
 import sys, math, time
 from playwright.sync_api import sync_playwright
 
@@ -66,6 +67,24 @@ def ride_checks(b):
     if errs: print("ride page errors:", errs[:3])
     out["errors"] = errs
     pg.close(); return out
+def story_check(b):   # systems/dialogue.js: Lena walks up to her mother, T, the lines (Enter skips), a choice with 1, the end
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&notraffic&time=10:00&at=806,-476,90", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    ST = "() => window.__game.dialogueState"
+    pg.evaluate("() => { const g = window.__game, t = g.cast.get('teresa'), L = g.leads[0]; L.walker.place(t.x + 1.6, g.cast.surface(t.x + 1.6, t.z), t.z, -Math.PI / 2); }")
+    pg.wait_for_timeout(2000); pg.keyboard.press("KeyT"); t0 = time.time(); st = None
+    while time.time() - t0 < 60:
+        st = pg.evaluate(ST)
+        if st and st["phase"] == "choose": break
+        if st and st["phase"] == "say": pg.keyboard.press("Enter")
+        pg.wait_for_timeout(500)
+    print("choice       ", st); chose = bool(st and st["phase"] == "choose"); pg.keyboard.press("Digit1"); t0 = time.time()
+    while time.time() - t0 < 60 and pg.evaluate(ST): pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
+    res = pg.evaluate("() => { const g = window.__game, log = g.story.log.filter((e) => e.scene === 'm01_teresa'); return { choice: log.find((e) => e.kind === 'choice') || null, end: !!log.find((e) => e.kind === 'end'), skips: log.filter((e) => e.kind === 'skip').length, next: g.story.mission().beats.map((b) => b.objective) }; }")
+    print("conversation", res, errs[:3])
+    ok = chose and bool(res["choice"]) and res["choice"]["pos"] == 0 and res["end"] and res["skips"] > 0
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -82,6 +101,7 @@ with sync_playwright() as p:
     # ---- rides (systems/rides.js): Lena on foot at the harbour (no traffic, so the road is clear), steered by keys ----
     pg.close()   # one game page at a time (two would halve the frame rate the keys are timed against)
     rides = ride_checks(b) if "--norides" not in sys.argv else {}
+    story = story_check(b) if "--nostory" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -96,6 +116,9 @@ if rides:
     checks["mounts a scooter, rides 100 m and gets off"] = rides["scooter"]
     checks["boards the gozzo, motors out past the old jetty and comes back"] = rides["boat"]
     errs += rides["errors"]
+if story:
+    checks["talks to a cast member, picks a choice and reaches the end"] = story["ok"]
+    errs += story["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)
