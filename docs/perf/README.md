@@ -180,6 +180,21 @@ Rotated runs against the pushed P4 commit (30 s each, varied order, medians; fiv
 
 The two loop rotations point opposite ways by the same margin: the laptop's own load between runs is larger than any difference between the builds (six runs each: 13.9-23.6 ms now, 13.8-24.0 ms P4). In the second rotation `&nostory`, `&norides` and both together read no faster than the full build. Rides, weather and the story engines together are level with P4 in all three scenes. Per package: the rides system 0.3 ms a frame, weather 0.4 ms in rain and one draw call, the story systems about 0.1 ms with four cast members in view adding 8 draw calls.
 
+## Push check after the story places and missions 1 to 4 (2026-12-04)
+
+Against the last pushed commit (677a1cc, served from a second checkout on port 8953), `tools/rotate.py 4 30`, medians, main thread p50 / p95, GPU p50, simulation p50, in ms:
+
+| View | now | pushed |
+|---|---|---|
+| harbour | 18.1 / 31.4, GPU 26.1, sim 5.7 | 19.4 / 29.5, GPU 25.7, sim 6.0 |
+| night | 16.6 / 42.9, GPU 25.9, sim 5.1 | 20.4 / 46.6, GPU 27.5, sim 5.2 |
+
+Level in both views. Draw calls at the harbour read 130 to 155 now and 132 to 157 pushed (the count depends on who is in view when the run starts).
+
+A first harbour rotation read "now" 6 ms slower in three rounds of four. That was the tool: with two arms the order change added on 2026-12-02 cancelled itself (rotate by one, then reverse on odd rounds), so the same arm ran first every round, and the first run after a pause reads about 5 ms slow. `rotate.py` now reverses every other cycle instead; the table's harbour row is from the fixed tool. The night row is from the earlier order (now first every round) and still reads no slower. A 40 s `cpuprof` of each build at the harbour shows no system costing more than before (`crowd.step` 2.25 against 3.01 ms a frame, everything else within 0.4 ms).
+
+Look comparison (`docs/look/*-p5a.webp`): no change from the last push in any of the four views. Against the mockup the game is still behind in the ways the plan lists (harbour sun and glare, closeness of the buildings, sharpness, the rock cliff, the lane's width and dressing, night facades and lit arches).
+
 ## Next levers
 
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.

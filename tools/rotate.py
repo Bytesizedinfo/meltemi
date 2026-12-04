@@ -16,7 +16,7 @@ res = {n: [] for n, _, _ in arms}
 with sync_playwright() as p:
     for r in range(reps):
         k = r % len(arms); order = arms[k:] + arms[:k]   # a different arm goes first each round (the first run after a pause reads differently)
-        if r % 2: order = order[::-1]
+        if (r // len(arms)) % 2: order = order[::-1]   # reversed every other cycle (with two arms, r % 2 undid the rotation: the same arm always ran first)
         for name, port, q in order:
             b = p.chromium.launch(channel="msedge", headless=True, args=launch)
             pg = b.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
