@@ -119,6 +119,7 @@ export async function create(ctx) {
   function shown() { for (const id in R3.meshes) { const want = warm || core.state.some((s) => s.room === id); const m = R3.meshes[id]; if (want && !m.parent) scene.add(m); else if (!want && m.parent) scene.remove(m); } }
   const busy = () => !!(tr || (ctx.dialogue && ctx.dialogue.busy && ctx.dialogue.busy()));
   ctx.interiors = {
+    lampColour: (id) => R3.lampColour(id),
     rooms: P.rooms, roomOf: (i) => core.roomOf(i), busy: () => !!tr,
     enter(id, i = ctx.active, entry = 0) { if (!core.byId[id]) return false; const f = walkers[i].feet(); core.enter(i, id, entry, { x: f.x, y: f.y, z: f.z, yaw: walkers[i].state.yaw + Math.PI }); after(i); return true; },
     leave(i = ctx.active) { const ok = core.leave(i); after(i); return ok; },

@@ -1,4 +1,4 @@
-// Set pieces of missions 1 and 2 (docs/story-bible.md section 4): the pure rules that the game's runner
+// Set pieces of missions 1 to 4 (docs/story-bible.md section 4): the pure rules that the game's runner
 // (js/game/systems/setpieces.js) drives with the real world and the Node bot (js/test/tests_pieces.js) with scripted
 // players. No DOM, no three.js; nothing is allocated per step once a piece is made.
 //   PIECES                       stub name -> kind: the stubs that have a set piece (the other missions' stubs are still skipped)
@@ -17,6 +17,14 @@
 //                                step(dt, nico { x, y, z }, seen) -> 'caught' | 'stopped' | null; losing sight of her
 //                                for chase_unseen restarts it (cut / takeCut())
 //   createTail()                 m02 tail_ciro: the distance band. step(dt, gap, arrived) -> 'ok' | 'lost' | null
+//   createColdStore(room)        m03 cold_store: Cella 3 on a clock; three spots worked with E; the ledger plays the scene,
+//                                whose choices cost minutes (cost(flags)); out by the ice hatch, or the crewman at the hatch
+//   createEscape(kind, end)      m03 escape: to the end before the chaser closes or the ride crashes; boatStations(D),
+//                                scooterRoute(from), boatHit(event, speed)
+//   createTailFoot(route)        m04 tail_tonino: Tonino on foot, looking back at corners (cone and line: spotted); over
+//                                tt_lost for tt_lost_t back to the last corner; toninoRoute(wall)
+//   createRecord(plan, talkS)    m04 record: E held within earshot, out of Tonino's glances, the whole talk: 'full', else
+//                                'half'; meetingPlan(wall), meetingTalk()
 //   carryRoute(), chasePath(steps), tailRoute(stop)   routes from the island's roads and the dressing's cliff stair
 //   makePath(pts), pathAt(path, s, out)               a polyline by distance along it (out: x, y, z, yaw)
 //   lunchOpen(clockMin), lunchHours(), missionHour(M), waitHour(beat), tailHour(y, m, d)
@@ -321,6 +329,239 @@ export function createTail() {
 }
 // the clock hour Ciro leaves the quay on a date: tail_dusk before sunset
 export function tailHour(y, m, d) { return (sunTimes(dayOfYear(y, m, d), pv('island_lat'), pv('island_lon'), utcOffset(y, m, d)).set - pv('tail_dusk')) / 60; }
+
+// ================= missions 3 and 4 =================
+register({
+  wiki_sound: { t: 'Wikipedia, Sound pressure: normal conversation is about 40-60 dB SPL at 1 m; a point source loses 6 dB per doubling of the distance', u: 'https://en.wikipedia.org/wiki/Sound_pressure' },
+}, {
+  // m03 cold_store
+  cold_clock: C(11, 'min', 'meltemi_bible', 'ESTIMATE (design, from the story bible): the alarm naps while the compressor runs, "Ten minutes. Maybe twelve."', [10, 12]),
+  cold_rate: C(5, 's/s', 'meltemi_bible', 'ESTIMATE (design): game seconds per real second inside Cella 3 (the world\'s 30 is too fast to play a search, real time too slow): the clock lasts a little over two minutes', [2, 10]),
+  cold_hold: C(2.5, 's', 'meltemi_bible', 'ESTIMATE (design): seconds of E at a marked spot (photograph the tubs, open the ledger, slip the paper band off its stack)', [1, 5]),
+  cold_take: C(1.5, 'min', 'meltemi_bible', 'ESTIMATE (design, the bible: taking the ledger brings the crew sooner): minutes off the clock', [0.5, 3]),
+  cold_tip: C(3, 'min', 'meltemi_bible', 'ESTIMATE (design, the bible: tipping the tubs costs time): four tubs of seawater and mussels down the ice hatch', [1.5, 5]),
+  cold_fight_t: C(40, 's', 'meltemi_bible', 'ESTIMATE (design): the crewman at the hatch holds Lena this long before the rest of the crew comes round (the fight is lost)', [20, 60]),
+  // m03 escape
+  esc_wait: C(8, 's', 'meltemi_bible', 'ESTIMATE (design): from the escape start to the chaser casting off or pulling out', [4, 15]),
+  esc_catch_r: C(4, 'm', 'meltemi_bible', 'ESTIMATE (design): the chaser alongside (a boat\'s length, a van\'s bumper)', [2, 8]),
+  esc_catch_t: C(3, 's', 'meltemi_bible', 'ESTIMATE (design): that long alongside and they are caught', [1.5, 6]),
+  esc_hit_v: C(2.5, 'm/s', 'meltemi_bible', 'ESTIMATE: a grounding or a bump on a solid faster than this holes or swamps the gozzo (the escape\'s capsize)', [1.5, 4]),
+  esc_end_r: C(25, 'm', 'meltemi_bible', 'ESTIMATE (design): the escape is over within this of its end (the RHIB off the breakwater head; the top of the Salita)', [10, 40]),
+  esc_gap: C(8, 'm', 'meltemi_bible', 'ESTIMATE (design): Lena\'s scooter keeps this far behind Nico\'s', [4, 15]),
+  esc_van_v: C(14, 'm/s', 'meltemi_bible', 'ESTIMATE (design): Bebè\'s top speed in the van on the harbour road and the Salita (50 km/h, the town limit, pushed)', [10, 18]),
+  // m04 tail_tonino
+  tt_pace: C(1.0, 'm/s', 'iraq_walk', 'ESTIMATE: Tonino through the feast crowd, near the 0.97 m/s measured at a crowded religious occasion', [0.8, 1.3]),
+  tt_near: C(15, 'm', 'meltemi_bible', 'ESTIMATE (design, from the story bible): keep 15-40 m behind him (the near edge)', [10, 20]),
+  tt_far: C(40, 'm', 'meltemi_bible', 'ESTIMATE (design, from the story bible): keep 15-40 m behind him (the far edge)', [30, 50]),
+  tt_lost: C(60, 'm', 'meltemi_bible', 'ESTIMATE (design, from the story bible): over 60 m for 15 s and he is lost', [45, 80]),
+  tt_lost_t: C(15, 's', 'meltemi_bible', 'ESTIMATE (design, from the story bible): over 60 m for 15 s and he is lost', [10, 25]),
+  tt_look: C(3, 's', 'meltemi_bible', 'ESTIMATE (design): how long he stands at a corner looking back', [1.5, 5]),
+  tt_cue: C(3, 's', 'meltemi_bible', 'ESTIMATE (design): he slows this long before he turns round (the warning: at the first corner the nearest cover is 6-7 m off the way), and Tonino\'s glances at the parapet are cued as long', [1.5, 5]),
+  tt_start: C(25, 'm', 'meltemi_bible', 'ESTIMATE (design): Nico starts this far behind him', [15, 40]),
+  feast_crowd_k: C(2.5, '', 'philpot2020', 'ESTIMATE (design): the feast multiplies the people out in the lanes by this while the tail runs (through the crowd\'s festival hook)', [1.5, 4]),
+  // m04 record
+  rec_ear: C(10, 'm', 'wiki_sound', 'ESTIMATE: a phone held up picks the talk out within this (speech of 50-60 dB at 1 m is 30-40 dB at 10 m, about the quiet behind the abbey)', [5, 15]),
+  rec_line_s: C(3.5, 's', 'meltemi_bible', 'ESTIMATE (design): seconds per spoken line of the meeting (its length is its lines)', [2.5, 5]),
+  rec_wait: C(20, 's', 'meltemi_bible', 'ESTIMATE (design): from the start to the talk beginning (time to get within earshot)', [10, 40]),
+  rec_late: C(3, 's', 'meltemi_bible', 'ESTIMATE (design): recording that starts later than this into the talk misses its start (half)', [1, 6]),
+  rec_glance_t: C(9, 's', 'meltemi_bible', 'ESTIMATE (design): Tonino glances back over a shoulder this often while they talk', [5, 15]),
+  rec_glance_d: C(2, 's', 'meltemi_bible', 'ESTIMATE (design): each glance lasts this long', [1, 4]),
+  // m04 the statue on the abbey steps (dress)
+  statue_h: C(1.6, 'm', 'meltemi_bible', 'ESTIMATE (design): the Archangel on his litter, about life size (the litter and its bearers\' shoulders are the float\'s, float_len, float_w, shoulder_h)', [1.2, 2.2]),
+});
+Object.assign(PIECES, { cold_store: 'timed', escape: 'escape', tail_tonino: 'tailfoot', record: 'record' });
+
+// ---- m03 cold_store: Cella 3 on the clock ----
+// the marked spots from the room's kit (room-local): the middle tub on its pallet, the ledger shelf, the crate stack where
+// the paper band lies; in at the front door, out by the ice hatch. A spot is worked from beside it, facing it.
+const COLD_TASKS = ['tubs', 'ledger', 'band'];
+export function coldPlan(R) {
+  const front = R.doors.find((d) => !d.hatch) || R.doors[0], hatch = R.doors.find((d) => d.hatch) || front, inw = front.z < 0 ? 1 : -1, fwd = inw > 0 ? 0 : Math.PI;
+  const beside = (k) => { const onX = Math.abs(k.x) >= Math.abs(k.z), s = onX ? -Math.sign(k.x) : -Math.sign(k.z), o = (onX ? k.w : k.d) / 2 + 0.45;
+    const x = k.x + (onX ? s * o : 0), z = k.z + (onX ? 0 : s * o); return { x, z, yaw: Math.atan2(k.x - x, k.z - z) }; };
+  const tubs = R.kit.filter((k) => k.k === 'tub' && (k.y || 0) > 0).sort((a, b) => a.z - b.z);
+  const shelf = R.kit.find((k) => k.k === 'shelf' && k.var === 'ledgers') || R.kit.find((k) => k.k === 'shelf');
+  const crate = R.kit.filter((k) => k.k === 'crate' && k.col).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
+  const so = shelf.d / 2 + 0.45;
+  return {
+    door: { x: front.x, z: front.z + inw * 0.7, yaw: fwd }, nico: { x: front.x + 0.75, z: front.z + inw * 0.45, yaw: fwd },
+    hatch: { x: hatch.x, z: hatch.z - inw * 0.6, yaw: fwd + Math.PI }, boxes: boxesOf(R.kit),
+    spots: { tubs: beside(tubs[tubs.length >> 1]), ledger: { x: shelf.x + Math.sin(shelf.yaw) * so, z: shelf.z + Math.cos(shelf.yaw) * so, yaw: shelf.yaw + Math.PI }, band: beside(crate) },
+  };
+}
+// step(dt real s, L { x, z } room-local, holdE, exit 'hatch' | 'door' | null, fight 'won' | 'lost' | null) -> 'ok' | 'caught' | null
+// The clock (left, game seconds) runs at cold_rate; at the ledger the runner plays the scene (scene: true; paused while it
+// plays) and its choices cost minutes (cost(flags)). Clock out: the crewman at the hatch (phase 'fight').
+export function createColdStore(R) {
+  const plan = coldPlan(R);
+  const st = {
+    plan, checkpoint: plan.door, phase: 'search', left: pv('cold_clock') * 60, held: { tubs: 0, ledger: 0, band: 0 }, done: { tubs: false, ledger: false, band: false },
+    n: 0, at: null, scene: false, paused: false, costed: false, cost0: 0, fightT: 0,
+    step(dt, L, holdE, exit, fight) {
+      if (st.phase === 'fight') { st.fightT += dt; if (fight === 'won') return 'ok'; return fight === 'lost' || st.fightT >= pv('cold_fight_t') ? 'caught' : null; }
+      if (exit === 'hatch') return 'ok';
+      if (st.paused) return null;
+      st.left -= dt * pv('cold_rate'); st.at = null;
+      if (!exit) for (let i = 0; i < COLD_TASKS.length; i++) { const k = COLD_TASKS[i], p = plan.spots[k]; if (!st.done[k] && Math.hypot(L.x - p.x, L.z - p.z) < pv('cabinet_reach')) { st.at = k; break; } }
+      if (st.at && holdE) { st.held[st.at] += dt; if (st.held[st.at] >= pv('cold_hold')) { st.done[st.at] = true; st.n++; if (st.at === 'ledger') st.scene = true; st.at = null; } }
+      if (st.left <= 0) { st.left = 0; st.phase = 'fight'; st.fightT = 0; }
+      return null;
+    },
+    // the ledger scene's choices (its flags) cost minutes off the clock, once; returns the minutes
+    cost(flags) { if (st.costed) return 0; st.costed = true; const m = (flags.ledger_taken ? pv('cold_take') : 0) + (flags.dumped_mussels ? pv('cold_tip') : 0); st.left = Math.max(0, st.left - m * 60); st.cost0 = m; return m; },
+  };
+  return st;
+}
+
+// ---- m03 escape: the San Gennaro across the basin and out past the breakwater head, or two scooters along Via Marina
+// east, Via Marina Est and up the Salita; chased by 'o Russo's boat or Bebè's van ----
+// step(dt, lead { x, z }, chaser { x, z } | null (not out yet), hit (the lead's ride crashed: a fall, a grounding or a
+// bump at speed)) -> 'ok' | 'crashed' | null; why: 'crash' | 'caught'
+export function createEscape(kind, end) {
+  const st = {
+    kind, end, t: 0, close: 0, gap: Infinity, d: Infinity, go: false, why: null,
+    step(dt, lead, chaser, hit) {
+      st.t += dt; st.go = st.t >= pv('esc_wait');
+      if (hit) { st.why = 'crash'; return 'crashed'; }
+      st.d = Math.hypot(lead.x - end.x, lead.z - end.z);
+      if (st.d < pv('esc_end_r')) return 'ok';
+      st.gap = chaser ? Math.hypot(lead.x - chaser.x, lead.z - chaser.z) : Infinity;
+      st.close = st.gap < pv('esc_catch_r') ? st.close + dt : 0;
+      if (st.close >= pv('esc_catch_t')) { st.why = 'caught'; return 'crashed'; }
+      return null;
+    },
+  };
+  return st;
+}
+export const boatHit = (event, speed) => event > 0 && speed > pv('esc_hit_v');
+// the boat escape's places from the harbour works: the start off the foot of Cella 3's slip (bow to the harbour mouth),
+// the RHIB's station off the breakwater head (seaward of it), the mouth between the breakwater head and the lee mole's
+export function boatStations(D) {
+  const slip = D.decks.find((d) => d.kind === 'slip'), lee = D.decks.find((d) => d.kind === 'leemole'), bw = D.bw, head = bw.pts[bw.pts.length - 1];
+  const lx = lee.x + lee.ux * lee.L, lz = lee.z + lee.uz * lee.L, mouth = { x: (head[0] + lx) / 2, z: (head[1] + lz) / 2 };
+  const sx = slip.x + slip.ux * (slip.L + 6), sz = slip.z + slip.uz * (slip.L + 6), yaw = Math.atan2(-(mouth.z - sz), mouth.x - sx);   // (a boat heads along (cos, -sin))
+  const rhib = { x: head[0] + bw.sx * 16, z: head[1] + bw.sz * 16 };
+  return { start: { x: sx, z: sz, yaw }, mouth, rhib: { ...rhib, yaw: Math.atan2(-(mouth.z - rhib.z), mouth.x - rhib.x) }, head: { x: head[0], z: head[1] } };
+}
+// the scooters' way: from the point of Via Marina nearest `from` east to its end, Via Marina Est up to the Salita, the
+// Salita up to the abbey square
+export function scooterRoute(from) {
+  const vm = road('via_marina'), vme = road('via_marina_est'), sal = road('salita_terra'), a = nearestOn(vm, from.x, from.z), pts = [[a.x, a.z]];
+  for (let i = a.k + 1; i < vm.length; i++) pts.push(vm[i]);
+  for (let i = 1; i < vme.length; i++) pts.push(vme[i]);
+  const J = vme[vme.length - 1], j = nearestOn(sal, J[0], J[1]);
+  for (let i = j.k + 1; i < sal.length; i++) pts.push(sal[i]);
+  return pts;
+}
+
+// Bebè's van along the scooters' way: pure pursuit on a driving path (js/sim/pilot.js routePath: points with vmax),
+// braking for the bends ahead as js/sim/driver.js does, without its allocation. control(car { x, z, hx, hz, v, wheelbase,
+// maxSteer }, out) -> out { throttle, brake, steer, handbrake }; i: the path point reached
+export function createChaseDriver(path) {
+  const P = path.pts, M = P.length, clamp = (v) => Math.max(0, Math.min(1, v));
+  const D = {
+    i: 0,
+    control(car, out) {
+      let best = D.i, bd = Infinity;
+      for (let k = 0; k < 30 && D.i + k < M; k++) { const p = P[D.i + k], d = Math.hypot(p.x - car.x, p.z - car.z); if (d < bd) { bd = d; best = D.i + k; } }
+      D.i = best;
+      const ld = Math.max(4, Math.min(16, 3 + car.v * 0.8)), t = P[Math.min(M - 1, D.i + Math.round(ld / 2))], tx = t.x - car.x, tz = t.z - car.z;
+      const alpha = Math.atan2(car.hx * tz - car.hz * tx, car.hx * tx + car.hz * tz), delta = Math.atan(2 * car.wheelbase * Math.sin(alpha) / Math.max(Math.hypot(tx, tz), 1));
+      let vT = P[D.i].vmax; const dec = pv('drv_decel');
+      for (let k = 1; k <= 25 && D.i + k < M; k++) { const v = P[D.i + k].vmax; vT = Math.min(vT, Math.sqrt(v * v + 4 * dec * k)); }
+      if (D.i >= M - 3) vT = 0;
+      const err = vT - car.v; out.throttle = clamp(err * 0.6); out.brake = clamp(-err * 0.5); out.steer = Math.max(-1, Math.min(1, delta / car.maxSteer)); out.handbrake = 0;
+      return out;
+    },
+  };
+  return D;
+}
+
+// ---- m04 tail_tonino: Tonino on foot from the abbey square down the top of the Salita and through the lanes to the
+// parapet; he turns and looks back at the corners marked look ----
+// The lane between the Salita and the parapet: its corners were found by a grid search over the town's footprints
+// (tests_pieces checks every leg is clear of them). wall: the parapet place's stand.
+const LANE = [[854, -496], [865, -489], [882, -497], [895, -510]];
+export function toninoRoute(wall) {
+  const sal = road('salita_terra'), n = sal.length, pts = [sal[n - 1], sal[n - 2], sal[n - 3], ...LANE, [wall.x, wall.z]];
+  const path = makePath(pts), at = (p) => path.s[pts.indexOf(p)];
+  return { path, looks: [at(sal[n - 3]), at(LANE[1]), at(LANE[3])] };
+}
+// step(dt, nico { x, z }, clear(ax, az, bx, bz) (a line of sight past the buildings)) -> 'ok' | 'spotted' | null; over
+// tt_lost for tt_lost_t: cut (the game fades), takeCut() puts him back at the last corner he turned at, Nico tt_start behind
+export function createTailFoot(route) {
+  const P = route.path, looks = route.looks, NP = { ...P, k: 0 };
+  const st = {
+    path: P, s: pv('tt_start'), t: 0, phase: 'walk', look: 0, li: 0, cue: false, far: 0, gap: 0, seen: false, cut: false, restarts: 0, corner: 0,
+    tonino: { x: 0, y: 0, z: 0, yaw: 0, on: true, moving: true }, checkpoint: { x: 0, y: 0, z: 0, yaw: 0 },
+    step(dt, nico, clear) {
+      if (st.cut) return null;
+      st.t += dt; const T = st.tonino;
+      if (st.phase === 'look') { st.look -= dt; if (st.look <= 0) { st.phase = 'walk'; st.li++; } }
+      else {
+        const next = st.li < looks.length ? looks[st.li] : Infinity;
+        st.s = Math.min(P.L, next, st.s + pv('tt_pace') * dt);
+        if (st.s >= next) { st.phase = 'look'; st.look = pv('tt_look'); st.corner = next; }
+      }
+      pathAt(P, st.s, T); T.moving = st.phase === 'walk' && st.s < P.L;
+      if (st.phase === 'look') T.yaw = wrap(T.yaw + Math.PI);
+      st.cue = st.phase === 'walk' && st.li < looks.length && looks[st.li] - st.s < pv('tt_pace') * pv('tt_cue');
+      st.gap = Math.hypot(nico.x - T.x, nico.z - T.z);
+      st.seen = st.phase === 'look' && inCone(T, nico.x, nico.z) && clear(T.x, T.z, nico.x, nico.z);
+      if (st.seen) return 'spotted';
+      st.far = st.gap > pv('tt_lost') ? st.far + dt : 0;
+      if (st.far >= pv('tt_lost_t')) { st.cut = true; st.restarts++; return null; }
+      return st.s >= P.L ? 'ok' : null;
+    },
+    takeCut() { st.cut = false; st.far = 0; st.phase = 'walk'; st.s = Math.max(st.corner, pv('tt_start')); P.k = 0; NP.k = 0; pathAt(P, st.s, st.tonino); st.nicoAt(st.checkpoint); },
+    // where Nico starts: tt_start behind Tonino along the way
+    nicoAt(out) { pathAt(NP, Math.max(0, st.s - pv('tt_start')), out); return out; },
+  };
+  pathAt(P, st.s, st.tonino); st.nicoAt(st.checkpoint);
+  return st;
+}
+
+// ---- m04 record: Lena's phone held up behind the parapet while Valli, Tonino and 'o Russo talk ----
+// the talk lasts its lines (the meeting scene's lines before Lena's) at rec_line_s each
+export function meetingTalk() {
+  const s = SCENES.m04_meeting; let n = 0;
+  for (const k of Object.keys(s.nodes)) { const nd = s.nodes[k]; if (nd.line && nd.who && nd.who !== 'lena') n++; }
+  return n * pv('rec_line_s');
+}
+// wall: the parapet place { x, z, yaw } (they look out over the Corricella); Tonino in the middle
+export function meetingPlan(wall) {
+  const fx = Math.sin(wall.yaw), fz = Math.cos(wall.yaw), rx = fz, rz = -fx;
+  const speakers = ['valli', 'tonino', 'russo'].map((id, i) => ({ id, x: wall.x + rx * (i - 1) * 1.1, z: wall.z + rz * (i - 1) * 1.1, yaw: wall.yaw - (i - 1) * 0.35 }));
+  return { speakers, tonino: speakers[1], centre: { x: wall.x, z: wall.z }, back: { x: -fx, z: -fz }, side: { x: rx, z: rz } };
+}
+// step(dt, L { x, z }, holdE, clear) -> 'full' | 'half' when the talk ends. The talk begins rec_wait in; Tonino glances
+// back over alternate shoulders every rec_glance_t (cued tt_cue before; side: +1 his right, -1 his left); seen at a
+// glance, E let go, or out of earshot once recording: broken off (half); started over rec_late into the talk: late (half)
+export function createRecord(plan, talkS) {
+  const tn = plan.tonino, GL = 0.9;
+  const st = {
+    plan, talkS, t: 0, phase: 'wait', started: -1, broken: false, ear: false, seen: false, glance: false, cue: false, side: 1, rec: false,
+    watcher: { x: tn.x, z: tn.z, yaw: tn.yaw, on: false },
+    step(dt, L, holdE, clear) {
+      st.t += dt; const T = st.t - pv('rec_wait'), g = pv('rec_glance_t'), k = Math.floor(Math.max(0, T) / g), ph = Math.max(0, T) - k * g;
+      st.phase = T < 0 ? 'wait' : T < talkS ? 'talk' : 'done';
+      st.ear = Math.hypot(L.x - plan.centre.x, L.z - plan.centre.z) <= pv('rec_ear');
+      st.glance = st.phase === 'talk' && k >= 1 && ph < pv('rec_glance_d');
+      st.cue = st.phase === 'talk' && !st.glance && ph > g - pv('tt_cue') && T + (g - ph) < talkS;
+      st.side = (st.glance ? k : k + 1) % 2 ? 1 : -1;
+      const w = st.watcher; w.on = st.glance; w.yaw = wrap(tn.yaw + Math.PI - st.side * GL);
+      st.seen = w.on && inCone(w, L.x, L.z) && clear(w.x, w.z, L.x, L.z);
+      if (st.phase === 'talk') {
+        st.rec = holdE && st.ear && !st.seen;
+        if (st.rec && st.started < 0) st.started = T;
+        if (st.started >= 0 && !st.rec) st.broken = true;
+      } else st.rec = false;
+      if (st.phase === 'done') return st.started >= 0 && st.started <= pv('rec_late') && !st.broken ? 'full' : 'half';
+      return null;
+    },
+  };
+  return st;
+}
 
 // ---- the mission clock ----
 // a mission's first hour: the earliest start of its scenes on its own date

@@ -6,26 +6,43 @@
 // (Lena unseen while Bebè walks his round), the carry (the Garden float down to the harbour at procession pace, W held),
 // the chase (Lena up the cliff stair to the Corricella parapet). m02: the town hall's back room at lunch (E held at the
 // registry while the usher looks in twice; caught: escorted out, a fine owed on the police record, again next lunch),
-// the tail (Ciro's scooter, piloted, from the quay up Via Roma; the distance band in the chip). Starting a mission sets
+// the tail (Ciro's scooter, piloted, from the quay up Via Roma; the distance band in the chip). m03: the cold store (Cella 3
+// on an 11-minute clock that the world's clock keeps while it runs: three marked spots worked with E, the ledger playing
+// m03_inside, whose choices cost minutes; out by the ice hatch, or a crewman at the hatch to fight), the escape (the San
+// Gennaro out past the breakwater head with 'o Russo's boat piloted after it and the coast guard RHIB waiting there; or
+// two scooters along Via Marina, Via Marina Est and up the Salita, Lena's piloted behind Nico's, Bebè's van after them
+// on a chase driver). m04: the tail (Tonino on foot from the abbey square to the parapet, turning at corners; the
+// crowd's festival hook raises the people out while it runs), the recording (E held behind the parapet through the
+// meeting's talk, out of Tonino's glances), and the Archangel on his litter on the abbey steps while m04_feast plays
+// (dress only). Starting a mission sets
 // the calendar and the clock to its first hour; a scene that waits for its hour (m02's collision at 19:30) shows a
 // "wait until" objective, and Z skips the clock to it (with a fade).
 // Publishes: ctx.setpieces { has(stub), offer(ref, beat) -> outcome | null, began(mission), holds(beat) -> bool,
 //   running() -> stub | null }
-// Reads: ctx.story, ctx.leads, ctx.active, ctx.places, ctx.interior and ctx.interiors (systems/interiors.js), ctx.cast
-//   (place, hide, release, ready), ctx.crowd.alarm (onlookers), ctx.addRide, ctx.pilot, ctx.rides, ctx.dismount
-//   (systems/rides.js), ctx.police.brain.record (the fine), ctx.ui, ctx.cam, ctx.calendar, ctx.clock, ctx.DATE, ctx.isl,
-//   ctx.buildings, ctx.down, ctx.onKey, ctx.player().
+// Reads: ctx.story, ctx.leads, ctx.active, ctx.places, ctx.interior and ctx.interiors (systems/interiors.js; lampColour
+//   when published), ctx.cast (place, hide, release, ready, look), ctx.crowd.alarm (onlookers) and .festival (when
+//   published), ctx.addRide, ctx.pilot, ctx.rides, ctx.mount, ctx.dismount (systems/rides.js), ctx.addCar, ctx.snapCar
+//   (systems/vehicles.js: the van), ctx.fight.spawn, .release and .start (when published; else the debug handle),
+//   ctx.dialogue.play and .active, ctx.police.brain.record (the fine), ctx.ui, ctx.cam, ctx.calendar, ctx.clock,
+//   ctx.timeScale (held at cold_rate in the cold store), ctx.DATE, ctx.isl, ctx.buildings, ctx.down, ctx.onKey, ctx.player().
 // ?piecedemo=<stub> (with ?mission=m02 for m02's) plays the beats before it, switches lead, sets the clock to the hour of
-// the scene after it and starts it (the carry then walks itself): review shots and profiles.
+// the scene after it and starts it (the carry then walks itself, the recording holds E): review shots and profiles;
+// &plan=boat|scooter picks m03's escape; ?piecedemo=statue stands the Archangel on the abbey steps.
 // Saves: setpieces { name, ref } while a piece runs: the load restarts it at its checkpoint.
-// Draws: the float (one merged mesh, layer 1, in the scene only during the carry: a draw and its shadow); nothing else
-// of its own (Bebè, the usher and the carriers are the cast's; Ciro's scooter and rider are the rides').
+// Draws: the float (one merged mesh, layer 1, in the scene only during the carry: a draw and its shadow), the cold
+// store's spot rings (one instanced mesh, only while Lena is in Cella 3), the statue and its bearers (one merged mesh,
+// only while m04_feast plays), Bebè's van (a car of systems/vehicles.js, hidden and its body off when no escape runs);
+// nothing else of its own (the cast, the crewman, the boats, scooters and their AI riders are the other systems').
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath, tailRoute, makePath, lunchOpen, lunchHours, missionHour,
-  waitHour, tailHour, createRunner, pathAt } from '../../sim/missions/pieces.js';
+  waitHour, tailHour, createRunner, pathAt, createColdStore, createEscape, boatStations, scooterRoute, boatHit, createChaseDriver, toninoRoute, createTailFoot,
+  meetingPlan, meetingTalk, createRecord } from '../../sim/missions/pieces.js';
 import { createOcclusion } from '../../sim/police/knowledge.js';
-import { missionDay } from '../../sim/missions/defs.js';
+import { missionDay, CAST_AV } from '../../sim/missions/defs.js';
+import { routePath } from '../../sim/pilot.js';
+import { unpackRide } from '../../phys/ride_body.js';
+import { jimny } from '../../sim/vehicle/specs.js';
 import { placeName, placeOf } from '../../sim/missions/engine.js';
 import { pv } from '../../sim/params.js';
 import { DRESSING } from '../../../data/dressing.js';
@@ -93,11 +110,11 @@ export function create(ctx) {
       const R = this.R; if (ctx.interior(L0) !== 'archive') return 'abort';
       ctx.places.toLocal(R, L0.cur.x, L0.cur.z, tmpL); inp.x = tmpL.x; inp.z = tmpL.z; inp.moving = L0.walker.state.speed > 0.3;
       const o = P.step(dt, inp), w = P.watcher;
-      if (w.on) { ctx.places.toWorld(R, w.x, w.z, tmpW); ctx.cast.place('bebe', tmpW.x, tmpW.z, R.yaw + w.yaw, w.moving ? 'walk' : 'idle'); this.shown = true; }
+      if (w.on) { ctx.places.toWorld(R, w.x, w.z, tmpW); ctx.cast.place('bebe', tmpW.x, tmpW.z, R.yaw + w.yaw, w.moving ? 'walk' : 'idle'); if (!this.shown) indoor('bebe', 'archive'); this.shown = true; }
       else if (this.shown) { ctx.cast.hide('bebe'); this.shown = false; }
       return o;
     },
-    end() { ctx.cast.release('bebe'); },
+    end() { indoor('bebe', null); ctx.cast.release('bebe'); },
     hud(P) {
       if (P.phase === 'wait') objective('Footsteps on the stairs: get behind the low shelves', time(pv('archive_wait') - P.t));
       else objective("Stay out of Bebè's sight until he goes", SEEN[Math.round(P.meter * 8)]);
@@ -130,13 +147,13 @@ export function create(ctx) {
       ctx.places.toLocal(R, L0.cur.x, L0.cur.z, tmpL); inp.x = tmpL.x; inp.z = tmpL.z; inp.moving = L0.walker.state.speed > 0.3;
       const o = P.step(dt, inp, ctx.down('KeyE')), u = P.usher, want = u.on ? 2 : P.cue ? 1 : 0;
       // heard in the corridor (behind the door), then in the doorway looking in
-      if (want) { const s = want === 2 ? u : P.plan.outside; ctx.places.toWorld(R, s.x, s.z, tmpW); ctx.cast.place('vendor', tmpW.x, tmpW.z, R.yaw + s.yaw, 'idle'); }
+      if (want) { const s = want === 2 ? u : P.plan.outside; ctx.places.toWorld(R, s.x, s.z, tmpW); ctx.cast.place('vendor', tmpW.x, tmpW.z, R.yaw + s.yaw, 'idle'); if (!this.usherAt) indoor('vendor', 'townhall_back'); }
       else if (this.usherAt) ctx.cast.hide('vendor');
       this.usherAt = want;
       return o;
     },
     end(o) {
-      ctx.cast.release('vendor');
+      indoor('vendor', null); ctx.cast.release('vendor');
       if (o !== 'caught') return;
       nextLunch = dayNo() + 1;
       const fine = pv('lunch_fine')[0], rec = ctx.police && ctx.police.brain && ctx.police.brain.record;
@@ -155,9 +172,13 @@ export function create(ctx) {
   // ================= m01 carry: the Garden float from the abbey square down to the harbour piazza =================
   let route = null, floatMesh = null;
   const at = { x: 0, y: 0, z: 0, yaw: 0 };
+  // a part of a merged mesh with vertex colours (start-up only)
+  const partColour = new THREE.Color();
+  const addPart = (parts, g, hex, x, y, z) => { g = g.index ? g.toNonIndexed() : g; g.translate(x, y, z); partColour.setHex(hex); const n = g.attributes.position.count, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) col.set([partColour.r, partColour.g, partColour.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); if (g.attributes.uv) g.deleteAttribute('uv'); parts.push(g); return g; };
+  const mergedMesh = (parts) => { const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })); m.castShadow = true; m.receiveShadow = true; m.layers.set(1); m.rotation.order = 'YXZ'; return m; };
   function buildFloat() {   // one merged mesh with vertex colours: poles, base, cloth, the garden (a mound, an olive, a rock), the bread
-    const L = pv('float_len'), W = pv('float_w'), parts = [], c = new THREE.Color();
-    const add = (g, hex, x, y, z) => { g = g.index ? g.toNonIndexed() : g; g.translate(x, y, z); c.setHex(hex); const n = g.attributes.position.count, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); if (g.attributes.uv) g.deleteAttribute('uv'); parts.push(g); };
+    const L = pv('float_len'), W = pv('float_w'), parts = [];
+    const add = (g, hex, x, y, z) => addPart(parts, g, hex, x, y, z);
     for (const sd of [-1, 1]) add(new THREE.BoxGeometry(0.08, 0.08, L + 2.1), 0x5b3e25, sd * (W / 2 - 0.15), 0, 0);
     add(new THREE.BoxGeometry(W, 0.1, L), 0x6e4b2d, 0, 0.09, 0);
     add(new THREE.BoxGeometry(W + 0.03, 0.34, L + 0.03), 0x2f8f9a, 0, -0.08, 0);   // the turquoise cloth round the base
@@ -167,9 +188,7 @@ export function create(ctx) {
     const crown = new THREE.IcosahedronGeometry(0.42, 1); crown.scale(1.2, 0.8, 1.1); add(crown, 0x7f8c60, 0.25, 1.18, 0.35);
     add(new THREE.DodecahedronGeometry(0.22, 0), 0x9a958a, -0.32, 0.36, -0.4);
     for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(0.17, 0.07, 0.1), 0xd5a868, (i - 2) * 0.26, 0.18, L / 2 - 0.12);   // the bread for the children
-    const m = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
-    m.castShadow = true; m.receiveShadow = true; m.layers.set(1); m.rotation.order = 'YXZ';
-    return m;
+    return mergedMesh(parts);
   }
   floatMesh = buildFloat();
   floatMesh.position.set(0, -1000, 0); scene.add(floatMesh);   // compiled with everything else at start, then out of the scene
@@ -275,8 +294,348 @@ export function create(ctx) {
     },
   };
 
+  // ---- shared by the m03 and m04 pieces ----
+  const CLOCK = Array.from({ length: 721 }, (_, s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  const clock = (s) => CLOCK[Math.max(0, Math.min(720, Math.ceil(s)))];
+  const occl = () => { if (!occ) occ = createOcclusion(ctx.buildings); return occ; };
+  const clearFn = (ax, az, bx, bz) => occl().clear(ax, az, bx, bz);
+  const LAMP_WHITE = [1, 1, 1];
+  // the cast a piece stands in a room take its lamplight as the leads do (systems/interiors.js: an emissive fill through
+  // their colour map); interiors publishes the fill for the leads only, so the same is done here for the pieces' cast
+  const litMats = new Map();
+  function indoor(id, room) {
+    const look = ctx.cast && ctx.cast.look ? ctx.cast.look(id) : null; if (!look) return;
+    let mats = litMats.get(look);
+    if (!mats) {
+      const set = new Set(); look.root.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.emissive) set.add(m); });
+      mats = [...set].map((m) => { if (m.map && !m.emissiveMap) { m.emissiveMap = m.map; m.needsUpdate = true; } return { m, base: m.emissive.clone() }; }); litMats.set(look, mats);
+    }
+    const k = room ? Math.round((0.05 + 0.4 * (ctx.env ? ctx.env.night : 0)) * 50) / 50 : 0, L = room && ctx.interiors && ctx.interiors.lampColour ? ctx.interiors.lampColour(room) : LAMP_WHITE;
+    for (const e of mats) { if (k) e.m.emissive.setRGB(L[0] * k, L[1] * k, L[2] * k); else e.m.emissive.copy(e.base); }
+  }
+  // a ride put at a checkpoint by hand (rides publishes no call for it): its model, its body, where it is drawn
+  function placeRide(R, x, z, yaw) {
+    if (ctx.placeRide) { ctx.placeRide(R, x, z, yaw); return; }
+    unpackRide(R, { x, z, yaw, moored: true }); R.event = 0;
+    const y = R.kind === 'scooter' ? ctx.isl.height(x, z) : R.sim.heave;
+    if (R.kind === 'scooter') { R.pos.y = y; R.sim.ridden = false; }
+    R.pos.x = x; R.pos.z = z; R.body.place(x, y, z, yaw);
+  }
+  // an AI rider a pilot dressed, sent home (rides publishes no call for it; as tail_ciro's end does)
+  function unpilot(R) {
+    if (!R) return; if (ctx.unpilot) { ctx.unpilot(R); return; } const who = R.rider; ctx.pilot(R, null);
+    if (who && who.ai) { R.rider = null; if (who.look) who.look.root.removeFromParent(); if (who.walker && who.walker.free) who.walker.free(); }
+    else if (who && who.pending) R.rider = null;
+  }
+  // a lead stowed out of sight aboard a boat someone else steers (Lena in the San Gennaro): no walker, not drawn
+  const stow = (L, on) => { L.walker.setEnabled(!on); L.look.root.visible = !on; L.stowed = on; };
+  const rideNamed = (name) => { for (const R of ctx.rides || []) if (R.name === name) return R; return null; };
+  const fightStart = (P) => (ctx.fight && ctx.fight.start ? ctx.fight.start(P) : typeof window !== 'undefined' && window.__game && window.__game.fight && window.__game.fight.start ? window.__game.fight.start(P) : null);
+
+  // ================= m03 cold_store: Cella 3 on the clock, out by the ice hatch =================
+  // the marked spots: three rings on the floor, one instanced mesh (a draw while Lena is in the room)
+  const marks = new THREE.InstancedMesh(new THREE.RingGeometry(0.24, 0.34, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.85, depthWrite: false }), 3);
+  marks.layers.set(2); marks.frustumCulled = false; marks.position.set(0, -1000, 0); scene.add(marks);
+  const markO = new THREE.Object3D();
+  const COLD_TASK = ['tubs', 'ledger', 'band'];
+  const COLD_AT = { tubs: 'Hold E: photograph the date mussels', ledger: 'Hold E: the ledger', band: 'Hold E: the paper band off the notes' };
+  const COLD_GO = { tubs: 'The tubs on the pallets', ledger: 'The ledger shelf by the door', band: 'The fish crates by the hatch' };
+  let coldScale = null;
+  const cold = {
+    lead: 0, teleports: true, R: null, crewP: null, fought: false, spawning: false, sceneOn: false, hatchOut: null, shown: -1, settle: 0,
+    make() { this.R = ctx.places.room('cella3'); const pl = ctx.places.get('cold_stores'); this.hatchOut = pl && pl.entries ? (pl.entries.find((e) => e.hatch) || {}).out : null; return createColdStore(this.R); },
+    ready() { return !!(ctx.interiors && ctx.places.room('cella3')) && (ctx.interior(L0) === 'cella3' || (onFoot(L0) && near(L0, 'cold_stores'))); },
+    begin(P) {
+      this.crewP = null; this.fought = false; this.spawning = false; this.sceneOn = false; this.shown = -1; this.settle = 99;
+      if (coldScale === null) { coldScale = ctx.timeScale; ctx.timeScale = pv('cold_rate'); }   // the world's clock keeps the piece's
+      // on the quay at the door first, for a few steps: the colliders streamed round the player (the dressing's too) are
+      // there before the room switches off what blocks it; then in
+      fadeThen(() => {
+        freeLead(L0, 0); freeLead(L1, 1); stream(this.R.x, this.R.z);
+        const pl = ctx.places.get('cold_stores'), o = pl.entries[0].out; putLead(L0, o.x, o.y + 0.02, o.z, o.yaw, 0); putLead(L1, o.x + 0.8, o.y + 0.02, o.z, o.yaw, 0);
+        this.settle = 4;
+      });
+    },
+    goIn(P) {
+      const c = P.checkpoint, n = P.plan.nico;
+      ctx.interiors.enter('cella3', 0, 0); ctx.interiors.put(c.x, c.z, c.yaw, 0);
+      ctx.interiors.enter('cella3', 1, 0); ctx.interiors.put(n.x, n.z, n.yaw, 1);   // Nico by the door: "You read, I watch the door"
+      this.marks(P);
+    },
+    marks(P) {   // the rings on the spots still to do
+      const R = this.R; let k = 0;
+      for (let i = 0; i < COLD_TASK.length; i++) { const t = COLD_TASK[i], p = P.plan.spots[t]; ctx.places.toWorld(R, p.x, p.z, tmpW); markO.position.set(tmpW.x, R.y + 0.03, tmpW.z); markO.scale.setScalar(P.done[t] ? 0.0001 : 1); markO.updateMatrix(); marks.setMatrixAt(i, markO.matrix); if (!P.done[t]) k++; }
+      marks.instanceMatrix.needsUpdate = true; marks.position.set(0, 0, 0); if (!marks.parent) scene.add(marks); this.shown = P.n;
+    },
+    tick(dt, P) {
+      if (this.settle > 0) { if (--this.settle === 0) this.goIn(P); return null; }
+      const R = this.R, inside = ctx.interior(L0) === 'cella3', busy = ctx.interiors.busy();
+      let exit = null;
+      if (!inside && !busy) { const h = this.hatchOut; exit = h && Math.hypot(L0.cur.x - h.x, L0.cur.z - h.z) < 4 ? 'hatch' : 'door'; }
+      if (inside) { ctx.places.toLocal(R, L0.cur.x, L0.cur.z, tmpL); inp.x = tmpL.x; inp.z = tmpL.z; } else { inp.x = 99; inp.z = 99; }
+      // the crewman at the hatch when the clock runs out
+      let res = null;
+      if (P.phase === 'fight') {
+        if (!this.crewP && !this.spawning && ctx.fight && ctx.fight.spawn) {
+          this.spawning = true; let x, z;
+          if (inside) { ctx.places.toWorld(R, P.plan.hatch.x, P.plan.hatch.z, tmpW); x = tmpW.x; z = tmpW.z; } else { const y = L0.walker.state.yaw; x = L0.cur.x + Math.sin(y) * 2.2; z = L0.cur.z + Math.cos(y) * 2.2; }
+          ctx.fight.spawn(CAST_AV.crew[0], x, z, Math.atan2(L0.cur.x - x, L0.cur.z - z)).then((C) => { this.spawning = false; if (runner.piece !== P) { ctx.fight.release(C); return; } this.crewP = C; fightStart(C); });
+        }
+        const C = this.crewP; if (C && C.mode === 'fight') this.fought = true;
+        if (C && this.fought && C.mode !== 'fight') res = 'won';
+      }
+      const o = P.step(dt, inp, inside && ctx.down('KeyE'), exit, res);
+      // the ledger: the scene plays (the clock waits), and its choices cost minutes
+      if (P.scene && !this.sceneOn) {
+        if (!ctx.dialogue) { P.scene = false; P.cost(story.state.flags); }
+        else { this.sceneOn = true; P.paused = true; ctx.dialogue.play('m03_inside').then((out) => { this.sceneOn = false; if (runner.piece !== P) return; if (out === 'busy') return; P.scene = false; P.paused = false; P.cost(story.state.flags); }); }
+      }
+      if (P.n !== this.shown && inside) this.marks(P);
+      if (!inside && marks.parent) scene.remove(marks);
+      else if (inside && !marks.parent) this.marks(P);
+      return o;
+    },
+    end(o) {
+      if (coldScale !== null) { ctx.timeScale = coldScale; coldScale = null; }
+      if (marks.parent) scene.remove(marks);
+      if (this.crewP && ctx.fight) ctx.fight.release(this.crewP); this.crewP = null;
+      if (o === 'ok') {   // Nico out by the hatch after her, onto the slip
+        const h = this.hatchOut;
+        if (ctx.interior(L1) === 'cella3') ctx.interiors.leave(1);
+        if (h) { stream(h.x, h.z); putLead(L1, h.x + 1.2, ctx.isl.height(h.x + 1.2, h.z + 0.8), h.z + 0.8, h.yaw, 0); }
+      }
+    },
+    hud(P) {
+      const R = this.R;
+      if (P.phase === 'fight') { objective(this.crewP ? 'A crewman at the hatch: J and K to fight him off' : 'The crew is back: someone at the hatch', time(pv('cold_fight_t') - P.fightT)); waypoint(null); return; }
+      if (P.paused) { objective('Cella 3', clock(P.left)); waypoint(null); return; }
+      if (ctx.interior(L0) !== 'cella3') { objective("The crew's van is on the quay: back in, out by the ice hatch", clock(P.left)); waypoint(this.hatchOut); return; }
+      if (P.at) { objective(COLD_AT[P.at], HOLD[Math.min(8, Math.floor(P.held[P.at] / pv('cold_hold') * 8))]); waypoint(null); return; }
+      let next = null; for (let i = 0; i < COLD_TASK.length; i++) if (!P.done[COLD_TASK[i]]) { next = COLD_TASK[i]; break; }
+      const tgt = next ? P.plan.spots[next] : P.plan.hatch; ctx.places.toWorld(R, tgt.x, tgt.z, wp); waypoint(wp);
+      objective(next ? `${COLD_GO[next]}${P.cost0 ? ` (−${P.cost0} min)` : ''}` : `Out through the ice hatch before the crew${P.cost0 ? ` (−${P.cost0} min)` : ''}`, clock(P.left));
+    },
+  };
+
+  // ================= m03 escape: by sea in the San Gennaro, or by road on two scooters =================
+  let vanCar = null, vanHome = null;
+  const VAN = 'Bebè\'s van', vanIn = { throttle: 0, brake: 1, steer: 0, handbrake: 1 }, vanMe = { x: 0, z: 0, hx: 1, hz: 0, v: 0, wheelbase: 2.25, maxSteer: 0.6 }, vanFwd = new THREE.Vector3(), leadP = { x: 0, z: 0 };
+  function vanPlace(c, x, z, yaw, on) {
+    const y = ctx.isl.height(x, z) + c.spec.cgHeight + 0.05, rb = c.body.rb;
+    rb.setEnabled(on); rb.setTranslation({ x, y, z }, true); rb.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true); rb.setLinvel({ x: 0, y: 0, z: 0 }, true); rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    for (const w of c.sim.wheels) { w.omega = 0; w.slip.kappa = w.slip.tanAlpha = 0; } c.sim.gear = 1; if (ctx.snapCar) ctx.snapCar(c); c.view.root.visible = on;
+  }
+  const escape = {
+    lead: 1, teleports: true, kind: null, goal: null, st: null, SG: null, M: null, RH: null, homes: new Map(), A: null, B: null, rolling: false, route: null, drv: null, vanDir: null, vanAt: null,
+    make() {
+      if (demoPlan === 'boat' && !story.flag('m03_plan_boat')) story.setFlag('m03_plan_boat');   // (?piecedemo=escape&plan=boat: as if chosen on the quay)
+      this.kind = story.flag('m03_plan_boat') && demoPlan !== 'scooter' ? 'boat' : 'scooter';
+      if (this.kind === 'boat') { this.st = boatStations(DRESSING); this.goal = this.st.rhib; }
+      else { const rack = DRESSING.hire.rack; this.route = scooterRoute(rack[0]); const e = this.route[this.route.length - 1]; this.goal = { x: e[0], z: e[1] }; }
+      return createEscape(this.kind, this.goal);
+    },
+    ready: () => true,
+    home(R) { if (R && !this.homes.has(R)) this.homes.set(R, { x: R.sim.x, z: R.sim.z, yaw: R.sim.yaw }); },
+    begin(P) {
+      this.rolling = false; this.drv = null; this.lenaDown = 0;
+      if (this.kind === 'boat') {
+        this.SG = rideNamed('San Gennaro'); this.M = rideNamed('Meltemi'); this.RH = rideNamed('coast guard RHIB'); this.home(this.M); this.home(this.RH); this.home(this.SG);
+        fadeThen(() => {
+          freeLead(L1, 1); freeLead(L0, 0); unpilot(this.M); unpilot(this.RH);
+          const s = this.st.start; stream(s.x, s.z);
+          if (this.SG) { placeRide(this.SG, s.x, s.z, s.yaw); ctx.mount(L1, { ride: this.SG }); }
+          if (this.M) { const h = this.homes.get(this.M); placeRide(this.M, h.x, h.z, h.yaw); }
+          if (this.RH) placeRide(this.RH, this.st.rhib.x, this.st.rhib.z, this.st.rhib.yaw);
+          stow(L0, true); L0.walker.place(s.x, 2, s.z, 0);
+          view(Math.PI / 2 + s.yaw);
+        });
+      } else {
+        const rack = DRESSING.hire.rack, r = this.route, yaw = Math.atan2(-(r[1][1] - r[0][1]), r[1][0] - r[0][0]);
+        const pick = (p, not) => { let best = null, bd = 4; for (const R of ctx.rides || []) if (R.kind === 'scooter' && R !== not && !R.retired && (!R.rider || R.rider === L0 || R.rider === L1)) { const d = Math.hypot(R.pos.x - p.x, R.pos.z - p.z); if (d < bd) { bd = d; best = R; } } return best; };
+        this.A = this.A && !this.A.retired ? this.A : pick(rack[0], null); this.B = this.B && !this.B.retired ? this.B : pick(rack[1], this.A);
+        if (!this.A && ctx.addRide) this.A = ctx.addRide('scooter', rack[0].x, rack[0].z, rack[0].yaw);
+        if (!this.B && ctx.addRide) this.B = ctx.addRide('scooter', rack[1].x, rack[1].z, rack[1].yaw);
+        // the van waits on the quay by the cold stores, at the kerb of the way, until they are past it
+        // (the point of the way nearest the cold stores' door, on the seaward kerb)
+        const cs = ctx.places.get('cold_stores'); let k = 0, bd = Infinity, px = 0, pz = 0;
+        for (let i = 0; i < r.length - 1; i++) { const ax = r[i][0], az = r[i][1], ex = r[i + 1][0] - ax, ez = r[i + 1][1] - az, t = Math.max(0, Math.min(1, ((cs.x - ax) * ex + (cs.z - az) * ez) / (ex * ex + ez * ez || 1))), qx = ax + ex * t, qz = az + ez * t, d = Math.hypot(cs.x - qx, cs.z - qz); if (d < bd) { bd = d; k = i; px = qx; pz = qz; } }
+        const dl = Math.hypot(r[k + 1][0] - r[k][0], r[k + 1][1] - r[k][1]) || 1, dx = (r[k + 1][0] - r[k][0]) / dl, dz = (r[k + 1][1] - r[k][1]) / dl, sd = (cs.x - px) * -dz + (cs.z - pz) * dx > 0 ? 1 : -1;
+        const off = Math.max(3.5, Math.min(7, bd - 3));   // on the quay between the way and the door, clear of the lane
+        this.vanDir = { x: dx, z: dz }; this.vanAt = { x: px - dz * off * sd, z: pz + dx * off * sd, k, off };
+        fadeThen(() => {
+          freeLead(L1, 1); freeLead(L0, 0); stream(r[0][0], r[0][1]);
+          if (this.A) { placeRide(this.A, r[0][0], r[0][1], yaw); ctx.mount(L1, { ride: this.A }); }
+          if (this.B) { placeRide(this.B, r[0][0] - Math.cos(yaw) * 5, r[0][1] + Math.sin(yaw) * 5, yaw); ctx.mount(L0, { ride: this.B }); ctx.pilot(this.B, { chase: L1, gap: pv('esc_gap') }); }
+          if (!vanCar && ctx.addCar) { const sp = jimny(); sp.look = { ...sp.look, paint: '#e6e3da', plate: 'VS 311 MB' }; vanCar = ctx.addCar(sp, this.vanAt.x, this.vanAt.z, Math.atan2(-dz, dx)); vanCar.name = VAN; }
+          if (vanCar) vanPlace(vanCar, this.vanAt.x, this.vanAt.z, Math.atan2(-dz, dx), true);
+          view(Math.PI / 2 + yaw);
+        });
+      }
+    },
+    tick(dt, P) {
+      if (this.kind === 'boat') {
+        const SG = this.SG; if (!SG) return 'ok';
+        let hit = L1.ride !== SG;
+        if (SG.event) { hit = hit || boatHit(SG.event, SG.eventSpeed); SG.event = 0; }
+        if (P.go && !this.rolling && this.M) { ctx.pilot(this.M, { chase: SG, hurry: true }); this.rolling = true; }
+        const M = this.M, ch = this.rolling && M && M.rider && !M.rider.pending ? M.pos : null;
+        return P.step(dt, SG.pos, ch, hit);
+      }
+      const A = this.A; if (!A) return 'ok';
+      const hit = L1.ride !== A;
+      if (hit) this.fell = { who: 'nico', A: A.lastHit || null };
+      // Lena's pilot is the rides' (a fall at a hairpin is not the player's crash): she gets up and back on after a moment
+      const B = this.B;
+      if (B && L0.ride !== B) { this.lenaDown += dt; if (this.lenaDown > 3 && !L0.ride && !L0.car) { ctx.mount(L0, { ride: B }); if (L0.ride === B) ctx.pilot(B, { chase: L1, gap: pv('esc_gap') }); this.lenaDown = 0; } }
+      else this.lenaDown = 0;
+      const p = A.pos; leadP.x = p.x; leadP.z = p.z;
+      // the van pulls out once they are both past it (Lena's scooter is the last), and drives the way after them
+      const c = vanCar, last = this.B && L0.ride === this.B ? this.B.pos : p;
+      if (c && !this.rolling && P.go && (last.x - this.vanAt.x) * this.vanDir.x + (last.z - this.vanAt.z) * this.vanDir.z > 8) {
+        const r = this.route, pts = [[this.vanAt.x, this.vanAt.z]]; for (let i = this.vanAt.k + 1; i < r.length; i++) pts.push(r[i]);
+        this.drv = createChaseDriver(routePath(pts, pv('esc_van_v'))); this.rolling = true;
+      }
+      let ch = null;
+      if (c && this.rolling) {
+        const q = c.cur.p; vanFwd.set(1, 0, 0).applyQuaternion(c.cur.q); const hl = Math.hypot(vanFwd.x, vanFwd.z) || 1, v = c.body.rb.linvel();
+        vanMe.x = q.x; vanMe.z = q.z; vanMe.hx = vanFwd.x / hl; vanMe.hz = vanFwd.z / hl; vanMe.v = Math.hypot(v.x, v.z); vanMe.wheelbase = c.spec.wheelbase; vanMe.maxSteer = c.sim.maxSteer(vanMe.v);
+        c.sim.input = this.drv.control(vanMe, vanIn); ch = q;
+      }
+      return P.step(dt, leadP, ch, hit);
+    },
+    end(o) {
+      if (this.kind === 'boat') {
+        unpilot(this.M); if (this.M) { const h = this.homes.get(this.M); placeRide(this.M, h.x, h.z, h.yaw); }
+        stow(L0, false);
+        if (o === 'ok') {   // stopped by the RHIB: both boats alongside the breakwater, the leads on its cap where Davide waits
+          const bw = DRESSING.bw, st = (ctx.places.get('breakwater') || {}).stand || { x: 221, y: 2.5, z: -958 }, ix = -bw.sx, iz = -bw.sz, ux = -iz, uz = ix;
+          fadeThen(() => {
+            freeLead(L1, 1); stream(st.x, st.z);
+            if (this.SG) placeRide(this.SG, st.x + ix * 9, st.z + iz * 9, Math.atan2(-uz, ux));
+            if (this.RH) placeRide(this.RH, st.x + ix * 9 + ux * 12, st.z + iz * 9 + uz * 12, Math.atan2(-uz, ux));
+            putLead(L0, st.x + ux * 1.5, st.y, st.z + uz * 1.5, Math.atan2(-ux, -uz), 0); L0.prev = L0.walker.feet(); L0.cur = { ...L0.prev };
+            putLead(L1, st.x + ux * 3, st.y, st.z + uz * 3, Math.atan2(-ux, -uz), 0);
+          });
+        } else {
+          if (this.RH) { const h = this.homes.get(this.RH); placeRide(this.RH, h.x, h.z, h.yaw); }
+          const s = this.st.start; putLead(L0, s.x, ctx.isl.height(s.x, s.z), s.z, 0, 0);
+        }
+        return;
+      }
+      if (this.B) unpilot(this.B);
+      if (vanCar) { vanCar.sim.input = vanIn; vanIn.throttle = 0; vanIn.brake = 1; vanIn.steer = 0; vanIn.handbrake = 1; if (o !== 'ok') vanPlace(vanCar, this.vanAt.x, this.vanAt.z, Math.atan2(-this.vanDir.z, this.vanDir.x), false); else fadeOff = true; }
+    },
+    hud(P) {
+      const far = Math.round(P.d / 10) * 10;
+      if (P.close > 0) objective(this.kind === 'boat' ? "'O Russo is alongside!" : 'The van is on your tail!', time(pv('esc_catch_t') - P.close));
+      else if (!P.go || !this.rolling) objective(this.kind === 'boat' ? "Out past the breakwater head: 'o Russo is casting off" : 'Via Marina east and up the Salita: the van is on the quay', far + ' m');
+      else objective(this.kind === 'boat' ? `'O Russo's boat, ${Math.round(P.gap)} m behind` : `Bebè's van, ${Math.round(P.gap)} m behind`, far + ' m');
+      waypoint(this.goal);
+    },
+  };
+  let fadeOff = false;   // the van, after an escape that got away: parked out of sight at the next fade
+
+  // ================= m04 tail_tonino: Tonino on foot through the feast =================
+  const TBAND = (() => { const F = pv('tt_lost') * 1.1, n = Math.round(pv('tt_near') / F * 10), f = Math.round(pv('tt_far') / F * 10);
+    return Array.from({ length: 11 }, (_, k) => 'close ' + Array.from({ length: 11 }, (_, i) => (i === k ? '●' : i < n || i > f ? '·' : '━')).join('') + ' far'); })();
+  let troute2 = null;
+  const tailT = {
+    lead: 1, teleports: true, cutting: false,
+    make() { troute2 = toninoRoute((ctx.places.get('corricella_wall') || {}).stand); return createTailFoot(troute2); },
+    ready: () => true,
+    reset(P) { const c = P.checkpoint, T = P.tonino; freeLead(L1, 1); stream(c.x, c.z); putLead(L1, c.x, ctx.isl.height(c.x, c.z), c.z, c.yaw, 0); ctx.cast.place('tonino', T.x, T.z, T.yaw, 'walk'); view(c.yaw); },
+    begin(P) { ctx.cast.ready('tonino'); occl(); if (ctx.crowd && ctx.crowd.festival) ctx.crowd.festival(pv('feast_crowd_k')); fadeThen(() => this.reset(P)); },
+    tick(dt, P) {
+      if (P.cut) { fadeThen(() => { P.takeCut(); this.reset(P); }); return null; }
+      const o = P.step(dt, L1.cur, clearFn), T = P.tonino;
+      ctx.cast.place('tonino', T.x, T.z, T.yaw, T.moving ? 'walk' : 'idle');
+      return o;
+    },
+    end() { ctx.cast.release('tonino'); if (ctx.crowd && ctx.crowd.festival) ctx.crowd.festival(1); },
+    hud(P) {
+      const k = Math.max(0, Math.min(10, Math.round(P.gap / (pv('tt_lost') * 1.1) * 10)));
+      if (P.phase === 'look') objective('He has turned round: stay out of his sight', TBAND[k]);
+      else if (P.cue) objective('He is slowing at the corner: get out of sight', TBAND[k]);
+      else if (P.far > 0) objective('Too far: you will lose him', time(pv('tt_lost_t') - P.far));
+      else objective(P.gap < pv('tt_near') ? 'Too close: drop back' : 'Follow Tonino through the feast, 15-40 m behind', TBAND[k]);
+      waypoint(P.tonino);
+    },
+  };
+
+  // ================= m04 record: the meeting behind the abbey, recorded from behind the parapet =================
+  const record = {
+    lead: 0, teleports: true, plan: null, glance: false, start: null,
+    make() {
+      const wall = (ctx.places.get('corricella_wall') || {}).stand; this.plan = meetingPlan(wall);
+      const r = toninoRoute(wall).path; this.start = { x: r.x[r.n - 2], z: r.z[r.n - 2], yaw: Math.atan2(wall.x - r.x[r.n - 2], wall.z - r.z[r.n - 2]) };
+      return createRecord(this.plan, meetingTalk());
+    },
+    ready: () => true,
+    place(P) { for (const s of this.plan.speakers) ctx.cast.place(s.id, s.x, s.z, s.id === 'tonino' && P.watcher.on ? P.watcher.yaw : s.yaw, 'idle'); this.glance = P.watcher.on; },
+    begin(P) {
+      for (const s of this.plan.speakers) ctx.cast.ready(s.id); occl();
+      fadeThen(() => { freeLead(L0, 0); const c = this.start; stream(c.x, c.z); putLead(L0, c.x, ctx.isl.height(c.x, c.z), c.z, c.yaw, 0); this.place(P); view(c.yaw); });
+    },
+    tick(dt, P) {
+      const o = P.step(dt, L0.cur, ctx.down('KeyE') || demoE, clearFn);
+      if (P.watcher.on !== this.glance) this.place(P);
+      return o;
+    },
+    end() { for (const s of this.plan.speakers) ctx.cast.release(s.id); },
+    hud(P) {
+      const T = P.t - pv('rec_wait');
+      if (P.phase === 'wait') objective('They are coming to the parapet: get within earshot, out of sight', time(-T));
+      else if (P.glance) objective('Tonino is looking round', P.seen ? 'seen' : '● REC');
+      else if (P.cue) objective(`Tonino is about to look round over his ${P.side > 0 ? 'right' : 'left'} shoulder`, P.rec ? '● REC' : '');
+      else if (P.rec) objective(P.started > pv('rec_late') ? 'Recording (the start is missed)' : 'Recording: keep E held', `● REC ${time(P.talkS - T)}`);
+      else objective(!P.ear ? 'Closer: within earshot' : P.started >= 0 ? 'Recording broken off: hold E' : 'Hold E: record them', time(P.talkS - T));
+      waypoint(this.plan.centre);
+    },
+  };
+
+  // ================= m04_feast: the Archangel on his litter on the abbey steps (dress only) =================
+  function buildStatue() {   // one merged mesh: the litter on its poles, the statue, four bearers in white with red sashes
+    const L = pv('float_len'), W = pv('float_w'), H = pv('statue_h'), sh = pv('shoulder_h'), parts = [], add = (g, hex, x, y, z) => addPart(parts, g, hex, x, y, z);
+    for (const sd of [-1, 1]) add(new THREE.BoxGeometry(0.08, 0.08, L + 2.1), 0x5b3e25, sd * (W / 2 - 0.15), sh, 0);
+    add(new THREE.BoxGeometry(W, 0.12, L * 0.8), 0xb08a3c, 0, sh + 0.1, 0);                                 // the gilt base
+    add(new THREE.BoxGeometry(W + 0.04, 0.3, L * 0.8 + 0.04), 0x8e1f24, 0, sh - 0.08, 0);                   // its red cloth
+    add(new THREE.BoxGeometry(0.55, 0.3, 0.55), 0xc9a44a, 0, sh + 0.31, 0);                                 // the pedestal
+    const b0 = sh + 0.46;
+    add(new THREE.CylinderGeometry(0.17, 0.33, H * 0.62, 10), 0xe8e2d4, 0, b0 + H * 0.31, 0);             // the robe
+    add(new THREE.CylinderGeometry(0.15, 0.17, H * 0.2, 10), 0xc23b2e, 0, b0 + H * 0.72, 0);              // the red mantle at the chest
+    add(new THREE.SphereGeometry(0.11, 10, 8), 0xe2b48f, 0, b0 + H * 0.9, 0);                              // the head
+    const halo = new THREE.TorusGeometry(0.17, 0.018, 6, 20); add(halo, 0xe3c15a, 0, b0 + H * 0.94, -0.08);
+    for (const sd of [-1, 1]) { const wg = new THREE.BoxGeometry(0.06, H * 0.55, 0.42); wg.rotateZ(sd * 0.22); wg.rotateY(sd * 0.5); add(wg, 0xf2eee4, sd * 0.24, b0 + H * 0.66, -0.2); }   // the wings
+    const arm = new THREE.BoxGeometry(0.07, 0.45, 0.07); arm.rotateZ(-0.5); add(arm, 0xe8e2d4, 0.25, b0 + H * 0.86, 0.04);        // a raised hand
+    add(new THREE.CylinderGeometry(0.012, 0.012, 0.9, 5), 0xc9a44a, 0.36, b0 + H * 0.92, 0.04);           // the staff of the banner
+    add(new THREE.BoxGeometry(0.02, 0.24, 0.3), 0xf2eee4, 0.36, b0 + H * 1.12, 0.2);                       // the banner
+    const lw = W / 2 - 0.15, ll = L / 2 + 0.45;
+    for (const [sd, en] of SLOTS) {   // the bearers, shoulders under the poles
+      const x = sd * lw, z = en * ll;
+      add(new THREE.CylinderGeometry(0.17, 0.24, sh - 0.12, 8), 0xf3f1ea, x, (sh - 0.12) / 2, z);        // the white tunic
+      add(new THREE.BoxGeometry(0.36, 0.08, 0.26), 0xa3262b, x, sh * 0.62, z);                            // the sash
+      add(new THREE.SphereGeometry(0.11, 9, 7), 0xc99a78, x, sh + 0.16, z);                               // the head beside the pole
+    }
+    return mergedMesh(parts);
+  }
+  const statueMesh = buildStatue();
+  statueMesh.position.set(0, -1000, 0); scene.add(statueMesh);   // compiled with everything else at start
+  function placeStatue() {
+    const pl = ctx.places.get('abbey'); if (!pl) return false;
+    // (the stand faces the church: the steps and the square lie behind it; the Archangel looks out over the square, to
+    // one side of the door so the scene's cast keep their spot)
+    const st = pl.stand, fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw), x = st.x + fx * 1.5 + fz * 2.8, z = st.z + fz * 1.5 - fx * 2.8;
+    statueMesh.position.set(x, ctx.isl.height(x, z), z); statueMesh.rotation.set(0, st.yaw + Math.PI, 0); return true;
+  }
+  let statueOn = false;
+  function statueStep() {   // on the steps while the feast scene plays (and for ?piecedemo=statue)
+    const want = demoStatue || (ctx.dialogue && ctx.dialogue.active() === 'm04_feast');
+    if (want === statueOn) return; statueOn = want;
+    if (want && placeStatue()) { if (!statueMesh.parent) scene.add(statueMesh); } else if (statueMesh.parent) scene.remove(statueMesh);
+  }
+
   // ================= the runner =================
-  const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail };
+  const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail, cold_store: cold, escape, tail_tonino: tailT, record };
   const runner = createRunner(Object.fromEntries(Object.entries(HANDLERS).map(([k, h]) => [k, () => h.make()])));
   let H = null, ref = null, done = null, offered = null, offeredT = -1, waitUntil = null, waitNext = false;
   // in the stealth pieces a lead keeping still crouches (leads.js plays lead.piecePose in place of idle)
@@ -306,11 +665,15 @@ export function create(ctx) {
     },
     holds,
   };
-  ctx.expose({ setpieces: ctx.setpieces, get piece() { return runner.piece; }, get floatMesh() { return floatMesh; } });
+  ctx.expose({ setpieces: ctx.setpieces, get piece() { return runner.piece; }, get floatMesh() { return floatMesh; }, get statueMesh() { return statueMesh; },
+    // (probes) the escape's way: the scooters' route, or the boat's start, the harbour mouth and the RHIB
+    get escapeFell() { return escape.fell || null; },
+    get escapeWay() { const e = escape; return e.kind === 'boat' && e.st ? [[e.st.start.x, e.st.start.z], [e.st.mouth.x, e.st.mouth.z], [e.st.rhib.x, e.st.rhib.z]] : e.route; } });
 
   // ?piecedemo=<stub> (with ?mission= for m02's): the beats before it played out by the engine, the lead switched, the
   // clock at the hour of the scene that follows it (review shots, profiles); the carry then walks itself
-  let demo = q.get('piecedemo') || null; const demoW = demo === 'carry';
+  let demo = q.get('piecedemo') || null; const demoW = demo === 'carry', demoE = demo === 'record', demoStatue = demo === 'statue', demoPlan = q.get('plan');
+  if (demoStatue) demo = null;
   function runDemo() {
     const S = story; let p = null;
     for (let k = 0; k < 60; k++) { const list = S.pending(); p = list.find((x) => x.beat.stub === demo) || null; const o = list.find((x) => x.beat.stub !== demo); if (!o) break; S.complete(o.ref, o.beat.stub ? Object.keys(o.beat.out).find((n) => o.beat.out[n] !== 'retry') : 'ok'); }
@@ -333,9 +696,11 @@ export function create(ctx) {
 
   return {
     step(dt) {
-      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); } }
+      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); statueOn = false; } }
       if (demo && ctx.frames > 30) runDemo();
-      if (!H && !fading()) return;   // nothing per step when no piece runs
+      statueStep();
+      if (fadeOff && !H && vanCar) { const p = vanCar.cur.p, c = ctx.camera.position; if (Math.hypot(p.x - c.x, p.z - c.z) > 150) { fadeOff = false; vanPlace(vanCar, escape.vanAt.x, escape.vanAt.z, Math.atan2(-escape.vanDir.z, escape.vanDir.x), false); } }
+      if (!H && !fading()) return;   // nothing per step when no piece runs (the statue's and the van's checks aside)
       fadeStep(dt);
       if (!H) return;
       if (ctx.active !== H.lead) { finish('abort'); return; }   // switched lead: the piece starts again from its checkpoint

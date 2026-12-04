@@ -5,7 +5,9 @@ Then a conversation: Lena talks to her mother (T), skips lines (Enter), picks a 
 Then a door: Lena walks into the float workshop's street door (W), is in the archive upstairs, turns and walks back out (W).
 Then a set piece: ?mission=m01 up to the archive (the beats before it skipped), Lena walks (W) round the low shelves and
 hides behind them until Bebè has walked his round and gone.
-Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces]"""
+Then m03's cold store: ?mission=m03 up to it, Lena in Cella 3 works the three marked spots with E (the ledger plays its
+scene: Enter and 1), and walks (W) out through the ice hatch before the clock runs out.
+Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold]"""
 import sys, math, time
 from playwright.sync_api import sync_playwright
 
@@ -148,6 +150,41 @@ def piece_check(b):   # systems/setpieces.js: m01's archive_unseen with real key
     print("Bebe has gone", {"next": s["next"], "piece": s["piece"], "worstSeen": round(worst, 2), "restarted": restarted, "secs": round(time.time() - t0, 1)})
     ok = bool(hid) and hid["phase"] == "wait" and s["piece"] is None and s["next"] == "m01_archive" and not restarted
     pg.close(); return { "ok": ok, "errors": errs }
+def cold_check(b):   # systems/setpieces.js: m03's cold_store with real keys: the spots (E held), the ledger's scene (Enter, 1), out by the ice hatch
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&notraffic&mission=m03", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    # the quay scene is the dialogue check's kind: skipped here; Lena at the cold stores' door, where the piece starts
+    pg.evaluate("() => { const g = window.__game, S = g.story; for (let k = 0; k < 6; k++) { const p = S.pending()[0]; if (!p || p.beat.stub) break; S.complete(p.ref, 'ok'); } const st = g.places.get('cold_stores').stand, L = g.leads[0]; L.walker.place(st.x, st.y, st.z, 0); L.prev = L.walker.feet(); L.cur = { ...L.prev }; }")
+    LOC = """() => { const g = window.__game, R = g.places.room('cella3'), f = g.leads[0].walker.feet(), o = g.places.toLocal(R, f.x, f.z, { x: 0, z: 0 }), P = g.piece, S = g.story.pending()[0];
+      return { room: g.interiors.roomOf(0), x: o.x, z: o.z, piece: P ? P.name : null, phase: P ? P.phase : null, left: P ? P.left : 0, n: P ? P.n : 0, paused: P ? P.paused : false,
+        next: S ? (S.beat.scene || S.beat.stub) : null, inside: g.story.log.filter((e) => e.scene === 'm03_inside' && e.kind === 'end').length }; }"""
+    t0 = time.time(); s = pg.evaluate(LOC)
+    while time.time() - t0 < 20 and not (s["piece"] == "cold_store" and s["room"] == "cella3"): pg.wait_for_timeout(200); s = pg.evaluate(LOC)
+    pg.wait_for_timeout(500); start = pg.evaluate(LOC); print("in Cella 3   ", {k: start[k] for k in ("room", "piece", "phase", "left")})
+    spots = pg.evaluate("() => { const P = window.__game.piece; return P ? { ...P.plan.spots, hatch: P.plan.hatch } : null; }")
+    def walk_to(tx, tz, until=None):   # face the point (the view goes behind her), then W until there
+        pg.evaluate("([tx, tz]) => { const g = window.__game, R = g.places.room('cella3'), f = g.leads[0].walker.feet(), o = g.places.toLocal(R, f.x, f.z, { x: 0, z: 0 }); g.interiors.put(o.x, o.z, Math.atan2(tx - o.x, tz - o.z), 0); }", [tx, tz])
+        pg.wait_for_timeout(150); pg.keyboard.down("KeyW"); t1 = time.time(); q = pg.evaluate(LOC)
+        while time.time() - t1 < 8 and (until(q) if until else math.hypot(q["x"] - tx, q["z"] - tz) > 0.3): pg.wait_for_timeout(50); q = pg.evaluate(LOC)
+        pg.keyboard.up("KeyW"); return q
+    worked = []
+    if spots:
+        for k in ("tubs", "band", "ledger"):
+            if k == "band": walk_to(-0.45, -1.45)   # round the middle tub, on the hatch side
+            walk_to(spots[k]["x"], spots[k]["z"]); pg.keyboard.down("KeyE"); pg.wait_for_timeout(3300); pg.keyboard.up("KeyE"); q = pg.evaluate(LOC); worked.append(q["n"])
+        t1 = time.time(); q = pg.evaluate(LOC); saw = q["paused"]
+        while time.time() - t1 < 90 and (q["paused"] or time.time() - t1 < 1.5):   # the ledger's scene: lines skipped with Enter, the choice with 1
+            pg.keyboard.press("Enter"); pg.wait_for_timeout(250); pg.keyboard.press("Digit1"); pg.wait_for_timeout(250); q = pg.evaluate(LOC); saw = saw or q["paused"]
+        print("spots worked ", worked, "scene", saw, "inside", q["inside"], "left", round(q["left"]))
+        walk_to(spots["hatch"]["x"], spots["hatch"]["z"])
+        q = walk_to(spots["hatch"]["x"], -4, until=lambda q: q["room"] == "cella3")   # into the hatch: the doors fade her out onto the slip
+    t1 = time.time(); s = pg.evaluate(LOC)
+    while time.time() - t1 < 10 and s["piece"] == "cold_store": pg.wait_for_timeout(200); s = pg.evaluate(LOC)
+    pg.wait_for_timeout(1500); s = pg.evaluate(LOC)
+    print("out the hatch", {k: s[k] for k in ("room", "piece", "next", "inside")}, "secs", round(time.time() - t0, 1))
+    ok = worked == [1, 2, 3] and s["room"] is None and s["piece"] is None and s["inside"] == 1 and s["next"] == "m03_caught"
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -167,6 +204,7 @@ with sync_playwright() as p:
     story = story_check(b) if "--nostory" not in sys.argv else {}
     rooms = room_check(b) if "--norooms" not in sys.argv else {}
     pieces = piece_check(b) if "--nopieces" not in sys.argv else {}
+    cold = cold_check(b) if "--nocold" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -190,6 +228,9 @@ if rooms:
 if pieces:
     checks["m01: hides behind the archive shelves with real keys until Bebe has gone"] = pieces["ok"]
     errs += pieces["errors"]
+if cold:
+    checks["m03: works the cold store's spots with real keys and leaves by the ice hatch"] = cold["ok"]
+    errs += cold["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

@@ -244,7 +244,8 @@ export async function create(ctx) {
     step(dt) {
       const ts0 = performance.now();
       const pp = ctx.player(); env.x = pp.x; env.z = pp.z; env.minute = ctx.clock;
-      if (ctx.weather) { env.speedK = ctx.weather.traffic.speed; env.volumeK = ctx.weather.traffic.volume; }   // rain: slower and fewer (systems/weather.js)
+      if (ctx.weather) { env.speedK = ctx.weather.traffic.speed; env.volumeK = ctx.weather.traffic.volume; }
+      if (ctx.story && ctx.story.quiet && ctx.story.quiet()) env.volumeK = 0; else if (!ctx.weather) env.volumeK = 1;   // streets closed to new traffic in a procession window   // rain: slower and fewer (systems/weather.js)
       pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pm);
       fillObstacles(pp.x, pp.z);
       const t0 = performance.now();

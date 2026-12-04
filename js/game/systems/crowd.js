@@ -25,6 +25,7 @@ const CAST = ['f01', 'f02', 'f04', 'f05', 'f11', 'f14', 'f17', 'f13', 'm01', 'm0
 const CAPSULES = 6, CAPSULE_R = 4;   // capsules for the people within 4 m of the player on foot, at most six
 
 export async function create(ctx) {
+  let festK = 1;   // a feast day's factor on how many are out (ctx.crowd.festival)
   const { q, RAPIER, world, isl, buildings, camera, scene, renderer, DT } = ctx;
   if (q.has('nocrowd')) return {};
   const look = await createCrowd(scene, { renderer, cast: CAST, nearSlots: q.has('crowdnear') ? +q.get('crowdnear') : 10, nearIn: q.has('crowdnearr') ? +q.get('crowdnearr') : undefined, lodFar: q.has('crowdlod') ? +q.get('crowdlod') : undefined, shadowNear: 4, say: ctx.say });
@@ -63,7 +64,7 @@ export async function create(ctx) {
   }
   function fillEnv() {
     const pp = ctx.player(); env.clock = ctx.clock; env.player.x = pp.x; env.player.z = pp.z;
-    env.outK = ctx.weather ? ctx.weather.walk : 1; env.summer = ctx.DATE[1] >= 6 && ctx.DATE[1] <= 9;   // rain keeps people in (systems/weather.js: the share still out walking); the season follows the calendar
+    env.outK = (ctx.weather ? ctx.weather.walk : 1) * festK; env.summer = ctx.DATE[1] >= 6 && ctx.DATE[1] <= 9;   // rain keeps people in (systems/weather.js: the share still out walking); the season follows the calendar
     env.nLeads = 0;
     for (const L of ctx.leads) { if (L.car || (ctx.interior && ctx.interior(L))) continue; const o = leadsBuf[env.nLeads++]; o.x = L.cur.x; o.z = L.cur.z; o.vx = (L.cur.x - L.prev.x) / DT; o.vz = (L.cur.z - L.prev.z) / DT; }
     let k = 0;
@@ -106,6 +107,7 @@ export async function create(ctx) {
   const pct = (a, n, f) => { const s = Array.from(a.subarray(0, Math.min(n, a.length))).sort((x, y) => x - y); return s.length ? +s[Math.min(s.length - 1, Math.floor(f * s.length))].toFixed(3) : null; };
   const HOLD = { av: '', x: 0, y: 0, z: 0, yaw: 0 };
   ctx.crowd = {
+    festival(k) { festK = k > 0 ? k : 1; },   // a feast day brings more people out (systems/setpieces.js)
     near: (x, z, r, out) => peds.near(x, z, r, out),
     person: (uid) => peds.byUid(uid),
     hits: peds.hits, nHits: () => peds.nHits,   // people a vehicle touched in the last step: { uid, x, z (the push), speed } (the police)

@@ -70,7 +70,8 @@ export const MISSIONS = [
   { id: 'm03', n: 3, title: 'Cold store', date: 'late_april', beats: [
     { scene: 'm03_quay' },
     { stub: 'cold_store', kind: 'timed', lead: 'lena', at: 'cold_stores', obj: 'Inside Cella 3 before the crew comes back', out: { ok: {}, caught: 'retry' }, note: 'a 10-12 minute clock; caught: a fist fight at the hatch; checkpoint at the cold-store door' },
-    { scene: 'm03_inside' },
+    // played inside the cold-store piece at the ledger (its choices cost the clock minutes): not again after it
+    { scene: 'm03_inside', when: (S) => !S.log.some((e) => e.scene === 'm03_inside' && e.kind === 'end') },
     { scene: 'm03_caught' },
     { stub: 'escape', kind: 'boat', lead: 'nico', at: 'breakwater', obj: 'Get away', out: { ok: (S) => ({ flag: S.flags.m03_plan_boat ? 'm03_escaped_boat' : 'm03_escaped_scooter' }), crashed: 'retry' }, note: "by boat across the basin chased by 'o Russo's boat, or by scooter chased by the van" },
     { scene: 'm03_patrol' },

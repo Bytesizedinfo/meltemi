@@ -462,6 +462,8 @@ export async function create(ctx) {
   ctx.fight = {
     active: () => !!F,
     grapple, fall, release, spawn, carSeverity,
+    // a set piece's fight with a character it spawned (systems/setpieces.js: the crewman at the ice hatch)
+    start: (opp) => { if (F || !opp) return false; const PP = puppetOf(ctx.lead()); if (!PP) return false; startFight(PP, null); addOpponent(opp, true); return true; },
     stats: () => ({ ...stats, fighting: !!F, puppets: puppets.length }),
   };
   ctx.expose({ fight: { ...ctx.fight, get F() { return F; }, get puppets() { return puppets; }, start: (opp) => startFight(puppetOf(ctx.lead()), opp), engageCrowd: () => engageCrowd(puppetOf(ctx.lead())), press, get cam() { return ctx.cam; },

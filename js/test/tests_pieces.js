@@ -13,11 +13,17 @@ import { createState, snapshot, restore } from '../sim/social/state.js';
 import { begin, pending, complete, playMission, playScene } from '../sim/missions/engine.js';
 import { missionById } from '../sim/missions/defs.js';
 import { PIECES, boxesOf, inCone, clearLine, sees, fillStep, createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath,
-  tailRoute, makePath, pathAt, lunchOpen, missionHour, waitHour, tailHour, createRunner } from '../sim/missions/pieces.js';
+  tailRoute, makePath, pathAt, lunchOpen, missionHour, waitHour, tailHour, createRunner, createColdStore, createEscape, boatStations, scooterRoute, boatHit,
+  toninoRoute, createTailFoot, meetingPlan, meetingTalk, createRecord } from '../sim/missions/pieces.js';
 import { chooser } from './story_bots.js';
+import '../sim/boat.js';                 // hire_top_kn, coast_kn
+import { TOWN } from '../../data/town.js';
+import { unpackTown } from '../sim/world/town.js';
+import { createOcclusion } from '../sim/police/knowledge.js';
+import { SCENES } from '../../data/dialogue/index.js';
 
 const DT = 1 / 30;
-const ARCHIVE = DRESSING.rooms.archive, BACK = DRESSING.rooms.townhall_back;
+const ARCHIVE = DRESSING.rooms.archive, BACK = DRESSING.rooms.townhall_back, CELLA = DRESSING.rooms.cella3, WALL = DRESSING.places.corricella_wall.stand;
 const near = (a, b, e) => Math.abs(a - b) <= e;
 
 // ---- scripted players ----
@@ -97,12 +103,113 @@ function playTail(gap, stopAt = Infinity) {
   }
   return { o: null };
 }
+// ---- missions 3 and 4 ----
+const KN = 1852 / 3600, wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const moveTo = (L, g, v, dt) => { const dx = g.x - L.x, dz = g.z - L.z, d = Math.hypot(dx, dz); if (d < 0.05) { L.moving = false; return true; } L.moving = true; const f = Math.min(1, v * dt / d); L.x += dx * f; L.z += dz * f; return d < 0.3; };
+// cold store, good: the tubs, the band, the ledger (the scene plays there and its choices cost the clock), out by the
+// ice hatch; bad: stays by the door until the clock runs out and loses the fight at the hatch
+function playCold(good, S = null, choose = null) {
+  const piece = createColdStore(CELLA), plan = piece.plan, L = { x: plan.door.x, z: plan.door.z, moving: false }, order = ['tubs', 'band', 'ledger'];
+  let cost = 0, scene = null, ledgerAt = -1;
+  for (let t = 0; t < 400; t += DT) {
+    let exit = null, e = false;
+    if (good) { const k = order.find((x) => !piece.done[x]), there = moveTo(L, k ? plan.spots[k] : plan.hatch, pv('walk_speed_m'), DT); e = there && !!k; if (!k && there) exit = 'hatch'; }
+    const left0 = piece.left, o = piece.step(DT, L, e, exit, piece.phase === 'fight' && piece.fightT > 10 ? 'lost' : null);
+    if (piece.scene) { piece.scene = false; ledgerAt = piece.left; if (S) scene = playScene(S, 'm03_inside', (ev, r) => choose(ev, r, S)); cost = piece.cost(S ? S.flags : {}); }
+    if (o) return { o, t, piece, cost, scene, ledgerAt, left0 };
+  }
+  return { o: null, piece };
+}
+// escape: the lead goes for the end at `v`; the chaser (16 m off the start, out after esc_wait) at its own speed straight
+// for the lead (boat: 'o Russo inside the coastal limit) or along the way behind them (scooter: the van from 20 m back)
+function playEscape(kind, how) {
+  const crash = how === 'crash', slow = how === 'slow';
+  if (kind === 'boat') {
+    const st = boatStations(DRESSING), path = makePath([[st.start.x, st.start.z], [st.mouth.x, st.mouth.z], [st.rhib.x, st.rhib.z]]), P2 = { ...path, k: 0 }, piece = createEscape('boat', st.rhib);
+    const L = { x: st.start.x, z: st.start.z }, C = { x: st.start.x + 16, z: st.start.z }, v = (slow ? 1.5 : pv('hire_top_kn')) * KN; let s = 0;
+    for (let t = 0; t < 400; t += DT) {
+      s = Math.min(path.L, s + v * DT); pathAt(P2, s, L);
+      if (piece.go) moveTo(C, L, pv('coast_kn') * KN, DT);
+      const o = piece.step(DT, L, piece.go ? C : null, crash && t > 4 && boatHit(1, v));
+      if (o) return { o, t, piece, routeM: path.L };
+    }
+    return { o: null, piece };
+  }
+  const path = makePath(scooterRoute(DRESSING.hire.rack[0])), P2 = { ...path, k: 0 }, P3 = { ...path, k: 0 }, end = pathAt({ ...path, k: 0 }, path.L, {}), piece = createEscape('scooter', end);
+  const L = {}, C = {}, v = slow ? 6 : 15; let s = 0, sv = -20;
+  for (let t = 0; t < 400; t += DT) {
+    s = Math.min(path.L, s + v * DT); pathAt(P2, s, L);
+    if (piece.go) sv = Math.min(s - 2, sv + pv('esc_van_v') * DT);   // (on their tail: it does not pass them)
+    pathAt(P3, Math.max(0, sv), C);
+    const o = piece.step(DT, L, piece.go ? C : null, crash && t > 4);
+    if (o) return { o, t, piece, routeM: path.L };
+  }
+  return { o: null, piece };
+}
+// the tail: the town's real footprints round the way (the lines of sight and where a person can stand)
+const TOWNB = unpackTown(TOWN).filter((b) => b.x > 730 && b.x < 970 && b.z > -610 && b.z < -430), OCC = createOcclusion(TOWNB);
+const clearT = (ax, az, bx, bz) => OCC.clear(ax, az, bx, bz);
+const insideB = (x, z, m = 0.4) => TOWNB.some((b) => { const c = Math.cos(b.yaw || 0), sn = Math.sin(b.yaw || 0), dx = x - b.x, dz = z - b.z; return Math.abs(dx * c - dz * sn) < b.w / 2 + m && Math.abs(dx * sn + dz * c) < b.d / 2 + m; });
+// good: tt_start behind him along the way; when he slows for a corner, into the nearest place he will not see from it
+// (a doorway, round a corner); bad: 20 m behind, in the open; still: stays at the start
+function playTailFoot(how) {
+  const route = toninoRoute(WALL), piece = createTailFoot(route), NP = { ...route.path, k: 0 }, WP = { ...route.path, k: 0 }, N = { x: piece.checkpoint.x, z: piece.checkpoint.z, moving: false }, at = {}, w = { x: 0, z: 0, yaw: 0, on: true };
+  let hide = null, hides = 0;
+  for (let t = 0; t < 900; t += DT) {
+    if (piece.cut) { piece.takeCut(); N.x = piece.checkpoint.x; N.z = piece.checkpoint.z; hide = null; }
+    if (how === 'good' && (piece.cue || piece.phase === 'look')) {
+      if (!hide) {
+        pathAt(WP, route.looks[piece.li], w); w.yaw = wrapA(w.yaw + Math.PI); let bd = Infinity;
+        for (let r = 1; r <= 14; r++) for (let a = 0; a < 24; a++) {
+          const x = N.x + Math.sin(a * Math.PI / 12) * r, z = N.z + Math.cos(a * Math.PI / 12) * r;
+          if (insideB(x, z) || (inCone(w, x, z) && clearT(w.x, w.z, x, z)) || !clearT(N.x, N.z, x, z) || Math.hypot(x - w.x, z - w.z) > pv('tt_lost') - 5) continue;
+          if (r < bd) { bd = r; hide = { x, z }; }
+        }
+        if (!hide) hide = { x: N.x, z: N.z }; else hides++;
+      }
+      moveTo(N, hide, pv('run_speed'), DT);
+    } else if (how !== 'still') { hide = null; pathAt(NP, Math.max(0, piece.s - (how === 'good' ? pv('tt_start') : 20)), at); moveTo(N, at, pv('run_speed'), DT); }
+    const o = piece.step(DT, N, clearT);
+    if (o) return { o, t, piece, hides };
+    if (how === 'still' && piece.restarts) return { o: 'cut', t, piece };
+  }
+  return { o: null, piece };
+}
+// record: full: within earshot 7 m behind them from before the talk, E held throughout, on the side his next glance will
+// not look at; late: starts rec_late + 2 s into the talk; broken: lets go halfway
+function playRecord(how) {
+  const plan = meetingPlan(WALL), talk = meetingTalk(), piece = createRecord(plan, talk), C = plan.centre, b = plan.back, sd = plan.side;
+  const spots = [-1, 1].map((k) => ({ x: C.x + b.x * 7 + sd.x * 4 * k, z: C.z + b.z * 7 + sd.z * 4 * k }));
+  const L = { x: C.x + b.x * 30, z: C.z + b.z * 30, moving: false }, w = { x: plan.tonino.x, z: plan.tonino.z, yaw: 0, on: true };
+  for (let t = 0; t < 200; t += DT) {
+    w.yaw = piece.watcher.yaw; const safe = spots.find((p) => !inCone(w, p.x, p.z)) || spots[0];
+    moveTo(L, safe, pv('walk_speed_m') * 1.5, DT);
+    const T = piece.t - pv('rec_wait'), e = how === 'late' ? T > pv('rec_late') + 2 : how === 'broken' ? T > -1 && T < talk / 2 : T > -1;
+    const o = piece.step(DT, L, e, clearT);
+    if (o) return { o, t, piece, talk };
+  }
+  return { o: null, piece };
+}
+// the scenes' choices for the bots: m03's plan (by sea or by road) and the ledger (photograph, take, tip the tubs)
+function m03Chooser(boat, ledger) {
+  const base = chooser('warm');
+  return (e, r, S) => {
+    const pick = (re) => e.options.find((o) => re.test(o.text));
+    const o = r.id === 'm03_quay' && e.node === 'g' ? pick(boat ? /By sea/ : /By road/) : r.id === 'm03_inside' && e.node === 'k' ? pick(ledger) : null;
+    return o ? o.pos : base(e, r, S);
+  };
+}
+
 // a stub hook for the engine's bot: the real piece rules with a good or a bad player
-function stubHook(want, seen) {
-  return (b, tries) => {
-    const k = b.stub, w = want[k] === 'retry' ? (tries === 0 ? 'bad' : 'good') : want[k];
+function stubHook(want, seen, choose = null) {
+  return (b, tries, S) => {
+    const k = b.stub, w = Array.isArray(want[k]) ? want[k][Math.min(tries, want[k].length - 1)] : want[k] === 'retry' ? (tries === 0 ? 'bad' : 'good') : want[k];
     let r;
-    if (k === 'archive_unseen') r = playArchive(w === 'good');
+    if (k === 'cold_store') r = playCold(w === 'good', S, choose);
+    else if (k === 'escape') r = playEscape(S.flags.m03_plan_boat ? 'boat' : 'scooter', w);
+    else if (k === 'tail_tonino') r = playTailFoot(w);
+    else if (k === 'record') r = playRecord(w);
+    else if (k === 'archive_unseen') r = playArchive(w === 'good');
     else if (k === 'lunch_break') r = playLunch(w === 'good');
     else if (k === 'carry') r = playCarry();
     else if (k === 'lane_chase') r = playChase(w === 'good' ? 0 : 8);
@@ -115,7 +222,9 @@ function stubHook(want, seen) {
 
 const ALL_PARAMS = ['sp_cone', 'sp_eye_h', 'sp_body_h', 'sp_low_h', 'sp_fill', 'sp_drain', 'archive_wait', 'archive_look', 'lunch_hours', 'lunch_first', 'lunch_gap', 'lunch_look', 'lunch_cue',
   'registry_hold', 'cabinet_reach', 'lunch_fine', 'carry_pace', 'carry_stretch', 'carry_rest', 'float_len', 'float_w', 'shoulder_h', 'carry_watch_r', 'carry_watch_t', 'carry_watch_sev',
-  'chase_time', 'chase_unseen', 'chase_margin', 'chase_lead', 'chase_reach', 'tail_near', 'tail_far', 'tail_grace', 'tail_dusk'];
+  'chase_time', 'chase_unseen', 'chase_margin', 'chase_lead', 'chase_reach', 'tail_near', 'tail_far', 'tail_grace', 'tail_dusk',
+  'cold_clock', 'cold_rate', 'cold_hold', 'cold_take', 'cold_tip', 'cold_fight_t', 'esc_wait', 'esc_catch_r', 'esc_catch_t', 'esc_hit_v', 'esc_end_r', 'esc_gap', 'esc_van_v',
+  'tt_pace', 'tt_near', 'tt_far', 'tt_lost', 'tt_lost_t', 'tt_look', 'tt_cue', 'tt_start', 'feast_crowd_k', 'rec_ear', 'rec_line_s', 'rec_wait', 'rec_late', 'rec_glance_t', 'rec_glance_d', 'statue_h'];
 
 export const TESTS_PIECES = [
   {
@@ -226,7 +335,7 @@ export const TESTS_PIECES = [
       const m1 = missionHour(missionById('m01')), m2 = missionHour(missionById('m02'));
       const collide = missionById('m02').beats.find((b) => b.scene === 'm02_collide'), wh = waitHour(collide), other = waitHour({ scene: 'm02_townhall' });
       const res = { m1, m2, wh, other, pieces: Object.keys(PIECES) };
-      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 5, info: res };
+      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 9, info: res };
     },
   },
   {
@@ -263,6 +372,115 @@ export const TESTS_PIECES = [
       const res = { mid, ref: [p.ref, p2.ref], stub: p2.beat.stub, resumed: piece.resumed, after: { phase: piece.phase, t: piece.t, on: piece.watcher.on }, checkpoint: piece.checkpoint, door };
       return { pass: mid.phase === 'round' && mid.watcherOn && p.ref === p2.ref && p2.beat.stub === 'archive_unseen' && piece.resumed && piece.phase === 'wait' && piece.t === 0 && !piece.watcher.on
         && piece.checkpoint === door && near(door.z, ARCHIVE.doors[0].z + (ARCHIVE.doors[0].z < 0 ? 0.7 : -0.7), 1e-9), info: res };
+    },
+  },
+  {
+    name: 'pieces_cold_clock', tag: 'F', covers: ['cold_clock', 'cold_rate', 'cold_hold', 'cold_take', 'cold_tip', 'cold_fight_t'],
+    run() {
+      // the clock runs at cold_rate game seconds a real second; each spot takes cold_hold of E; the ledger's choices cost minutes
+      const S = createState(), take = playCold(true, S, m03Chooser(true, /Take the whole/)), S2 = createState(), tip = playCold(true, S2, m03Chooser(true, /tip the tubs/)), none = playCold(true);
+      const bad = playCold(false), full = pv('cold_clock') * 60;
+      const P = createColdStore(CELLA); for (let i = 0; i < 30; i++) P.step(DT, { x: 0, z: 0 }, false, null, null);
+      const oneSecond = full - P.left, out = createColdStore(CELLA); out.left = 0.01; out.step(DT, { x: 0, z: 0 }, false, null, null);
+      let tq = 0, oq = null; while (!oq && tq < 120) { oq = out.step(DT, { x: 0, z: 0 }, false, null, null); tq += DT; }
+      const won = createColdStore(CELLA); won.left = 0; won.step(DT, { x: 0, z: 0 }, false, null, null); const wonO = won.step(DT, { x: 0, z: 0 }, false, null, 'won');
+      const res = { oneSecond: +oneSecond.toFixed(3), take: [take.o, take.cost, !!S.flags.ledger_taken, take.scene], tip: [tip.o, tip.cost, !!S2.flags.dumped_mussels], noneCost: none.cost,
+        leftTake: +take.piece.left.toFixed(1), leftNone: +none.piece.left.toFixed(1), bad: [bad.o, bad.piece.phase, +bad.t.toFixed(1)], timeout: [oq, +tq.toFixed(1)], won: wonO, spots: take.piece.plan.spots };
+      // the same walk with the ledger taken ends cold_take minutes shorter; the walk takes most of a real minute, well inside the clock
+      return { pass: near(oneSecond, pv('cold_rate'), 0.01) && take.o === 'ok' && take.cost === pv('cold_take') && S.flags.ledger_taken && tip.cost === pv('cold_tip') && S2.flags.dumped_mussels
+        && none.cost === 0 && near(none.piece.left - take.piece.left, pv('cold_take') * 60, pv('cold_rate') * DT * 3) && take.piece.n === 3 && take.t > 3 * pv('cold_hold') && take.piece.left > 0
+        && bad.o === 'caught' && near(bad.t, full / pv('cold_rate') + 10, 0.2) && oq === 'caught' && near(tq, pv('cold_fight_t'), DT * 2) && wonO === 'ok', info: res };
+    },
+  },
+  {
+    name: 'pieces_escape', tag: 'F', covers: ['esc_wait', 'esc_catch_r', 'esc_catch_t', 'esc_hit_v', 'esc_end_r', 'esc_gap', 'esc_van_v'],
+    run() {
+      const bg = playEscape('boat', 'good'), bs = playEscape('boat', 'slow'), bc = playEscape('boat', 'crash'), sg = playEscape('scooter', 'good'), ss = playEscape('scooter', 'slow'), sc = playEscape('scooter', 'crash');
+      const st = boatStations(DRESSING), route = scooterRoute(DRESSING.hire.rack[0]), last = route[route.length - 1], rack = DRESSING.hire.rack[0];
+      const res = { boat: [bg.o, +(bg.t || 0).toFixed(1)], boatSlow: [bs.o, bs.piece.why], boatCrash: [bc.o, bc.piece.why], scooter: [sg.o, +(sg.t || 0).toFixed(1)], scooterSlow: [ss.o, ss.piece.why], scooterCrash: [sc.o, sc.piece.why],
+        boatM: +(bg.routeM || 0).toFixed(0), scooterM: +(sg.routeM || 0).toFixed(0), hits: [boatHit(1, pv('esc_hit_v') + 0.1), boatHit(2, pv('esc_hit_v') - 0.1), boatHit(0, 9)], stations: st };
+      // the mouth lies between the slip and the RHIB's station; the scooters start beside the hire rack and end at the abbey square
+      return { pass: bg.o === 'ok' && bs.o === 'crashed' && bs.piece.why === 'caught' && bc.o === 'crashed' && bc.piece.why === 'crash' && sg.o === 'ok' && ss.o === 'crashed' && ss.piece.why === 'caught'
+        && sc.o === 'crashed' && sc.piece.why === 'crash' && res.hits.join() === 'true,false,false' && bs.t > pv('esc_wait') && st.rhib.z < st.mouth.z && st.mouth.z < st.start.z
+        && Math.hypot(route[0][0] - rack.x, route[0][1] - rack.z) < 20 && last[0] === 770 && last[1] === -560 && pv('esc_gap') > pv('esc_catch_r') && pv('esc_van_v') * 3.6 <= 65, info: res };
+    },
+  },
+  {
+    name: 'pieces_tail_lookback', tag: 'F', covers: ['tt_pace', 'tt_near', 'tt_far', 'tt_lost', 'tt_lost_t', 'tt_look', 'tt_cue', 'tt_start', 'feast_crowd_k'],
+    run() {
+      const route = toninoRoute(WALL), P = route.path, good = playTailFoot('good'), bad = playTailFoot('bad'), still = playTailFoot('still'); still.piece.takeCut();
+      // the look-back rule at the first corner: behind him on the way (in the cone, a clear line): spotted; the same spot
+      // behind a wall, or off to the side of the cone: not
+      const corner = pathAt({ ...P, k: 0 }, route.looks[0], {}), back = pathAt({ ...P, k: 0 }, route.looks[0] - 20, {});
+      const probe = (nico, clear) => { const T = createTailFoot(route); let o = null; for (let t = 0; t < 200 && !o; t += DT) { o = T.step(DT, nico, clear); if (T.phase === 'look') break; } if (!o) o = T.step(DT, nico, clear); return o; };
+      const side = { x: corner.x + Math.cos(corner.yaw) * 20, z: corner.z - Math.sin(corner.yaw) * 20 };
+      const res = { routeM: +P.L.toFixed(1), looks: route.looks.map((x) => +x.toFixed(1)), open: probe(back, () => true), walled: probe(back, () => false), side: probe(side, () => true),
+        legsClear: [], good: [good.o, +(good.t || 0).toFixed(1), good.hides], bad: [bad.o, +(bad.t || 0).toFixed(1)], still: [still.o, +(still.t || 0).toFixed(1), still.piece.restarts, +still.piece.s.toFixed(1)] };
+      for (let i = 1; i < P.n; i++) res.legsClear.push(OCC.clear(P.x[i - 1], P.z[i - 1], P.x[i], P.z[i]));
+      // standing at the start he is over tt_lost away after (tt_lost - tt_start) / tt_pace s; tt_lost_t later it cuts back to the start
+      const cutT = (pv('tt_lost') - pv('tt_start')) / pv('tt_pace') + pv('tt_lost_t');
+      return { pass: res.open === 'spotted' && res.walled === null && res.side === null && res.legsClear.every(Boolean) && good.o === 'ok' && good.hides >= route.looks.length && bad.o === 'spotted'
+        && still.o === 'cut' && near(still.t, cutT, 0.5) && near(still.piece.s, pv('tt_start'), 1e-6) && pv('tt_near') < pv('tt_start') && pv('tt_start') < pv('tt_far') && pv('tt_far') < pv('tt_lost')
+        && pv('tt_lost') <= pv('witness_r') && pv('tt_cue') * pv('run_speed') > 4 && pv('feast_crowd_k') > 1, info: res };
+    },
+  },
+  {
+    name: 'pieces_record', tag: 'F', covers: ['rec_ear', 'rec_line_s', 'rec_wait', 'rec_late', 'rec_glance_t', 'rec_glance_d', 'statue_h'],
+    run() {
+      const full = playRecord('full'), late = playRecord('late'), broken = playRecord('broken'), lines = Object.values(SCENES.m04_meeting.nodes).filter((n) => n.line && n.who !== 'lena').length;
+      const plan = meetingPlan(WALL), talk = meetingTalk();
+      // standing still in a glance's cone while recording: seen, broken off
+      const P = createRecord(plan, talk), spot = { x: plan.centre.x + plan.back.x * 6, z: plan.centre.z + plan.back.z * 6 }; let seen = false, o = null;
+      for (let t = 0; t < 200 && !o; t += DT) { o = P.step(DT, spot, true, () => true); seen = seen || P.seen; }
+      const res = { talk, lines, full: [full.o, +(full.t || 0).toFixed(1)], late: late.o, broken: broken.o, open: [o, seen], glances: Math.floor(talk / pv('rec_glance_t')) };
+      // the talk ends rec_wait + its lines in; a recording from the start, dodging the glances, is the whole of it
+      return { pass: talk === lines * pv('rec_line_s') && lines === 11 && full.o === 'full' && near(full.t, pv('rec_wait') + talk, DT * 2) && late.o === 'half' && broken.o === 'half' && o === 'half' && seen
+        && res.glances >= 2 && pv('rec_ear') < pv('witness_r') && pv('statue_h') > pv('shoulder_h'), info: res };
+    },
+  },
+  {
+    name: 'pieces_bot_m03_m04', tag: 'F',
+    run() {
+      // m03 twice (by sea after a lost fight and a crash; by road after being caught), m04 twice (spotted; recorded)
+      const runs = {};
+      for (const [k, boat, ledger, want] of [['sea', true, /Take the whole/, { cold_store: 'retry', escape: ['crash', 'good'], tail_tonino: 'bad' }], ['road', false, /tip the tubs/, { cold_store: 'good', escape: ['slow', 'good'], tail_tonino: 'good', record: 'full' }]]) {
+        const S = createState(), seen = {}, choose = m03Chooser(boat, ledger), hooks = { choose, stub: stubHook(want, seen, choose) };
+        playMission(S, 'm03', hooks);
+        const inside = S.log.filter((e) => e.scene === 'm03_inside' && e.kind === 'end').length, m03 = { done: !!S.flags.m03_done, boat: !!S.flags.m03_escaped_boat, scooter: !!S.flags.m03_escaped_scooter, inside, ledger: !!S.evidence.cold_ledger, photos: !!S.evidence.mussel_photos, patrol: S.log.some((e) => e.scene === 'm03_patrol') };
+        playMission(S, 'm04', hooks);
+        const m04 = { done: !!S.flags.m04_done, spotted: !!S.flags.m04_spotted, recorded: !!S.flags.m04_recorded, recording: !!S.evidence.feast_recording, meeting: S.log.some((e) => e.scene === 'm04_meeting'), spottedScene: S.log.some((e) => e.scene === 'm04_spotted') };
+        runs[k] = { seen, m03, m04 };
+      }
+      const A = runs.sea, B = runs.road;
+      const pass = A.m03.done && A.m03.boat && !A.m03.scooter && A.m03.inside === 1 && A.m03.ledger && A.m03.photos && A.m03.patrol && A.seen.cold_store.join() === 'caught,ok' && A.seen.escape.join() === 'crashed,ok'
+        && B.m03.done && B.m03.scooter && !B.m03.boat && B.m03.inside === 1 && !B.m03.patrol && B.seen.cold_store.join() === 'ok' && B.seen.escape.join() === 'crashed,ok'
+        && A.m04.done && A.m04.spotted && !A.m04.recorded && A.seen.tail_tonino.join() === 'spotted' && !A.seen.record && A.m04.spottedScene && !A.m04.meeting
+        && B.m04.done && !B.m04.spotted && B.m04.recorded && B.m04.recording && B.seen.tail_tonino.join() === 'ok' && B.seen.record.join() === 'full' && B.m04.meeting && !B.m04.spottedScene;
+      return { pass, info: runs };
+    },
+  },
+  {
+    name: 'pieces_save_load_m03_m04', tag: 'F',
+    run() {
+      // a save in the middle of each new piece: the load restarts it at its checkpoint (the clock full, the start, the first corner, before the talk)
+      const route = toninoRoute(WALL), plan = meetingPlan(WALL), st = boatStations(DRESSING);
+      const makers = { cold_store: () => createColdStore(CELLA), escape: () => createEscape('boat', st.rhib), tail_tonino: () => createTailFoot(route), record: () => createRecord(plan, meetingTalk()) };
+      const mid = { cold_store: (p) => p.step(DT, p.plan.spots.tubs, true, null, null), escape: (p) => p.step(DT, st.start, null, false), tail_tonino: (p) => p.step(DT, p.checkpoint, () => false), record: (p) => p.step(DT, plan.centre, false, () => false) };
+      const res = {};
+      for (const name of Object.keys(makers)) {
+        const r = createRunner(makers); r.start(name, '1');
+        for (let i = 0; i < 600; i++) mid[name](r.piece);
+        const before = JSON.stringify({ left: r.piece.left, t: r.piece.t, s: r.piece.s, held: r.piece.held });
+        const saved = JSON.parse(JSON.stringify(r.save())), r2 = createRunner(makers); r2.load(saved); const p = r2.start(saved.name, saved.ref);
+        res[name] = { saved, resumed: p.resumed, before, after: { left: p.left, t: p.t, s: p.s, li: p.li, n: p.n } };
+      }
+      const S = createState(); begin(S, 'm03');
+      for (let g = 0; g < 10; g++) { const q = pending(S)[0]; if (!q || q.beat.stub) break; complete(S, q.ref, playScene(S, q.beat.scene, () => 0)); }
+      const ref = pending(S)[0].ref, S2 = restore(JSON.parse(JSON.stringify(snapshot(S)))), ref2 = pending(S2)[0];
+      const pass = Object.values(res).every((x) => x.resumed && x.saved.ref === '1') && res.cold_store.after.left === pv('cold_clock') * 60 && res.cold_store.after.n === 0
+        && res.escape.after.t === 0 && res.tail_tonino.after.s === pv('tt_start') && res.tail_tonino.after.li === 0 && res.record.after.t === 0 && JSON.parse(res.cold_store.before).left < pv('cold_clock') * 60
+        && ref2.ref === ref && ref2.beat.stub === 'cold_store';
+      return { pass, info: res };
     },
   },
 ];

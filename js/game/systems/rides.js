@@ -178,7 +178,7 @@ export async function create(ctx) {
     if (!plan) { R.plan = null; R.pilot = null; return; }
     let p = plan;
     if (plan.chase) { R.chaseOf = plan.chase; p = { ...plan, chase: R.tgt }; } else if (plan.flee) { R.chaseOf = plan.flee; p = { ...plan, flee: R.tgt }; } else R.chaseOf = null;
-    R.plan = plan; R.pilot = createPilot(R.kind, p, R.kind === 'scooter' ? { roads: isl.roads } : { depth, draft: R.spec.draft, limit: (x, z) => zones.at(x, z).kn });
+    R.plan = plan; R.pilot = createPilot(R.kind, p, R.kind === 'scooter' ? { roads: isl.roads } : { depth, draft: R.spec.draft, limit: (x, z) => (plan.chase && plan.hurry ? 99 : zones.at(x, z).kn) });   // a chaser in a hurry ignores the speed zones (systems/setpieces.js)
     if (R.kind === 'boat') R.sim.moored = false; else R.sim.ridden = true;
     if (!R.rider) { R.rider = { pending: true }; aiRider(R).then((who) => { if (R.rider && R.rider.pending) R.rider = who; else { scene.remove(who.look.root); who.walker.free(); } }).catch((e) => { console.warn('rides: AI rider', e); R.rider = null; }); }
   }
@@ -258,6 +258,9 @@ export async function create(ctx) {
   ctx.rideOf = (L) => (L && L.ride) || null; ctx.seaZone = (x, z) => zones.at(x, z);
   ctx.mountOf = (L) => { if (!L) return { kind: null, colour: null, id: null }; if (L.car) return { kind: 'car', colour: (L.car.spec.look && L.car.spec.look.paint) ?? null, id: ctx.cars.indexOf(L.car) }; if (L.ride) return { kind: L.ride.kind, colour: L.ride.colour, id: L.ride.id }; return { kind: null, colour: null, id: null }; };
   ctx.rideNear = rideNear; ctx.mount = mount; ctx.dismount = (L) => dismount(L);
+  // for set pieces (systems/setpieces.js): put a ride at a checkpoint; end a pilot and send its AI rider home
+  ctx.placeRide = (R, x, z, yaw) => { unpackRide(R, { x, z, yaw, moored: true }); R.event = 0; const y = R.kind === 'scooter' ? standY(x, z) : R.sim.heave; if (R.kind === 'scooter') { R.pos.y = y; R.sim.ridden = false; } R.pos.x = x; R.pos.z = z; R.body.place(x, y, z, yaw); snap(R); };
+  ctx.unpilot = (R) => { if (!R) return; const who = R.rider; pilot(R, null); if (who && who.ai) { R.rider = null; scene.remove(who.look.root); who.walker.free(); } else if (who && who.pending) R.rider = null; };
   ctx.expose({ rides, ridesView: RV, rideNear: () => rideNear(ctx.lead()), mountRide: () => { const n = rideNear(ctx.lead()); return n ? mount(ctx.lead(), n) : false; }, dismountRide: () => dismount(ctx.lead()), seaZone: (x, z) => ({ ...zones.at(x, z) }), pilotRide: pilot });
 
   // ---- step: inputs, pilots, the models; physics: the bodies; post: read back, collisions ----
