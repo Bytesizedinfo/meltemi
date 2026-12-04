@@ -3,7 +3,8 @@
 // (one trimesh per chunk in the default group: walkers stand on them, wheel rays see them); the breakwater's crown
 // wall, bollards, benches, tables, kiosks, ticket booths, the shelter, lamp posts, quay trees, light towers and moored
 // boats are obstacles in the buildings'
-// group (walkers and car bodies stop at them, wheel rays pass through), as are the parapets along the cliff roads.
+// group (walkers and car bodies stop at them, wheel rays pass through), as are the parapets along the cliff roads and the
+// boxes the story's places carry (it.col: walls, the church front, the bars, the cold store; Cella 3's slip is a deck).
 //   const dc = createDressingColliders(RAPIER, world, D, radius); dc.update(x, z); dc.count()
 import { GROUP_BUILDING } from './buildings.js';
 import { DCHUNK } from '../sim/world/dressing.js';
@@ -18,7 +19,7 @@ export function createDressingColliders(RAPIER, world, D, radius = 1) {
       for (let j = 0; j < C - 1; j++) quad(c, pt(a, j), pt(b, j), pt(b, j + 1), pt(a, j + 1));
       const ka = pt(a, 0), kb = pt(b, 0); quad(c, [ka[0], ka[1] - 0.16, ka[2]], [kb[0], kb[1] - 0.16, kb[2]], kb, ka); } }
   // moles and jetty
-  for (const d of D.decks) { const pt = (a, cc, y) => [d.x + d.ux * a - d.uz * cc, y, d.z + d.uz * a + d.ux * cc], yAt = (a) => (d.kind === 'mole' && a < 15 ? d.y0 + (d.y - d.y0) * a / 15 : d.y) + 0.02;
+  for (const d of D.decks) { const pt = (a, cc, y) => [d.x + d.ux * a - d.uz * cc, y, d.z + d.uz * a + d.ux * cc], yAt = (a) => (d.kind === 'mole' && a < 15 ? d.y0 + (d.y - d.y0) * a / 15 : d.kind === 'slip' ? d.y0 + (d.y - d.y0) * a / d.L : d.y) + 0.02;
     for (let a = 0; a < d.L - 1e-6; a += 5) { const b = Math.min(d.L, a + 5), m = pt((a + b) / 2, 0, 0); quad(at(m[0], m[2]), pt(a, -d.W / 2, yAt(a)), pt(b, -d.W / 2, yAt(b)), pt(b, d.W / 2, yAt(b)), pt(a, d.W / 2, yAt(a))); } }
   // breakwater cap (ground) and crown wall (obstacle)
   { const B = D.bw, [p, q] = B.pts, L = Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) / L, uz = (q[1] - p[1]) / L, pt = (a, cc, y) => [p[0] + ux * a + B.sx * cc, y, p[1] + uz * a + B.sz * cc];
@@ -34,7 +35,9 @@ export function createDressingColliders(RAPIER, world, D, radius = 1) {
   // (pots get no collider: hundreds of tiny shapes would cost more to stream than walkers bumping into them is worth)
   const SH = { bollard: { cyl: [0.15, 0.17] }, bollard30: { cyl: [0.19, 0.2] }, table: { cyl: [0.37, 0.3] }, bench: { box: [0.9, 0.45, 0.25] }, kiosk: { box: [1.3, 1.3, 1.3] }, booth: { box: [1.5, 1.2, 0.9] }, shelter: { box: [3.0, 1.3, 0.1] } };
   for (const it of D.items) { const s = SH[it.t]; if (s) at(it.x, it.z).shapes.push({ ...s, x: it.x, y: it.y + (s.cyl ? s.cyl[0] : s.box[1]), z: it.z, yaw: it.yaw });
-    else if (it.t === 'tree') at(it.x, it.z).shapes.push({ cyl: [it.h * 0.31, 0.17], x: it.x, y: it.y + it.h * 0.31, z: it.z, yaw: 0 }); }
+    else if (it.t === 'tree') at(it.x, it.z).shapes.push({ cyl: [it.h * 0.31, 0.17], x: it.x, y: it.y + it.h * 0.31, z: it.z, yaw: 0 });
+    // the story's places carry their own boxes [hx, hy, hz, ox, oy, oz] in the item's frame (walls, the church front, the bars, the shed)
+    if (it.col) { const c = Math.cos(it.yaw), sn = Math.sin(it.yaw); for (const [hx, hy, hz, ox, oy, oz] of it.col) at(it.x, it.z).shapes.push({ box: [hx, hy, hz], x: it.x + ox * c + oz * sn, y: it.y + oy, z: it.z - ox * sn + oz * c, yaw: it.yaw }); } }
   for (const run of D.walls) for (let i = 0; i < run.length - 1; i++) { const [ax, az, at2, ab] = run[i], [bx, bz, bt, bb] = run[i + 1], y0 = Math.min(ab, bb), y1 = Math.max(at2, bt);
     at((ax + bx) / 2, (az + bz) / 2).shapes.push({ box: [Math.hypot(bx - ax, bz - az) / 2 + 0.05, (y1 - y0) / 2, 0.225], x: (ax + bx) / 2, y: (y0 + y1) / 2, z: (az + bz) / 2, yaw: Math.atan2(-(bz - az), bx - ax) }); }
   for (const l of D.lamps) at(l.x, l.z).shapes.push({ cyl: [l.h / 2, 0.1], x: l.x, y: l.y + l.h / 2, z: l.z, yaw: 0 });

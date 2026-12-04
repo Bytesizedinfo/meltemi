@@ -1,0 +1,401 @@
+// The story's places (docs/story-bible.md 1.1 and section 4, missions 1 to 4): where each named place stands in the
+// world, snapped to a real building's door or to open ground near the bible's coordinate (data/dialogue/state.js
+// FEATURES), what the set dressing draws there, and the three rooms behind their doors. Pure module (Node, browser).
+// buildDressing (js/sim/world/dressing.js) calls it last, so the result is baked in data/dressing.js:
+//   const { places, rooms } = placeStory(isl, buildings, D, surfaceAt)
+//       adds the exteriors to D (items, plants, seats, obstacles, a stepped flight, a slip) after clearing what the
+//       dressing had put on their ground, and returns:
+//   places[id] = { id, kind, label, zone, built, x, y, z, yaw, stand: { x, y, z, yaw }, b?, entries?: [entry] }
+//       every FEATURES id. x, y, z: the place on walkable ground (in front of the door, the gate, the square);
+//       yaw: the way out of the door (sin yaw, cos yaw); stand: where the cast stand (y given: a balcony stands above
+//       the lane); kind: door | workshop | balcony | church | parapet | bar | garden | store | hut | ground (not built:
+//       the stand is the nearest free ground, as the cast placed it before); b: the building used
+//   entry = { x, y, z, yaw, w, room, out: { x, y, z, yaw } }  a door into a room: its middle on the facade, the
+//       outward yaw, its width; out: where a lead leaving the room through it stands
+//   rooms[id] = { id, place, label, x, y, z, yaw, w, d, h, b, doors: [{ x, z, w, entry }], win: [...], kit: [...] }
+//       a box w (local x) by d (local z) by h, floor at y, centre x, z, turned by yaw like an item (local +z goes to
+//       (sin yaw, cos yaw)); doors on its walls (local x, z on the wall line; entry: the place entry they lead to);
+//       win: openings [{ wall: 'n'|'s'|'e'|'w', at, w, y0, y1 }]; kit: furniture [{ k, x, y, z, yaw, w, h, d, col? }]
+//   const P = placeIndex(places, rooms)   -> { get(id), list, rooms, room(id), floorAt(x, z), roomAt(x, y, z),
+//       toLocal(room, x, z, out), toWorld(room, lx, lz, out), nearest(x, z, r) }  (no allocation in the queries)
+// Rooms stand inside their buildings at their real floors (the archive on the palazzo's first floor, its window onto
+// the lane through the facade), so the town around them stays as it is; js/game/systems/interiors.js switches the
+// building's collider off while a lead is inside.
+import { register, S, C, pv } from '../params.js';
+import { footprintIndex } from './flora.js';
+import { FEATURES } from '../../../data/dialogue/state.js';
+
+register({
+  pl_dm236: { t: 'DM 14 giugno 1989 n. 236 (Italian accessibility rules), read in the PDF: art. 8.1.1 the access door of every building and dwelling at least 80 cm clear, other doors at least 75 cm, single leaves preferably no wider than 120 cm; art. 8.1.8 balcony and terrace parapets at least 100 cm high', u: 'https://www.unipr.it/sites/default/files/2026-01/DM%2014%20giugno%201989%20n.%20236%20Barriere%20architettoniche.pdf' },
+  pl_dm1975: { t: 'D.M. 5 luglio 1975 (Italian housing hygiene rules) art. 1: habitable rooms at least 2.70 m clear height, corridors, bathrooms and storerooms 2.40 m', u: 'https://www.bosettiegatti.eu/info/norme/statali/1975_dm_05_07.htm' },
+  pl_lemon: { t: 'Limone di Sorrento PGI rules (copy): about 850 trees per hectare under pergolas on chestnut poles at least 3 m high (search summary in the research report)', u: 'https://www.italiaatavola.net/images/contenutiarticoli/disciplinare-limone-sorrento.pdf' },
+  pl_procida_land: { t: 'Comune di Procida, Relazione paesaggistica, Marina Corricella: the island covered by citrus groves and vineyards, intensively cultivated (no wall heights given)', u: 'https://va.mite.gov.it/File/Documento/458159' },
+  pl_misteri: { t: 'ICCD heritage record of the Procida Good Friday Misteri: hand-built floats of wood, fabric and papier-mache carried by young men (no float sizes given)', u: 'https://sigecweb.beniculturali.it/sigec/item/print/ICCD15407588' },
+  pl_slipway: { t: 'Wikipedia, Slipway: a ramp on the shore by which boats are moved to and from the water (no gradient given)', u: 'https://en.wikipedia.org/wiki/Slipway' },
+}, {
+  pl_door_w: S([0.80, 0.75, 1.20], 'm', 'pl_dm236', 'clear width of a building\'s access door and of other doors (minima); the widest single leaf'),
+  pl_parapet: S(1.00, 'm', 'pl_dm236', 'art. 8.1.8: balcony and terrace parapets at least 100 cm (the Corricella parapet, Marta\'s rail)'),
+  pl_room_h: S([2.70, 2.40], 'm', 'pl_dm1975', 'clear height of habitable rooms (the archive, the back room) and of storerooms'),
+  pl_lemon_grid: S(3.4, 'm', 'pl_lemon', 'derived: 850 trees a hectare on a square grid'),
+  pl_lemon_h: C(2.6, 'm', 'pl_lemon', 'ESTIMATE: a garden lemon kept under the 3 m pergola height', [2.0, 3.0]),
+  pl_garden_wall: C(2.2, 'm', 'pl_procida_land', 'ESTIMATE: the wall round a walled town garden (no measured height found)', [1.8, 3.0]),
+  pl_float_door: C(2.8, 'm', 'pl_misteri', 'ESTIMATE: clear width of the float workshop\'s double door, wider than a carried float', [2.4, 3.5]),
+  pl_cell_w: C(5.0, 'm', 'pl_dm1975', 'ESTIMATE: frontage of one cell of the quay cold store', [4.0, 6.0]),
+  pl_cell_d: C(6.0, 'm', 'pl_dm1975', 'ESTIMATE: depth of one cell of the quay cold store', [5.0, 8.0]),
+  pl_slip_grade: C(0.14, '', 'pl_slipway', 'ESTIMATE: slope of the small-craft slip at Cella 3, about 1 in 7', [0.08, 0.2]),
+  pl_bar_w: C(4.6, 'm', 'dr_napoli_dehors', 'ESTIMATE: frontage of a pavilion bar on the promenade (the canone rules govern kiosks on public ground but give no size)', [3.5, 6.0]),
+});
+
+const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
+// short names for the HUD (the street chip shows them near the place)
+export const PLACE_LABELS = {
+  ferry_mole: 'Ferry mole', ferry_ramp: 'Ferry ramp', ticket_booths: 'Ticket booths', breakwater: 'Breakwater', old_jetty: 'Molo Vecchio', lee_mole: 'Lee mole',
+  cold_stores: 'Cold stores', piazza_marina: 'Piazza Marina', tano_bar: 'Bar Tano', marisa_bar: 'Pasticceria Marisa', nico_hut: "Nico's hire hut",
+  workshop: 'Float workshop', abbey: 'San Michele', corricella_wall: 'Corricella parapet', corricella_landing: 'Corricella landing', teresa_house: "Teresa's house",
+  marta_balcony: "Signora Marta's balcony", lets: 'The lets', town_hall: 'Municipio', station: 'Carabinieri', aldo_house: "Aldo's lemon garden",
+  assunta_house: "Nonna Assunta's", chiaia_beach: 'Chiaia beach', valli_villa: 'Villa on Poggio Chiaia', punta_est_cave: 'Punta Est cave', capo_faro: 'Capo Faro',
+};
+export const ROOM_LABELS = { archive: 'The archive', townhall_back: 'Town hall back room', cella3: 'Cella 3' };
+
+export function placeStory(isl, buildings, D, surfaceAt) {
+  const inB = footprintIndex(buildings), places = {}, rooms = {};
+  const surf = (x, z) => { const s = surfaceAt(D, x, z); return s !== null ? s : isl.height(x, z); };
+  const carr = (x, z) => { const r = isl.road(x, z); return r ? r.excess : Infinity; };
+  const onDisc = (x, z, m = 0) => isl.junctions.some((J) => Math.hypot(J.x - x, J.z - z) < J.r + m);
+  const byId = new Map(buildings.map((b) => [b.id, b]));
+  const mine = new Set(), item = (t, x, y, z, yaw, extra = {}) => { const o = { t, x: r2(x), y: r2(y), z: r2(z), yaw: r3(yaw), ...extra }; D.items.push(o); mine.add(o); return o; };
+  const box = (x, z, hx, hz, yaw) => D.obstacles.push({ x: r2(x), z: r2(z), hx: r2(hx), hz: r2(hz), yaw: r3(yaw) });
+  const plant = (t, x, y, z, w, h, d) => D.plants.push({ t, x: r2(x), y: r2(y), z: r2(z), yaw: r2(Math.abs(Math.sin(x * 12.9 + z * 78.2)) * 6.28), w: r2(w), h: r2(h), d: r2(d) });
+  // a building's frame: W(u, v) to the world; front (v = d/2) faces (s, c)
+  const frame = (b) => { const c = Math.cos(b.yaw), s = Math.sin(b.yaw); return { c, s, W: (u, v) => ({ x: b.x + u * c + v * s, z: b.z - u * s + v * c }) }; };
+  // the facade's bays as js/render/facades.js lays them (openings at the bay centres; a door where the street meets the floor)
+  const bays = (b) => { const L = b.w, n = Math.max(1, Math.floor((L - 0.6) / 2.8)), bw = L / n, out = [];
+    for (let k = 0; k < n; k++) { const tc = (k + 0.5) * bw, g = b.hc[3] + (b.hc[2] - b.hc[3]) * tc / L; out.push({ k, n, bw, u: -L / 2 + tc, g, rise: b.floor0 - g }); } return out; };
+  // the ground in front of a facade point: clear of buildings and junctions, on land, near the door's level
+  const clearIn = (x, z, nx, nz, tx, tz, g, depth, half) => { let ex0 = Infinity;
+    for (let e = 0.4; e <= depth + 1e-6; e += 0.6) for (const l of [-half, 0, half]) { const px = x + nx * e + tx * l, pz = z + nz * e + tz * l;
+      if (inB(px, pz, 0.15) || isl.natural(px, pz) < 0.3 || onDisc(px, pz) || Math.abs(isl.height(px, pz) - g) > 0.5 + 0.2 * e) return null; if (e < 0.5) ex0 = Math.min(ex0, carr(px, pz)); }
+    return { ex0 }; };
+  // a door on a building's front: { b, bay, x, z, g, yaw, nx, nz, tx, tz, ex0 } (tx, tz along the facade, +u)
+  const doorOf = (b, bay) => { const F = frame(b), p = F.W(bay.u, b.d / 2); return { b, bay, x: p.x, z: p.z, g: bay.g, f0: b.floor0, yaw: b.yaw, nx: F.s, nz: F.c, tx: F.c, tz: -F.s }; };
+  function doors(id, { maxD = 40, ok = () => true, depth = 2.6, half = 0.8, minEx = -Infinity }) {
+    const f = FEATURES[id], out = [];
+    for (const b of buildings) {
+      if (b.kind === 'shed' || !(b.open & 1) || !ok(b)) continue;
+      if (Math.hypot(b.x - f.x, b.z - f.z) > maxD + Math.hypot(b.w, b.d)) continue;
+      for (const bay of bays(b)) { if (bay.rise > 0.45 || bay.rise < -0.05) continue; const d = doorOf(b, bay), dist = Math.hypot(d.x - f.x, d.z - f.z); if (dist > maxD) continue;
+        const c = clearIn(d.x, d.z, d.nx, d.nz, d.tx, d.tz, bay.g, depth, half); if (!c || c.ex0 < minEx) continue; out.push({ ...d, ex0: c.ex0, dist }); }
+    }
+    return out.sort((a, b) => a.dist - b.dist);
+  }
+  const at = (d, out, along = 0) => ({ x: d.x + d.nx * out + d.tx * along, z: d.z + d.nz * out + d.tz * along });
+  const spot = (p, yaw) => ({ x: r2(p.x), y: r2(surf(p.x, p.z)), z: r2(p.z), yaw: r3(yaw) });
+  // an item on a facade: anchored 2 cm out at the ground there; f0 (the door's floor) and y1 / fy heights above that
+  // ground (y1 given above the floor)
+  const facadeItem = (t, d, along, extra) => { const p = at(d, 0.02, along), y = surf(p.x, p.z), o = { ...extra, f0: r2(d.f0 - y) };
+    if (o.y1 !== undefined) o.y1 = r2(d.f0 - y + o.y1); if (o.fy !== undefined) o.fy = r2(o.fy - y); return item(t, p.x, y, p.z, d.yaw, o); };
+  const put = (id, kind, pos, yaw, stand, extra = {}) => { places[id] = { id, kind, label: PLACE_LABELS[id] || id, zone: FEATURES[id].zone, built: true, ...spot(pos, yaw), yaw: r3(yaw), stand, ...extra }; return places[id]; };
+
+  // ---- clearing what the dressing put where a place now stands (an oriented box; furniture sets go whole) ----
+  const RAD = { table: 0.9, chair: 0.3, umbrella: 1.5, lantern: 0.1, bench: 0.9, pot: 0.2, potbig: 0.2, tree: 0.6, bollard: 0.2, bollard30: 0.2, kiosk: 1.5, sign: 0.3 };
+  function clearBox(cx, cz, yaw, hx, hz) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), inside = (x, z, m) => { const dx = x - cx, dz = z - cz, u = dx * c - dz * s, v = dx * s + dz * c; return Math.abs(u) <= hx + m && Math.abs(v) <= hz + m; };
+    const gone = D.items.filter((it) => !mine.has(it) && !it.hut && inside(it.x, it.z, RAD[it.t] ?? 0.3));
+    for (const t of gone.filter((it) => it.t === 'table')) for (const it of D.items) if (['chair', 'lantern', 'umbrella'].includes(it.t) && Math.hypot(it.x - t.x, it.z - t.z) < 1.05 && !gone.includes(it) && !mine.has(it)) gone.push(it);
+    const near = (x, z, list, r) => list.some((it) => Math.hypot(it.x - x, it.z - z) < r);
+    const trees = gone.filter((it) => it.t === 'tree'), pots = gone.filter((it) => it.t === 'pot' || it.t === 'potbig'), benches = gone.filter((it) => it.t === 'bench'), chairs = gone.filter((it) => it.t === 'chair');
+    D.items = D.items.filter((it) => !gone.includes(it));
+    D.plants = D.plants.filter((p) => !(p.t === 'tree' && near(p.x, p.z, trees, 2.6)) && !(p.t === 'pot' && near(p.x, p.z, pots, 0.3)) && !inside(p.x, p.z, 0.2));
+    D.seats = D.seats.filter((st) => !near(st.x, st.z, benches, 1.0) && !near(st.x, st.z, chairs, 0.05) && !inside(st.x, st.z, 0));
+    const lampsGone = D.lamps.filter((l) => l.kind === 'promenade' && inside(l.x, l.z, 0.4)); D.lamps = D.lamps.filter((l) => !lampsGone.includes(l));
+    D.obstacles = D.obstacles.filter((o) => o.edge || o.boat ? true : !(inside(o.x, o.z, 0) || near(o.x, o.z, gone, 0.06) || near(o.x, o.z, lampsGone, 0.06)));
+    const boatsGone = D.boats.filter((bt) => inside(bt.x, bt.z, bt.L / 2 + 1)); D.boats = D.boats.filter((bt) => !boatsGone.includes(bt));
+    D.obstacles = D.obstacles.filter((o) => !(o.boat && near(o.x, o.z, boatsGone, 0.06)));
+    D.bays = D.bays.filter((b) => !inside(b.x, b.z, b.l / 2)); D.stops = D.stops.filter((b) => !inside(b.x, b.z, b.l / 2));
+    D.laundry = D.laundry.filter((l) => !inside(l.a[0], l.a[2], 0.5) && !inside(l.b[0], l.b[2], 0.5));
+  }
+  // a wall of segments along points [x, z]: items 'pwall' (drawn and collided as boxes) and walkers' obstacles
+  function wallRun(pts, h, w, kind) {
+    for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.2) continue;
+      for (let k = 0, n = Math.ceil(L / 2.2); k < n; k++) { const t0 = k / n, t1 = (k + 1) / n, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, l = L / n;
+        const g = surf(mx, mz), lo = Math.min(surf(x0, z0), surf(x1, z1), g), yaw = Math.atan2(-(z1 - z0), x1 - x0);   // local x along the wall
+        item('pwall', mx, g, mz, yaw, { L: r2(l + 0.02), h: r2(h), w: r2(w), base: r2(lo - g - 0.4), kind, col: [[r2(l / 2), r2((h - (lo - g - 0.4)) / 2), r2(w / 2), 0, r2((h + (lo - g - 0.4)) / 2), 0]] });
+        box(mx, mz, l / 2 + 0.05, w / 2 + 0.05, yaw); } }
+  }
+
+  // ================= Terra Alta =================
+  // ---- Teresa's house: a door on a lane with room for her pots (no shop front), and the seamstress's sign ----
+  { const d = doors('teresa_house', { maxD: 32, ok: (b) => !b.shops && b.floors >= 2, minEx: 0.45 })[0];
+    if (d) { const yaw = d.yaw, b = d.b;
+      clearBox(d.x + d.nx * 1.2, d.z + d.nz * 1.2, yaw, 1.6, 1.2);
+      facadeItem('pdoor', d, 0, { w: pv('pl_door_w')[0] + 0.15, h: 2.3, style: 'house', b: b.id });
+      for (const [o, big] of [[-0.95, true], [0.95, true], [1.4, false]]) { const p = at(d, 0.22, o), [dd, hh] = big ? [pv('pot_sizes')[2], pv('pot_sizes')[3]] : [pv('pot_sizes')[0], pv('pot_sizes')[1]], gy = surf(p.x, p.z);
+        item(big ? 'potbig' : 'pot', p.x, gy, p.z, o * 2.1); const gg = dd * 1.3; plant('pot', p.x, gy + hh + gg * 0.32, p.z, gg * 0.55, gg * 0.5, gg * 0.55); }
+      facadeItem('psign', d, -0.75, { text: 'SARTORIA', hang: true, y1: 2.75, w: 0.72, bg: '#efe6cf', fg: '#7a2e3a', icon: 'scissors' });
+      const st = at(d, 1.3, 0.9);
+      put('teresa_house', 'door', at(d, 0.9), yaw, spot(st, yaw), { b: b.id }); } }
+
+  // ---- the float workshop: the widest residential front within reach, the float's double door open on the lane and a
+  // street door beside it to the stairs; the archive is on its first floor ----
+  let shop = null;
+  { const cand = doors('workshop', { maxD: 36, ok: (b) => !b.shops && b.floors >= 3 && b.w >= 9, depth: 2.4, half: 1.2 });
+    const best = new Map(); for (const d of cand) { const s = d.dist - 1.5 * d.b.w; if (!best.has(d.b.id) || best.get(d.b.id).s > s) best.set(d.b.id, { s, d }); }
+    let pick = null; for (const { s, d } of best.values()) { const bb = cand.filter((q) => q.b === d.b); const mid = bb.slice().sort((p, q) => Math.abs(p.bay.u) - Math.abs(q.bay.u) || p.dist - q.dist)[0], side = bb.filter((q) => Math.abs(q.bay.k - mid.bay.k) === 1).sort((p, q) => p.dist - q.dist)[0];
+      if (mid && side && (!pick || s < pick.s)) pick = { s, wide: mid, door: side }; }
+    if (pick) { const { wide, door } = pick, b = wide.b, yaw = b.yaw; shop = { b, wide, door };
+      clearBox(wide.x + wide.nx * 1.2, wide.z + wide.nz * 1.2, yaw, b.w / 2, 1.3);
+      const W = pv('pl_float_door');
+      facadeItem('pportal', wide, 0, { w: W, h: 3.1, col: [[0.2, 1.7, 0.36, -(W / 2 + 0.2), 1.7, 0.36], [0.2, 1.7, 0.36, W / 2 + 0.2, 1.7, 0.36]] });
+      facadeItem('pdoor', door, 0, { w: pv('pl_door_w')[0] + 0.1, h: 2.25, style: 'stair', b: b.id });
+      const st = at(wide, 1.6, (door.bay.u - wide.bay.u) > 0 ? -1.8 : 1.8);
+      put('workshop', 'workshop', at(door, 0.9), yaw, spot(st, yaw), { b: b.id }); } }
+
+  // ---- Signora Marta's balcony: on the house across the lane from the workshop's door, at the first floor ----
+  // (the house whose front faces the workshop's across the lane, the bay nearest the line out of the float's door)
+  if (shop) { const P = shop.wide; let hit = null;
+    for (const o of buildings) { if (o === shop.b || o.kind === 'shed' || !(o.open & 1) || o.floors < 2) continue; const F = frame(o); if (F.s * P.nx + F.c * P.nz > -0.8) continue;
+      for (const bay of bays(o)) { const d = doorOf(o, bay), along = (d.x - P.x) * P.nx + (d.z - P.z) * P.nz, side = Math.abs((d.x - P.x) * P.tx + (d.z - P.z) * P.tz);
+        if (along < 3 || along > 11 || side > 7) continue; if (!hit || side + along * 0.3 < hit.score) hit = { o, bay, score: side + along * 0.3 }; } }
+    if (hit) { const o = hit.o, bay = hit.bay, d = doorOf(o, bay), yaw = o.yaw, fy = o.floor0 + o.gh;
+      facadeItem('pbalc', d, 0, { fy, w: 2.1, dp: 0.95, rail: pv('pl_parapet') });
+      const below = at(d, 1.7), st = at(d, 0.5);
+      put('marta_balcony', 'balcony', below, yaw, { x: r2(st.x), y: r2(fy + 0.14), z: r2(st.z), yaw: r3(yaw) }, { b: o.id }); } }
+
+  // ---- San Michele: a plain church front (a cross, no name) built against the house side near the bible's point with the
+  // most open ground before it (a square: no buildings for 10 m and more, no street within 4 m), with its steps down to the
+  // square (DM 236 risers and treads) ----
+  { const f = FEATURES.abbey; let best = null;
+    for (const b of buildings) { if (b.kind === 'shed' || Math.hypot(b.x - f.x, b.z - f.z) > 30) continue; const F = frame(b);
+      for (const [bit, nu, nv, len, dep] of [[1, 0, 1, b.w, b.d], [2, 1, 0, b.d, b.w], [4, 0, -1, b.w, b.d], [8, -1, 0, b.d, b.w]]) {
+        if (!(b.open & bit) || len < 6) continue; const cx = b.x + (nu * dep / 2) * F.c + (nv * dep / 2) * F.s, cz = b.z - (nu * dep / 2) * F.s + (nv * dep / 2) * F.c, nx = nu * F.c + nv * F.s, nz = -nu * F.s + nv * F.c;
+        const dist = Math.hypot(f.x - cx, f.z - cz); if (dist > 20) continue;
+        let depth = 0, road = false; for (let e = 0.5; e <= 20 && !road; e += 0.5) { let ok = true; for (let l = -len * 0.4; l <= len * 0.4 + 1e-6; l += len * 0.2) { const px = cx + nx * e - nz * l, pz = cz + nz * e + nx * l; if (inB(px, pz, 0.3) || isl.natural(px, pz) < 0.5) ok = false; if (e < 4 && carr(px, pz) < 0.3) road = true; } if (!ok) break; depth = e; }
+        const score = depth - dist / 4; if (!road && depth >= 10 && (!best || score > best.score)) best = { b, cx, cz, nx, nz, len, dist, score, yaw: Math.atan2(nx, nz) }; } }
+    if (best) { const { b, cx, cz, nx, nz, len, yaw } = best, tx = nz, tz = -nx, W = Math.min(12, Math.max(8.5, len + 1.2)), dp = 1.0;
+      clearBox(cx + nx * 3, cz + nz * 3, yaw, W / 2 + 0.5, 3.2);
+      // the steps: three risers of the 2a + p rule up to a landing at the portal
+      const [bl0, bl1] = pv('stair_blondel'), riser = 0.16, tread = r2((bl0 + bl1) / 2 - 2 * riser), Wst = 3.2, land = 0.9, Ls = 3 * tread + land;
+      const face = { x: cx + nx * (dp + 0.05), z: cz + nz * (dp + 0.05) }, a = { x: face.x + nx * Ls, z: face.z + nz * Ls };
+      let ya = -Infinity, lo = Infinity; for (let s = 0; s <= Ls + 1e-6; s += 0.25) for (let l = -Wst / 2; l <= Wst / 2 + 1e-6; l += Wst / 4) { const h = isl.height(a.x - nx * s + tx * l, a.z - nz * s + tz * l); if (s <= tread) ya = Math.max(ya, h); lo = Math.min(lo, h); }
+      for (let s = 0; s <= Ls; s += 0.25) for (let l = -Wst / 2; l <= Wst / 2 + 1e-6; l += Wst / 4) { const k = Math.min(3, Math.floor(s / tread)); ya = Math.max(ya, isl.height(a.x - nx * s + tx * l, a.z - nz * s + tz * l) - k * riser); }
+      const treads = [0, 1, 2].map((k) => [r2(k * tread), r2((k + 1) * tread), r3(ya + k * riser), r2(lo - 0.35)]); treads.push([r2(3 * tread), r2(Ls), r3(ya + 3 * riser), r2(lo - 0.35)]);
+      D.steps.push({ a: { x: r2(a.x), y: r3(ya), z: r2(a.z) }, b: { x: r2(face.x), y: r3(ya + 3 * riser), z: r2(face.z) }, W: Wst, riser, tread, treads });
+      D.paths.push({ kind: 'steps', width: Wst, pts: treads.map(([s0, s1, y]) => ({ x: r2(a.x - nx * (s0 + s1) / 2), y, z: r2(a.z - nz * (s0 + s1) / 2) })) });
+      const g = isl.height(cx + nx * 0.06, cz + nz * 0.06), base = Math.min(lo, ...[-W / 2, 0, W / 2].map((l) => isl.height(cx + nx * 0.5 + tx * l, cz + nz * 0.5 + tz * l)));
+      const Hf = Math.max(11, b.height - g + 0.6);
+      item('pchurch', cx + nx * 0.06, g, cz + nz * 0.06, yaw, { W: r2(W), H: r2(Hf), dp, base: r2(base - g - 0.4), door: r2(ya + 3 * riser - g), col: [[r2(W / 2), r2((Hf - (base - g - 0.4)) / 2), r2(dp / 2), 0, r2((Hf + (base - g - 0.4)) / 2), r2(dp / 2)]] });
+      box(cx + nx * (dp / 2 + 0.05), cz + nz * (dp / 2 + 0.05), W / 2, dp / 2 + 0.05, yaw);
+      const sq = { x: a.x + nx * 2.6, z: a.z + nz * 2.6 }, st = { x: sq.x + tx * 1.4, z: sq.z + tz * 1.4 };
+      put('abbey', 'church', sq, yaw, spot(st, yaw + Math.PI), { b: b.id }); } }
+
+  // ---- the parapet over Corricella: along the plateau's edge either side of the cliff stair's head ----
+  { const f = FEATURES.corricella_wall, route = D.steps.filter((s) => s.route === 1);
+    let head = null; for (const s of route) for (const e of [s.a, s.b]) if (!head || e.y > head.y) head = e;
+    if (head && Math.hypot(head.x - f.x, head.z - f.z) < 40) {
+      const ox = head.x - f.x, oz = head.z - f.z, ol = Math.hypot(ox, oz) || 1, ux = ox / ol, uz = oz / ol, px = -uz, pz = ux;   // out toward the edge, and along it
+      const edge = [];
+      for (let l = -16; l <= 16; l += 1) { const bx = head.x - ux * 10 + px * l, bz = head.z - uz * 10 + pz * l; let prev = isl.height(bx, bz), found = null;
+        for (let t = 0.5; t < 24; t += 0.5) { const x = bx + ux * t, z = bz + uz * t, h = isl.height(x, z); if (inB(x, z, 0.4)) break; if (prev - h > 0.35) { found = { x: x - ux * 0.8, z: z - uz * 0.8, l }; break; } prev = h; }
+        if (found && carr(found.x, found.z) > 0.6 && !inB(found.x, found.z, 0.5)) edge.push(found); }
+      // keep the run nearest the head (consecutive offsets), with a gap where the stair goes down
+      const segD = (s, x, z) => { const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - s.a.x) * dx + (z - s.a.z) * dz) / L2)); return Math.hypot(x - s.a.x - dx * t, z - s.a.z - dz * t); };
+      const nearHead = (p) => route.some((s) => segD(s, p.x, p.z) < s.W / 2 + 1.0), runs = [[]];
+      for (let i = 0; i < edge.length; i++) { const p = edge[i], q = edge[i - 1]; if (nearHead(p) || (q && (Math.abs(p.l - q.l) > 1.01 || Math.hypot(p.x - q.x, p.z - q.z) > 2.6))) { if (runs[runs.length - 1].length) runs.push([]); if (nearHead(p)) continue; } runs[runs.length - 1].push(p); }
+      const keep = runs.filter((r) => r.length >= 3 && r.some((p) => Math.hypot(p.x - head.x, p.z - head.z) < 12));
+      for (const r of keep) { for (let pass = 0; pass < 2; pass++) for (let i = 1; i < r.length - 1; i++) { r[i].x = (r[i - 1].x + 2 * r[i].x + r[i + 1].x) / 4; r[i].z = (r[i - 1].z + 2 * r[i].z + r[i + 1].z) / 4; }
+        clearBox((r[0].x + r[r.length - 1].x) / 2, (r[0].z + r[r.length - 1].z) / 2, Math.atan2(px, pz), 0.8, Math.hypot(r[0].x - r[r.length - 1].x, r[0].z - r[r.length - 1].z) / 2 + 0.5);
+        wallRun(r.map((p) => [p.x, p.z]), pv('pl_parapet'), 0.45, 'parapet'); }
+      const longest = keep.reduce((a, r) => (r.length > a.length ? r : a), keep[0] || []);
+      if (longest.length) { const m = longest[Math.floor(longest.length / 2)], pos = { x: m.x - ux * 1.6, z: m.z - uz * 1.6 }, yaw = Math.atan2(ux, uz);
+        put('corricella_wall', 'parapet', pos, yaw, spot({ x: m.x - ux * 1.1, z: m.z - uz * 1.1 }, yaw)); } } }
+
+  // ================= Marina Grande =================
+  // the promenade at a point: the nearest row, the kerb point, across (u, toward the water) and along (t) it, the
+  // distance e from the kerb and the width E
+  const R = D.prom.rows, NC = D.prom.cols;
+  const promAt = (x, z) => { let bi = 0, bd = Infinity; for (let i = 0; i < R.length; i++) { const r = R[i], mx = (r[0] + r[NC * 3 - 3]) / 2, mz = (r[2] + r[NC * 3 - 1]) / 2, dd = (x - mx) ** 2 + (z - mz) ** 2; if (dd < bd) { bd = dd; bi = i; } }
+    const r = R[bi], kx = r[0], kz = r[2], E = Math.hypot(r[NC * 3 - 3] - kx, r[NC * 3 - 1] - kz), ux = (r[NC * 3 - 3] - kx) / E, uz = (r[NC * 3 - 1] - kz) / E, ra = R[Math.max(0, bi - 1)], rb = R[Math.min(R.length - 1, bi + 1)], tl = Math.hypot(rb[0] - ra[0], rb[2] - ra[2]) || 1;
+    return { i: bi, kx, kz, ux, uz, tx: (rb[0] - ra[0]) / tl, tz: (rb[2] - ra[2]) / tl, E, e: (x - kx) * ux + (z - kz) * uz }; };
+  const promPt = (p, e, along) => ({ x: p.kx + p.ux * e + p.tx * along, z: p.kz + p.uz * e + p.tz * along });
+  const WALK = 10.0;   // metres from the kerb: past the parking bays (1.6 + 5.0) and the walk's lamps
+  // ---- the two bars: a pavilion on the promenade's walk with its counter, awning, name board and tables ----
+  const bar = (id, name, theme) => {
+    const f = FEATURES[id], p0 = promAt(f.x, f.z), Wb = pv('pl_bar_w'), Db = 3.0;
+    const e = Math.max(WALK + Db / 2 + 3.2, Math.min(p0.e, p0.E - 4.6 - Db / 2));   // tables on the walk side, a free strip on the water side
+    if (p0.E < WALK + Db + 7.5) return;
+    const c = promPt(p0, e, 0), yaw = Math.atan2(-p0.ux, -p0.uz);   // the counter faces the kerb (local +z toward it)
+    clearBox(c.x - p0.ux * 1.4, c.z - p0.uz * 1.4, yaw, Wb / 2 + 2.4, Db / 2 + 3.4);
+    const y = surf(c.x, c.z); item('pbar', c.x, y, c.z, yaw, { w: Wb, d: Db, name, theme, col: [[r2(Wb / 2), 1.3, r2(Db / 2), 0, 1.3, 0]] }); box(c.x, c.z, Wb / 2 + 0.1, Db / 2 + 0.1, yaw);
+    // tables in front of the counter (between the walk and the pavilion) and one at each end
+    const [, , , chSeat] = pv('chair_size'), sets = [[-1.4, 2.6], [1.4, 2.6], [-Wb / 2 - 1.3, 0.2], [Wb / 2 + 1.3, 0.2]];
+    for (const [al, out] of sets) { const q = { x: c.x - p0.ux * (Db / 2 + out) + p0.tx * al, z: c.z - p0.uz * (Db / 2 + out) + p0.tz * al }, ty = surf(q.x, q.z);
+      item('table', q.x, ty, q.z, yaw); item('lantern', q.x, ty + pv('table_size')[0], q.z, 0); D.obstacles.push({ x: r2(q.x), z: r2(q.z), r: 0.75 });
+      for (let k = 0; k < 2; k++) { const a = yaw + Math.PI / 2 + k * Math.PI, cx = q.x + Math.sin(a) * 0.62, cz = q.z + Math.cos(a) * 0.62, face = a + Math.PI, cy = surf(cx, cz); item('chair', cx, cy, cz, face); D.seats.push({ x: r2(cx), y: r2(cy + chSeat), z: r2(cz), yaw: r3(face), kind: 'cafe' }); } }
+    const pos = promPt(p0, e - Db / 2 - 1.1, -Wb / 2 + 0.9), st = promPt(p0, e - Db / 2 - 0.7, 0.4);
+    put(id, 'bar', pos, yaw, spot(st, yaw));
+  };
+  bar('marisa_bar', 'PASTICCERIA MARISA', 'marisa');
+  bar('tano_bar', 'BAR TANO', 'tano');
+
+  // ---- the cold stores: a long shed of four cells on the quay, doors to the walk numbered CELLA 1-4, and a slip from
+  // the quay edge into the water behind Cella 3 ----
+  { const f = FEATURES.cold_stores, cw = pv('pl_cell_w'), cd = pv('pl_cell_d'), n = 4, L = n * cw + 0.4, Dd = cd + 0.4, strip = 2.4;
+    let p0 = promAt(f.x, f.z); const i0 = p0.i;
+    for (let k = 1; k < 120 && p0.E < WALK + Dd + strip + 0.5; k++) { const q = R[Math.max(0, Math.min(R.length - 1, i0 + (k % 2 ? (k + 1) / 2 : -k / 2)))]; p0 = promAt((q[0] + q[NC * 3 - 3]) / 2, (q[2] + q[NC * 3 - 1]) / 2); }
+    const e = p0.E - strip - Dd / 2, c = promPt(p0, e, 0), yaw = Math.atan2(-p0.ux, -p0.uz), y = surf(c.x, c.z);   // the doors face the kerb (local +z)
+    clearBox(c.x, c.z, yaw, L / 2 + 1.0, Dd / 2 + strip + 0.3);
+    item('pstore', c.x, y, c.z, yaw, { L: r2(L), d: r2(Dd), h: 3.4, n, cw, slip: 2, col: [[r2(L / 2), 1.9, r2(Dd / 2), 0, 1.9, 0]] }); box(c.x, c.z, L / 2 + 0.1, Dd / 2 + 0.1, yaw);
+    // local x runs along the shed (cell k at x = -L/2 + 0.2 + (k + 0.5) cw); world +x along is (cos yaw, -sin yaw)
+    const ax = Math.cos(yaw), az = -Math.sin(yaw), cellX = (k) => -L / 2 + 0.2 + (k + 0.5) * cw, three = cellX(2);
+    const doorP = { x: c.x + ax * three + Math.sin(yaw) * Dd / 2, z: c.z + az * three + Math.cos(yaw) * Dd / 2 }, nx = Math.sin(yaw), nz = Math.cos(yaw);
+    // the slip: from the quay edge behind Cella 3 down into the water
+    const back = { x: c.x + ax * three - nx * Dd / 2, z: c.z + az * three - nz * Dd / 2 }, edge = promAt(back.x, back.z), ex = edge.kx + edge.ux * edge.E, ez = edge.kz + edge.uz * edge.E;
+    const sg = pv('pl_slip_grade'), crest = pv('quay_crest'), sl = (crest + 1.2) / sg, ux2 = -nx, uz2 = -nz, eo = (ex - back.x) * ux2 + (ez - back.z) * uz2, root = { x: back.x + ux2 * (eo - 0.6), z: back.z + uz2 * (eo - 0.6) };
+    clearBox(root.x + ux2 * sl / 2, root.z + uz2 * sl / 2, Math.atan2(ux2, uz2), 3.6, sl / 2 + 1.5);
+    D.decks.push({ kind: 'slip', x: r2(root.x), z: r2(root.z), ux: r3(ux2), uz: r3(uz2), L: r2(sl + 0.6), W: 4, y: r2(crest - (sl + 0.6) * sg + 0.03), y0: r2(crest + 0.03) });
+    const ent = { x: r2(doorP.x), y: r2(y), z: r2(doorP.z), yaw: r3(yaw), w: 1.3, room: 'cella3', out: spot({ x: doorP.x + nx * 1.0, z: doorP.z + nz * 1.0 }, yaw) };
+    const hatchP = { x: back.x, z: back.z }, hatch = { x: r2(hatchP.x), y: r2(y), z: r2(hatchP.z), yaw: r3(yaw + Math.PI), w: 1.0, room: 'cella3', hatch: true, out: spot({ x: hatchP.x - nx * 1.0 + ax * 1.6, z: hatchP.z - nz * 1.0 + az * 1.6 }, yaw + Math.PI) };
+    const st = { x: doorP.x + nx * 1.6 + ax * 1.6, z: doorP.z + nz * 1.6 + az * 1.6 };
+    put('cold_stores', 'store', { x: doorP.x + nx * 1.0, z: doorP.z + nz * 1.0 }, yaw, spot(st, yaw), { entries: [ent, hatch] });
+    rooms.cella3 = { id: 'cella3', place: 'cold_stores', label: ROOM_LABELS.cella3, x: r2(c.x + ax * three), y: r2(y + 0.15), z: r2(c.z + az * three), yaw: r3(yaw), w: r2(cw - 0.3), d: r2(cd - 0.1), h: r2(pv('pl_room_h')[1] + 0.2), b: null,
+      doors: [{ x: 0, z: r2((cd - 0.1) / 2), w: 1.3, entry: 0 }, { x: 0, z: r2(-(cd - 0.1) / 2), w: 1.0, entry: 1, hatch: true }], win: [], kit: kitCella(cw - 0.3, cd - 0.1, pv('pl_room_h')[1] + 0.2) }; }
+
+  // Nico's hire hut (the dressing's own, D.hire): in front of its counter
+  if (D.hire) { const h = D.hire.hut, nx = Math.sin(h.yaw), nz = Math.cos(h.yaw), k = pv('kiosk_side') / 2;
+    put('nico_hut', 'hut', { x: h.x + nx * (k + 1.6), z: h.z + nz * (k + 1.6) }, h.yaw, spot({ x: h.x + nx * (k + 0.9), z: h.z + nz * (k + 0.9) }, h.yaw + Math.PI)); }
+
+  // ================= Centro and Via Roma =================
+  // ---- the town hall: the widest civic front (no shops, three floors) near the bible's point: a stone portal, the
+  // Municipio board, a flag on a pole; the technical office's back room behind it ----
+  { const cand = doors('town_hall', { maxD: 36, ok: (b) => !b.shops && b.floors >= 3 && b.w >= 9.5, depth: 1.6, half: 0.9 });
+    const byB = new Map(); for (const d of cand) { if (!byB.has(d.b.id)) byB.set(d.b.id, []); byB.get(d.b.id).push(d); }
+    let pick = null; for (const list of byB.values()) { const d = list.slice().sort((p, q) => Math.abs(p.bay.u) - Math.abs(q.bay.u) || p.dist - q.dist)[0], r = isl.road(d.x + d.nx * 2.5, d.z + d.nz * 2.5);
+      if (!r || r.excess > 1.0) continue;   // on a street, not an alley
+      const s = d.dist - d.b.w - (r.road.lane ? 0 : 6); if (!pick || s < pick.s) pick = { s, d }; }
+    if (pick) { const d = pick.d, b = d.b, yaw = d.yaw;
+      clearBox(d.x + d.nx * 0.8, d.z + d.nz * 0.8, yaw, 2.0, 0.8);
+      facadeItem('pdoor', d, 0, { w: 1.5, h: 2.6, style: 'civic', b: b.id });
+      facadeItem('psign', d, 0, { text: 'MUNICIPIO', hang: false, y1: 3.12, z0: 0.5, w: 1.7, bg: '#e9e1cf', fg: '#2a2f36' });
+      facadeItem('pflag', d, 1.55, { y1: b.gh + 0.35 });
+      const ent = { x: r2(d.x), y: r2(d.g), z: r2(d.z), yaw: r3(yaw), w: 1.5, room: 'townhall_back', out: spot(at(d, 1.0), yaw) };
+      put('town_hall', 'door', at(d, 1.0), yaw, spot(at(d, 1.1, 1.5), yaw), { b: b.id, entries: [ent] });
+      // the back room: at the back of the ground floor, behind the portal
+      const rw = Math.min(5.6, b.w - 1.2), rd = Math.min(4.4, b.d * 0.5), F = frame(b), u0 = Math.max(-b.w / 2 + 0.35 + rw / 2, Math.min(b.w / 2 - 0.35 - rw / 2, d.bay.u)), v0 = -b.d / 2 + 0.35 + rd / 2, ctr = F.W(u0, v0), h = pv('pl_room_h')[0];
+      const backWin = (b.open & 4) ? [{ wall: 's', at: r2(rw * 0.2), w: 1.1, y0: 1.0, y1: 2.35 }] : [];
+      rooms.townhall_back = { id: 'townhall_back', place: 'town_hall', label: ROOM_LABELS.townhall_back, x: r2(ctr.x), y: r2(b.floor0), z: r2(ctr.z), yaw: r3(yaw), w: r2(rw), d: r2(rd), h, b: b.id,
+        doors: [{ x: r2(Math.max(-rw / 2 + 0.7, Math.min(rw / 2 - 0.7, d.bay.u - u0))), z: r2(rd / 2), w: 0.9, entry: 0 }], win: backWin, kit: kitBackRoom(rw, rd, h, !!backWin.length) }; } }
+
+  // ---- Aldo's house and walled lemon garden: a house on Via Roma with open ground at one side; the garden walled
+  // round with an iron gate onto the street, lemons on the PGI grid ----
+  { let d = null, best = null; const seen = new Set();
+    for (const c of doors('aldo_house', { maxD: 32, ok: (b) => !b.shops && b.floors >= 2, depth: 1.2, half: 0.6 })) {
+      if (seen.has(c.b.id) || best) continue; seen.add(c.b.id); const b = c.b, F = frame(b); if (carr(c.x + c.nx * 2.5, c.z + c.nz * 2.5) > 1.0) continue;   // the gate opens onto a street
+      for (const sd of [-1, 1]) { let G = 0;
+        for (let g = 4; g <= 12; g += 0.5) { let ok = true; const lo = [];
+          for (let u = 0.3; u <= g + 1e-6 && ok; u += 0.5) for (let v = -b.d / 2; v <= b.d / 2 + 1e-6 && ok; v += 0.5) { const p = F.W(sd * (b.w / 2 + u), v); if ((inB(p.x, p.z, 0.35) && !(Math.abs(u) < 0.36)) || carr(p.x, p.z) < 0.35 || onDisc(p.x, p.z, 0.3) || isl.natural(p.x, p.z) < 0.5) ok = false; lo.push(isl.height(p.x, p.z)); }
+          if (!ok || Math.max(...lo) - Math.min(...lo) > 1.6) break; G = g; }
+        if (G >= 6 && (!best || G > best.G)) { best = { sd, G }; d = c; } } }
+    if (d) { const b = d.b, F = frame(b);
+      if (best) { const { sd, G } = best, Gw = Math.min(G, 9), hw = pv('pl_garden_wall'), u0 = sd * b.w / 2, u1 = sd * (b.w / 2 + Gw), vF = b.d / 2 - 0.1, vB = -b.d / 2 + 0.2;
+        const P = (u, v) => { const p = F.W(u, v); return [p.x, p.z]; }, gu = (u0 + u1) / 2, gate = 1.4;
+        clearBox(F.W(gu, 0).x, F.W(gu, 0).z, b.yaw, Gw / 2 + 0.6, b.d / 2 + 0.6);
+        wallRun([P(u0 + sd * 0.25, vF), P(gu - sd * gate / 2, vF)], hw * 0.82, 0.4, 'garden');
+        wallRun([P(gu + sd * gate / 2, vF), P(u1, vF), P(u1, vB), P(u0 + sd * 0.25, vB)], hw, 0.4, 'garden');
+        const gp = F.W(gu, vF + 0.25), gyaw = b.yaw; item('pgate', gp.x, surf(gp.x, gp.z), gp.z, gyaw, { w: gate, h: r2(hw * 0.82 + 0.25) });
+        // lemons on the grid, a table with two chairs by the house wall
+        const sp = pv('pl_lemon_grid'), nu = Math.max(1, Math.floor((Gw - 1.2) / sp) + 1), nv = Math.max(1, Math.floor((b.d - 2.4) / sp) + 1);
+        for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { if (i === 0 && j === nv - 1) continue;   // the table's corner
+          const u = u0 + sd * (Gw / 2 + (i - (nu - 1) / 2) * sp), v = (j - (nv - 1) / 2) * sp - 0.3, p = F.W(u, v), y = surf(p.x, p.z), h = pv('pl_lemon_h') * (0.9 + 0.2 * Math.abs(Math.sin(i * 3.1 + j * 1.7)));
+          item('plemon', p.x, y, p.z, (i * 1.3 + j * 2.1) % 6.28, { h: r2(h) }); D.obstacles.push({ x: r2(p.x), z: r2(p.z), r: 0.3 });
+          for (let k = 0; k < 4; k++) { const a = k * 1.7 + i + j, dd = k ? 0.45 : 0; plant('lemon', p.x + Math.cos(a) * dd, y + h * 0.68 + (k ? -0.1 : 0.12), p.z + Math.sin(a) * dd, 0.85, 0.7, 0.85); } }
+        const tp = F.W(u0 + sd * 1.3, vF - 2.2), ty = surf(tp.x, tp.z), [, , , chSeat] = pv('chair_size');
+        item('table', tp.x, ty, tp.z, b.yaw); D.obstacles.push({ x: r2(tp.x), z: r2(tp.z), r: 0.7 });
+        for (const k of [0, 1]) { const a = b.yaw + k * Math.PI, cx = tp.x + Math.sin(a) * 0.62, cz = tp.z + Math.cos(a) * 0.62, face = a + Math.PI, cy = surf(cx, cz); item('chair', cx, cy, cz, face); D.seats.push({ x: r2(cx), y: r2(cy + chSeat), z: r2(cz), yaw: r3(face), kind: 'cafe' }); }
+        const out = F.W(gu, b.d / 2 + 0.55), inside = F.W(gu - sd * 0.6, vF - 2.6);
+        put('aldo_house', 'garden', { x: out.x, z: out.z }, b.yaw, spot(inside, b.yaw + Math.PI), { b: b.id, gate: { x: r2(gp.x), z: r2(gp.z), w: gate }, garden: { u0: r2(u0), u1: r2(u1), vF: r2(vF), vB: r2(vB) } }); } } }
+
+  // ---- the archive above the workshop: on the palazzo's first floor, against the front wall, its window onto the lane ----
+  if (shop && places.workshop) { const { b, wide, door } = shop, F = frame(b), rw = Math.min(6.4, b.w - 1.0), rd = Math.min(4.6, b.d - 1.2), h = pv('pl_room_h')[0];
+    const u0 = Math.max(-b.w / 2 + 0.35 + rw / 2, Math.min(b.w / 2 - 0.35 - rw / 2, (wide.bay.u + door.bay.u) / 2)), v0 = b.d / 2 - 0.35 - rd / 2, ctr = F.W(u0, v0), fy = b.floor0 + b.gh;
+    const winBay = bays(b).filter((q) => Math.abs(q.u - u0) < rw / 2 - 0.8).sort((p, q) => Math.abs(p.u - wide.bay.u) - Math.abs(q.u - wide.bay.u))[0], wu = winBay ? winBay.u - u0 : 0;
+    const mk = (d) => ({ x: r2(d.x), y: r2(d.g), z: r2(d.z), yaw: r3(d.yaw), w: d === wide ? pv('pl_float_door') : 1.0, room: 'archive', out: spot(at(d, 1.0), d.yaw) });
+    places.workshop.entries = [mk(door), mk(wide)];
+    rooms.archive = { id: 'archive', place: 'workshop', label: ROOM_LABELS.archive, x: r2(ctr.x), y: r2(fy), z: r2(ctr.z), yaw: r3(b.yaw), w: r2(rw), d: r2(rd), h, b: b.id,
+      doors: [{ x: r2(Math.max(-rw / 2 + 0.7, Math.min(rw / 2 - 0.7, door.bay.u - u0))), z: r2(-rd / 2), w: 0.9, entry: 0 }], win: [{ wall: 'n', at: r2(wu), w: 1.1, y0: 0.95, y1: 2.4 }], kit: kitArchive(rw, rd, h, wu, door.bay.u - u0) }; }
+
+  // ================= every other feature: the nearest free ground (land or a deck, outside the buildings) =================
+  for (const [id, f] of Object.entries(FEATURES)) {
+    if (places[id]) continue;
+    const free = (x, z) => (isl.height(x, z) > 0.25 || surfaceAt(D, x, z) !== null) && !inB(x, z, 0.6);
+    let p = { x: f.x, z: f.z };
+    if (!free(p.x, p.z)) { let found = null; for (let r = 1.5; r <= 40 && !found; r += 1.5) for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r; if (free(x, z)) { found = { x, z }; break; } } if (found) p = found; }
+    const s = spot(p, 0); places[id] = { id, kind: 'ground', label: PLACE_LABELS[id] || id, zone: f.zone, built: false, x: s.x, y: s.y, z: s.z, yaw: 0, stand: s };
+  }
+  return { places, rooms };
+}
+
+// ---- the rooms' furniture (room-local: x across, z toward the room's front wall, y up from the floor) ----
+// pieces: shelf (with files or ledgers), desk, chair, lamp (pendant; desk lamp), cabinet, crate, tub, pallet, clock,
+// coat, tube (a ceiling tube light), board. col: a collider box
+function kitArchive(w, d, h, winU, doorU) {
+  const k = [], hw = w / 2, hd = d / 2;
+  // shelves of files along the side walls and the back wall (clear of the door), a free-standing double row to hide behind
+  for (const sx of [-1, 1]) for (let z = -hd + 0.75; z < hd - 0.6; z += 1.05) k.push({ k: 'shelf', x: sx * (hw - 0.22), y: 0, z, yaw: sx > 0 ? -Math.PI / 2 : Math.PI / 2, w: 1.0, h: 2.2, d: 0.38, var: 'files', col: true });
+  for (let x = -hw + 0.9; x < hw - 0.6; x += 1.05) if (Math.abs(x - doorU) > 1.0) k.push({ k: 'shelf', x, y: 0, z: -hd + 0.22, yaw: 0, w: 1.0, h: 2.2, d: 0.38, var: 'files', col: true });
+  for (const x of [-0.55, 0.55]) k.push({ k: 'shelf', x: x + (doorU > 0 ? -0.4 : 0.4), y: 0, z: -0.15, yaw: 0, w: 1.05, h: 1.55, d: 0.5, var: 'files2', col: true });   // low enough to see over
+  // the desk under the window, its lamp and chair; boxes on the floor; the pendant
+  const dx = Math.max(-hw + 1.3, Math.min(hw - 1.3, winU)), cx = dx + (dx > 0 ? -1.45 : 1.45);
+  k.push({ k: 'desk', x: dx, y: 0, z: hd - 0.55, yaw: Math.PI, w: 1.4, h: 0.76, d: 0.7, col: true });
+  k.push({ k: 'lamp', x: dx + 0.5, y: 0.76, z: hd - 0.4, yaw: 0, w: 0.2, h: 0.45, d: 0.2, var: 'desk' });
+  k.push({ k: 'chair', x: dx - 0.1, y: 0, z: hd - 1.2, yaw: 0.25, w: 0.45, h: 0.9, d: 0.45 });
+  k.push({ k: 'crate', x: cx, y: 0, z: hd - 0.45, yaw: 0.2, w: 0.55, h: 0.35, d: 0.4, var: 'box', col: true }, { k: 'crate', x: cx + 0.04, y: 0.35, z: hd - 0.47, yaw: -0.1, w: 0.5, h: 0.3, d: 0.38, var: 'box' });
+  k.push({ k: 'lamp', x: 0, y: h - 0.6, z: 0.6, yaw: 0, w: 0.4, h: 0.6, d: 0.4, var: 'pendant' });
+  return k.map(round);
+}
+function kitBackRoom(w, d, h, win) {
+  const k = [], hw = w / 2, hd = d / 2;
+  k.push({ k: 'desk', x: -hw + 1.3, y: 0, z: -0.2, yaw: Math.PI / 2, w: 1.5, h: 0.76, d: 0.75, col: true });
+  k.push({ k: 'chair', x: -hw + 0.55, y: 0, z: -0.1, yaw: Math.PI / 2, w: 0.5, h: 0.95, d: 0.5, var: 'office' });
+  k.push({ k: 'lamp', x: -hw + 1.05, y: 0.76, z: -0.7, yaw: 0, w: 0.2, h: 0.45, d: 0.2, var: 'desk' });
+  k.push({ k: 'cabinet', x: hw - 0.35, y: 0, z: -hd + 0.75, yaw: -Math.PI / 2, w: 1.0, h: 1.95, d: 0.55, var: 'registry', col: true });
+  for (let z = -hd + 1.8; z < hd - 0.9; z += 1.05) k.push({ k: 'shelf', x: hw - 0.22, y: 0, z, yaw: -Math.PI / 2, w: 1.0, h: 2.0, d: 0.36, var: 'binders', col: true });
+  k.push({ k: 'cabinet', x: -hw + 0.3, y: 0, z: hd - 0.75, yaw: Math.PI / 2, w: 0.5, h: 1.3, d: 0.6, var: 'files', col: true });
+  k.push({ k: 'clock', x: -hw + 0.02, y: 2.05, z: 0.9, yaw: Math.PI / 2, w: 0.32, h: 0.32, d: 0.05 });
+  k.push({ k: 'coat', x: hw - 0.35, y: 0, z: hd - 0.4, yaw: 0, w: 0.4, h: 1.8, d: 0.4 });
+  k.push({ k: 'tube', x: 0, y: h - 0.04, z: 0, yaw: 0, w: 1.25, h: 0.06, d: 0.3 });
+  k.push({ k: 'door', x: hw * 0.55 * (win ? -1 : 1), y: 0, z: -hd, yaw: 0, w: 0.85, h: 2.1, d: 0.05, var: 'back' });
+  return k.map(round);
+}
+function kitCella(w, d, h) {
+  const k = [], hw = w / 2, hd = d / 2;
+  // chilled tubs on pallets along one side, crates stacked on the other, the ledger shelf by the door
+  for (let i = 0; i < 3; i++) { const z = -hd + 1.0 + i * 1.35; k.push({ k: 'pallet', x: -hw + 0.75, y: 0, z, yaw: 0, w: 1.2, h: 0.14, d: 1.0 }, { k: 'tub', x: -hw + 0.75, y: 0.14, z, yaw: 0, w: 1.1, h: 0.62, d: 0.85, col: true }); }
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) k.push({ k: 'crate', x: hw - 0.45, y: j * 0.25, z: -hd + 0.7 + i * 0.75, yaw: (j % 2) * 0.05, w: 0.6, h: 0.25, d: 0.4, var: 'fish', col: j === 0 });
+  k.push({ k: 'shelf', x: hw - 0.25, y: 0, z: hd - 1.3, yaw: -Math.PI / 2, w: 1.1, h: 1.8, d: 0.4, var: 'ledgers', col: true });
+  k.push({ k: 'tub', x: 0.2, y: 0, z: -0.4, yaw: 0.3, w: 1.0, h: 0.62, d: 0.8, col: true });
+  for (const z of [-hd * 0.5, hd * 0.4]) k.push({ k: 'tube', x: 0, y: h - 0.05, z, yaw: Math.PI / 2, w: 1.25, h: 0.06, d: 0.16, var: 'cold' });
+  k.push({ k: 'board', x: -hw + 0.02, y: 1.3, z: hd - 0.9, yaw: Math.PI / 2, w: 0.6, h: 0.8, d: 0.03, var: 'thermo' });
+  return k.map(round);
+}
+const round = (p) => { const o = {}; for (const [k, v] of Object.entries(p)) o[k] = typeof v === 'number' ? Math.round(v * 1000) / 1000 : v; return o; };
+
+// ---- runtime queries ----
+export function placeIndex(places, rooms) {
+  const list = Object.values(places || {}), rl = Object.values(rooms || {});
+  for (const R of rl) { R.c = Math.cos(R.yaw); R.s = Math.sin(R.yaw); }
+  const toLocal = (R, x, z, out) => { const dx = x - R.x, dz = z - R.z; out.x = dx * R.c - dz * R.s; out.z = dx * R.s + dz * R.c; return out; };
+  const toWorld = (R, lx, lz, out) => { out.x = R.x + lx * R.c + lz * R.s; out.z = R.z - lx * R.s + lz * R.c; return out; };
+  const tmp = { x: 0, z: 0 };
+  const inRoom = (R, x, z, m = 0) => { toLocal(R, x, z, tmp); return Math.abs(tmp.x) <= R.w / 2 + m && Math.abs(tmp.z) <= R.d / 2 + m; };
+  return {
+    list, rooms: rl,
+    get: (id) => (places && places[id]) || null,
+    room: (id) => (rooms && rooms[id]) || null,
+    toLocal, toWorld, inRoom,
+    // the floor of a room covering (x, z) (rooms stand inside buildings, where nothing else stands), else null
+    floorAt(x, z) { for (let i = 0; i < rl.length; i++) if (inRoom(rl[i], x, z, 0.05)) return rl[i].y; return null; },
+    roomAt(x, y, z) { for (let i = 0; i < rl.length; i++) { const R = rl[i]; if (y > R.y - 0.6 && y < R.y + R.h && inRoom(R, x, z, 0.3)) return R; } return null; },
+    // the built place nearest (x, z) within r metres (its position or its stand), else null
+    nearest(x, z, r) { let best = null, bd = r * r; for (let i = 0; i < list.length; i++) { const p = list[i]; if (!p.built) continue; const d = Math.min((p.x - x) ** 2 + (p.z - z) ** 2, (p.stand.x - x) ** 2 + (p.stand.z - z) ** 2); if (d < bd) { bd = d; best = p; } } return best; },
+  };
+}

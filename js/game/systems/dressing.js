@@ -18,15 +18,20 @@
 //   harbourLights [{ x, y, z, color: 'G' | 'R', period, flash }]  the harbour's navigation lights (focal height y)
 //   surfaceAt(x, z)  the walkable height of a deck or step there, else null (set-up only: it scans)
 // }   (all empty under ?nodress)
+// Publishes ctx.places (js/sim/world/places.js placeIndex over the baked D.places and D.rooms, also under ?nodress):
+//   get(id) -> { x, y, z, yaw, kind, label, stand: { x, y, z, yaw }, entries? } for every FEATURES id, room(id),
+//   rooms, list, floorAt(x, z), roomAt(x, y, z), nearest(x, z, r), toLocal, toWorld
 // Reads: ctx.traffic.connectors (systems/traffic.js: nothing of ours stands within 1 m of their driven paths),
 // ctx.player() (systems/leads.js) for the colliders, ctx.camera and ctx.env.night each frame, ctx.weather.parasols (systems/
 // weather.js, optional: the cafes close their parasols in rain or wind).
 import { DRESSING } from '../../../data/dressing.js';
 import { surfaceAt, clearOfPaths } from '../../sim/world/dressing.js';
+import { placeIndex } from '../../sim/world/places.js';
 import { createDressing } from '../../render/dressing.js';
 import { createDressingColliders } from '../../phys/dressing.js';
 
 export function create(ctx) {
+  ctx.places = placeIndex(DRESSING.places, DRESSING.rooms); ctx.expose({ places: ctx.places });
   if (ctx.q.has('nodress')) { ctx.dressing = { seats: [], paths: [], obstacles: [], ferry: null, bays: [], stops: [], lights: [], harbourLights: [], surfaceAt: () => null }; ctx.expose({ dressing: ctx.dressing }); return {}; }
   // nothing of ours on a car's path: the traffic's connectors (laid after the bake) keep a metre's clearance
   const { D, removed } = clearOfPaths(DRESSING, ctx.traffic && ctx.traffic.connectors, 1.0), dr = createDressing(ctx.scene, D), colliders = createDressingColliders(ctx.RAPIER, ctx.world, D, 1);

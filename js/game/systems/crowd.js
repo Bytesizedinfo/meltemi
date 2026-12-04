@@ -65,7 +65,7 @@ export async function create(ctx) {
     const pp = ctx.player(); env.clock = ctx.clock; env.player.x = pp.x; env.player.z = pp.z;
     env.outK = ctx.weather ? ctx.weather.walk : 1; env.summer = ctx.DATE[1] >= 6 && ctx.DATE[1] <= 9;   // rain keeps people in (systems/weather.js: the share still out walking); the season follows the calendar
     env.nLeads = 0;
-    for (const L of ctx.leads) { if (L.car) continue; const o = leadsBuf[env.nLeads++]; o.x = L.cur.x; o.z = L.cur.z; o.vx = (L.cur.x - L.prev.x) / DT; o.vz = (L.cur.z - L.prev.z) / DT; }
+    for (const L of ctx.leads) { if (L.car || (ctx.interior && ctx.interior(L))) continue; const o = leadsBuf[env.nLeads++]; o.x = L.cur.x; o.z = L.cur.z; o.vx = (L.cur.x - L.prev.x) / DT; o.vz = (L.cur.z - L.prev.z) / DT; }
     let k = 0;
     for (const c of ctx.cars) {
       if (k >= VMAX) break; const o = vehBuf[k++], qq = c.cur.q, p = c.cur.p;
@@ -86,7 +86,7 @@ export async function create(ctx) {
   }
   const pick = new Int16Array(CAPSULES), pickD = new Float64Array(CAPSULES), at = { x: 0, y: 0, z: 0 };
   function placeCapsules() {
-    const L = ctx.lead(), on = !L.car; let n = 0;
+    const L = ctx.lead(), on = !L.car && !(ctx.interior && ctx.interior()); let n = 0;
     if (on) {
       const fx = L.cur.x, fz = L.cur.z;
       for (const p of peds.people) {

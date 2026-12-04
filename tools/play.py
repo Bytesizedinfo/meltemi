@@ -2,7 +2,8 @@
 Serve the repo first:  python -I tools/serve.py 8951 .
 Then the rides: a hire scooter ridden 100 m along Via Marina and the San Gennaro taken out past the old jetty and back.
 Then a conversation: Lena talks to her mother (T), skips lines (Enter), picks a choice (1) and reaches the end.
-Usage: python -I tools/play.py [out.png] [--norides] [--nostory]"""
+Then a door: Lena walks into the float workshop's street door (W), is in the archive upstairs, turns and walks back out (W).
+Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms]"""
 import sys, math, time
 from playwright.sync_api import sync_playwright
 
@@ -85,6 +86,33 @@ def story_check(b):   # systems/dialogue.js: Lena walks up to her mother, T, the
     print("conversation", res, errs[:3])
     ok = chose and bool(res["choice"]) and res["choice"]["pos"] == 0 and res["end"] and res["skips"] > 0
     pg.close(); return { "ok": ok, "errors": errs }
+def room_check(b):   # systems/interiors.js: walk into the workshop's door into the archive, then back out through the door inside
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&notraffic&time=10:00&at=712,-500,200", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    RM = "() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(); return { room: g.interiors ? g.interiors.roomOf(0) : 'none', x: +f.x.toFixed(2), y: +f.y.toFixed(2), z: +f.z.toFixed(2) }; }"
+    # Lena 2.5 m out from the street door, facing it; Tab twice puts the view behind her
+    start = pg.evaluate("() => { const g = window.__game, e = g.places.get('workshop').entries[0], L = g.leads[0], nx = Math.sin(e.yaw), nz = Math.cos(e.yaw), x = e.x + nx * 2.5, z = e.z + nz * 2.5; L.walker.place(x, e.y + 0.05, z, e.yaw + Math.PI); L.prev = L.walker.feet(); L.cur = { ...L.prev }; return { x, z }; }")
+    pg.wait_for_timeout(600); pg.keyboard.press("Tab"); pg.wait_for_timeout(300); pg.keyboard.press("Tab"); pg.wait_for_timeout(600)
+    pg.keyboard.down("KeyW"); t0 = time.time(); st = pg.evaluate(RM); entered = None
+    while time.time() - t0 < 12:
+        st = pg.evaluate(RM)
+        if st["room"] == "archive": entered = st; break
+        pg.wait_for_timeout(150)
+    pg.keyboard.up("KeyW"); pg.wait_for_timeout(1500); inside = pg.evaluate(RM); print("in the room  ", inside)
+    # turned to face the door she came in by (a player turns the view with the mouse), Tab twice for the view behind her, W
+    pg.evaluate("() => { const g = window.__game, R = g.places.room('archive'), d = R.doors[0], p = g.places.toWorld(R, d.x, d.z, { x: 0, z: 0 }), f = g.leads[0].walker.feet(); g.leads[0].walker.state.yaw = Math.atan2(p.x - f.x, p.z - f.z); }")
+    pg.keyboard.press("Tab"); pg.wait_for_timeout(300); pg.keyboard.press("Tab"); pg.wait_for_timeout(500)
+    pg.keyboard.down("KeyW"); t0 = time.time(); out = None
+    while time.time() - t0 < 12 and entered:
+        st = pg.evaluate(RM)
+        if st["room"] is None: out = st; break
+        pg.wait_for_timeout(150)
+    pg.keyboard.up("KeyW"); pg.wait_for_timeout(1200); after = pg.evaluate(RM); print("back out     ", after)
+    e = pg.evaluate("() => { const e = window.__game.places.get('workshop').entries[0]; return { x: e.x, z: e.z }; }")
+    near = math.hypot(after["x"] - e["x"], after["z"] - e["z"]) < 2.0 if out else False
+    ok = bool(entered) and inside["room"] == "archive" and inside["y"] > entered["y"] - 0.2 and bool(out) and near
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -102,6 +130,7 @@ with sync_playwright() as p:
     pg.close()   # one game page at a time (two would halve the frame rate the keys are timed against)
     rides = ride_checks(b) if "--norides" not in sys.argv else {}
     story = story_check(b) if "--nostory" not in sys.argv else {}
+    rooms = room_check(b) if "--norooms" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -119,6 +148,9 @@ if rides:
 if story:
     checks["talks to a cast member, picks a choice and reaches the end"] = story["ok"]
     errs += story["errors"]
+if rooms:
+    checks["walks into the workshop's door, up into the archive, and back out"] = rooms["ok"]
+    errs += rooms["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

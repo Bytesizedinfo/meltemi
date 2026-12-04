@@ -108,6 +108,21 @@ function boatShader(U) {
 // with an overhang, a counter opening under a striped awning, a painted board lettered NOLEGGIO, a life ring, a fuel
 // can and a pair of oars against the wall. Front (the counter) along local +z. ----
 const FONT = { N: ['101', '111', '111', '111', '101'], O: ['111', '101', '101', '101', '111'], L: ['100', '100', '100', '100', '111'], E: ['111', '100', '110', '100', '111'], G: ['111', '100', '101', '101', '111'], I: ['111', '010', '010', '010', '111'] };
+// (the rest of the plain block capitals, for the story places' painted boards)
+Object.assign(FONT, { A: ['010', '101', '111', '101', '101'], B: ['110', '101', '110', '101', '110'], C: ['011', '100', '100', '100', '011'], D: ['110', '101', '101', '101', '110'],
+  F: ['111', '100', '110', '100', '100'], H: ['101', '101', '111', '101', '101'], K: ['101', '101', '110', '101', '101'], M: ['101', '111', '111', '101', '101'], P: ['110', '101', '110', '100', '100'],
+  R: ['110', '101', '110', '101', '101'], S: ['011', '100', '010', '001', '110'], T: ['111', '010', '010', '010', '010'], U: ['101', '101', '101', '101', '111'], V: ['101', '101', '101', '101', '010'],
+  Z: ['111', '001', '010', '100', '111'], 1: ['010', '110', '010', '010', '111'], 2: ['110', '001', '010', '100', '111'], 3: ['110', '001', '010', '001', '110'], 4: ['101', '101', '111', '001', '001'], "'": ['010', '010', '000', '000', '000'] });
+// block letters on the current frame's +z face at depth z, centred on (cx, cy), px metres a pixel
+function letters(m, text, cx, cy, z, px, cl) {
+  const n = text.length, w = (n * 4 - 1) * px;
+  for (let i = 0; i < n; i++) { const g = FONT[text[i]]; if (!g) continue; for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) if (g[r][c] === '1') m.box(cx - w / 2 + px * (i * 4 + c + 0.5), cy + (2 - r) * px, z, px / 2, px / 2, 0.003, cl, 0, 1); }
+  return w;
+}
+// a pixel picture (rows of '0'/'1', top row first) centred on (cx, cy)
+function picture(m, rows, cx, cy, z, px, cl) { const H = rows.length, W = rows[0].length; for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (rows[r][c] === '1') m.box(cx + (c - (W - 1) / 2) * px, cy + ((H - 1) / 2 - r) * px, z, px / 2, px / 2, 0.003, cl, 0, 1); }
+const SCISSORS = ['1000001', '0100010', '0010100', '0001000', '0110110', '1001001', '0110110'];
+const CUP = ['0100100', '0010010', '0000000', '1111100', '1111110', '1111101', '0111000', '1111110'];
 function hireHut(m, k) {
   const PL = col('#4d7d8a'), PL2 = mul(col('#4d7d8a'), 0.9), TRIM = col('#e9e4d6'), DARK = col('#1d2226'), ROOF = col('#7a4b33'), RED = col('#b5362c');
   const H = 2.3, n = 9, pw = (2 * k) / n;
@@ -217,6 +232,176 @@ export function boatGeometry(bt, hi) {
   return m.geometry();
 }
 
+// ---- the story's places (js/sim/world/places.js): doors, signs, the float's doorway, Marta's balcony, the flag, the
+// church front, the two bars, the cold stores, walls, the garden gate and its lemons. Each item's frame: local +z out of
+// the facade (or toward the kerb for the bars and the shed), y from the ground at the anchor ----
+const kindOf = (m, k, a0 = 0, a1 = 0, a2 = 0, a3 = 0) => { m.cur.aKind[0] = k; m.cur.aAnim[0] = a0; m.cur.aAnim[1] = a1; m.cur.aAnim[2] = a2; m.cur.aAnim[3] = a3; };
+const STONE = col('#cbbfa6'), STUCCO = col('#e8dcc4'), DARKIN = col('#141110'), GLASSD = col('#1a242b'), BRASS = col('#b08d3c');
+// a stone surround and a door leaf (or two) in an opening w x h whose sill is at y0; z0 the facade plane. The leaves
+// stand `recess` out from it, in front of whatever the facade grammar put in that bay (a window's sill and its closed
+// shutters reach 0.2 m out; js/render/facades.js)
+function doorway(m, w, h, y0, leaf, opts = {}) {
+  const jw = opts.jamb ?? 0.2, dp = opts.depth ?? 0.32, st = opts.stone ?? STONE, top = y0 + h, z0 = (opts.z0 ?? 0) + (opts.recess ?? 0.22) - 0.045;
+  const zb = opts.z0 ?? 0;
+  for (const sx of [-1, 1]) m.box(sx * (w / 2 + jw / 2), (top + 0.25) / 2, zb + dp / 2, jw / 2, (top + 0.25) / 2, dp / 2, st, 0, 1 | 4 | 8 | 16);
+  m.box(0, top + 0.125, zb + dp / 2 + 0.01, w / 2 + jw + 0.03, 0.125, dp / 2 + 0.01, mul(st, 1.05), 0, 1 | 4 | 8 | 16 | 32);
+  if (z0 > zb + 0.05) m.box(0, y0 + h / 2, zb + (z0 - zb) / 2, w / 2, h / 2, (z0 - zb) / 2, mul(st, 0.8), 0, 4 | 8 | 32);   // the reveal's sides
+
+  m.box(0, y0 + h / 2, z0 + 0.025, w / 2, h / 2, 0.025, DARKIN, 0, 1);
+  const leaves = opts.leaves ?? 1, lw = w / leaves;
+  for (let i = 0; i < leaves; i++) { const x = -w / 2 + lw * (i + 0.5);
+    m.box(x, y0 + h / 2 - 0.01, z0 + 0.045, lw / 2 - 0.012, h / 2 - 0.01, 0.022, leaf, 0, 1 | 4 | 8);
+    for (const py of [0.28, 0.62]) m.box(x, y0 + h * py, z0 + 0.07, lw / 2 - 0.12, h * 0.14, 0.008, mul(leaf, 1.18), 0, 1 | 4 | 8 | 16 | 32);   // raised panels
+    m.box(x + (i === leaves - 1 && leaves > 1 ? -1 : 1) * (lw / 2 - 0.1), y0 + 1.0, z0 + 0.09, 0.025, 0.025, 0.02, BRASS); }
+  if (y0 > 0.02 && !opts.noStep) m.box(0, y0 / 2, z0 + 0.22, w / 2 + jw + 0.1, y0 / 2, 0.22 + 0.045, mul(st, 0.92), 0, 1 | 4 | 8 | 16);   // the step up to the sill
+}
+function placeItem(m, it) {
+  switch (it.t) {
+    case 'pdoor': { const f0 = Math.max(0, it.f0);
+      if (it.style === 'civic') { const h = Math.min(it.h, 2.6), PZ = 0.55, ST2 = col('#d6cdb8');   // a stone portal standing out from the wall, past the facade's shutters
+        doorway(m, it.w, h, f0, col('#3a2a1f'), { jamb: 0.36, depth: PZ, recess: PZ - 0.05, leaves: 2, stone: ST2 });
+        m.box(0, f0 + h + 0.32, PZ / 2 + 0.03, it.w / 2 + 0.5, 0.07, PZ / 2 + 0.05, ST2);   // its cornice
+        m.box(0, f0 + h - 0.36, PZ - 0.04, it.w / 2 - 0.05, 0.3, 0.01, GLASSD, 0, 1);   // the fanlight
+        for (let k = -2; k <= 2; k++) m.box(k * it.w / 5, f0 + h - 0.36, PZ - 0.025, 0.012, 0.3, 0.01, col('#20242a'), 0, 1);
+        if (f0 < 0.3) m.box(0, 0.08, PZ + 0.3, it.w / 2 + 0.6, 0.08, 0.32, col('#c9c0ac'), 0, 1 | 4 | 8 | 16); }
+      else if (it.style === 'stair') doorway(m, it.w, it.h, f0, col('#5a3d28'), { jamb: 0.16 });
+      else { doorway(m, it.w, it.h, f0, col('#2f5d50'), { jamb: 0.2 }); m.box(0, f0 + it.h + 0.55, 0.05, 0.12, 0.08, 0.05, col('#e9c46a')); }   // a house number tile
+      break; }
+    case 'psign': { const y = it.y1, bg = col(it.bg), fg = col(it.fg);
+      if (it.hang) {   // an iron bracket out of the wall and a board hanging from it, lettered on both faces
+        const out = 0.8; m.box(0, y + 0.08, out / 2, 0.015, 0.015, out / 2, IRON); m.box(0, y - 0.12, 0.08, 0.015, 0.12, 0.015, IRON); m.qf([0, y - 0.24, 0.02], [0, y - 0.24, 0.05], [0, y + 0.07, out * 0.7], [0, y + 0.07, out * 0.68], IRON, [1, 0, 0], false);
+        const bw = it.w, bh = 0.56, cz = out * 0.55, cy = y - 0.08 - bh / 2; for (const cx of [-bw * 0.35, bw * 0.35]) m.box(0, y + 0.0, cz + cx, 0.006, 0.08, 0.006, IRON, 0, 15);
+        const T = m.T, wp = m.w([0, 0, cz]);
+        for (const side of [1, -1]) { m.frame(wp[0], T.y, wp[2], Math.atan2(T.sn, T.c) + side * Math.PI / 2);
+          m.box(0, cy, 0, bw / 2, bh / 2, 0.016, bg, 0, side > 0 ? 1 | 4 | 8 | 16 | 32 : 1); m.box(0, cy, 0.017, bw / 2 - 0.02, bh / 2 - 0.02, 0.002, mul(fg, 0.9), 0, 1); m.box(0, cy, 0.02, bw / 2 - 0.035, bh / 2 - 0.035, 0.002, bg, 0, 1);
+          letters(m, it.text, 0, cy - 0.13, 0.024, (bw - 0.12) / (it.text.length * 4 - 1), fg); if (it.icon === 'scissors') picture(m, SCISSORS, 0, cy + 0.09, 0.024, 0.026, mul(fg, 0.8)); }
+        m.T = T; }
+      else { const bw = it.w, bh = 0.32, z = it.z0 || 0; m.box(0, y, z + 0.03, bw / 2, bh / 2, 0.03, bg); m.box(0, y, z + 0.062, bw / 2 - 0.03, bh / 2 - 0.03, 0.002, mul(bg, 0.94), 0, 1); letters(m, it.text, 0, y, z + 0.066, Math.min(0.05, (bw - 0.16) / (it.text.length * 4 - 1)), fg); }
+      break; }
+    case 'pflag': { const y = it.y1, a = 0.7, L = 2.3, dy = Math.sin(a), dz = Math.cos(a);   // a pole out and up from a wall bracket, the flag hanging from its outer half
+      m.box(0, y, 0.06, 0.06, 0.1, 0.06, IRON);
+      for (let k = 0; k < 6; k++) { const t0 = k / 6 * L, t1 = (k + 1) / 6 * L; m.qf([-0.02, y + dy * t0, 0.06 + dz * t0], [0.02, y + dy * t0, 0.06 + dz * t0], [0.02, y + dy * t1, 0.06 + dz * t1], [-0.02, y + dy * t1, 0.06 + dz * t1], col('#d8d8d4'), [0, -dz, dy], false);
+        m.qf([0.02, y + dy * t0 + 0.03, 0.06 + dz * t0], [-0.02, y + dy * t0 + 0.03, 0.06 + dz * t0], [-0.02, y + dy * t1 + 0.03, 0.06 + dz * t1], [0.02, y + dy * t1 + 0.03, 0.06 + dz * t1], col('#e8e8e4'), [0, 1, 0], false); }
+      m.box(0, y + dy * L + 0.04, 0.06 + dz * L, 0.04, 0.04, 0.04, BRASS);
+      // the flag: three upright bands, no emblem; it sways from the pole (the props shader's laundry motion)
+      // the hoist along the pole (green at it), the fly hanging below in three bands
+      const T = m.T, nx = T.c, nz = -T.sn, BANDS = ['#009246', '#f1f2f1', '#ce2b37'].map(col), hoist = 0.8, fly = 1.2, ta = L - hoist - 0.08, tb = L - 0.08;
+      for (let bnd = 0; bnd < 3; bnd++) for (const sd of [1, -1]) { const d0 = fly * bnd / 3, d1 = fly * (bnd + 1) / 3, P = (t, d) => m.w([0, y + dy * t - d, 0.06 + dz * t]);
+        const v = [[ta, d0], [tb, d0], [tb, d1], [ta, d1]].map(([t, d]) => { kindOf(m, 2, nx, nz, d / fly * 0.9, 1.7); return m.v(P(t, d), [nx * sd, 0, nz * sd], mul(BANDS[bnd], sd > 0 ? 1 : 0.9), true); });
+        if (sd > 0) m.I.push(v[0], v[2], v[1], v[0], v[3], v[2]); else m.I.push(v[0], v[1], v[2], v[0], v[2], v[3]); }
+      kindOf(m, 0); break; }
+    case 'pportal': { const W = it.w, H = it.h, f0 = Math.max(0, it.f0), D2 = 0.5, ST = col('#b9a47f');   // a deep stone doorway, the doors open back against the wall
+      for (const sx of [-1, 1]) { m.box(sx * (W / 2 + 0.2), (f0 + H + 0.25) / 2, D2 / 2, 0.2, (f0 + H + 0.25) / 2, D2 / 2, ST, 0, 1 | 4 | 8 | 16); }
+      m.box(0, f0 + H + 0.25, D2 / 2, W / 2 + 0.42, 0.25, D2 / 2, mul(ST, 1.04), 0, 1 | 4 | 8 | 16 | 32); m.box(0, f0 + H + 0.25, D2 + 0.005, 0.16, 0.24, 0.006, mul(ST, 0.9), 0, 1);
+      m.box(0, f0 + H / 2, 0.02, W / 2, H / 2, 0.02, col('#0d0b0a'), 0, 1);   // the dark of the workshop
+      m.box(0, f0 + 0.005, D2 / 2, W / 2, 0.005, D2 / 2, col('#3a3128'), 0, 16);
+      { const T = m.T, yw = Math.atan2(T.sn, T.c), LW = W / 2 - 0.02;
+        for (const sx of [-1, 1]) { const a = 0.32, hx = sx * (W / 2 + 0.4), hz = D2, cx = hx + sx * Math.cos(a) * LW / 2, cz = hz - Math.sin(a) * LW / 2, wp = m.w([cx, 0, cz]);   // hinged at the jamb's front, resting back toward the wall
+          m.frame(wp[0], T.y, wp[2], yw - sx * a); m.box(0, f0 + H / 2, 0, LW / 2, H / 2, 0.03, col('#6b4a2e'), 0, 2 | 4 | 8 | 16);
+          for (let k = 0; k < 6; k++) m.box(-LW / 2 + (k + 0.5) * LW / 6, f0 + H / 2, 0.031, LW / 12 - 0.006, H / 2 - 0.01, 0.002, mul(col('#6b4a2e'), 0.88 + 0.12 * (k % 2)), 0, 1);   // planks
+          for (const py of [0.2, 0.5, 0.8]) m.box(0, f0 + H * py, 0.038, LW / 2 - 0.05, 0.03, 0.006, IRON, 0, 1); m.T = T; } }
+      // the float inside: a timber base on trestles, its carrying poles toward the door, a garden of greens round a robed
+      // figure, loaves of bread along the front (Garden float of the Misteri)
+      const by = f0 + 0.6, WOODF = col('#6b4a2e');
+      m.box(0, by + 0.22, 0.24, 0.95, 0.22, 0.2, WOODF, 0, 1 | 4 | 8 | 16); m.box(0, by + 0.46, 0.24, 0.98, 0.03, 0.22, mul(WOODF, 1.2));
+      for (const sx of [-0.62, 0.62]) { m.box(sx, by + 0.3, 0.3, 0.05, 0.05, 0.26, mul(WOODF, 1.15)); m.box(sx, by - 0.3, 0.24, 0.04, 0.3, 0.04, mul(WOODF, 0.8), 0, 1 | 4 | 8); }
+      const GR = [col('#3d5a2a'), col('#4f7034'), col('#2f4a25')];
+      for (let k = 0; k < 7; k++) { const x = -0.8 + k * 0.27, h = 0.25 + 0.2 * Math.abs(Math.sin(k * 2.3)); m.box(x, by + 0.49 + h / 2, 0.22 + 0.04 * Math.sin(k), 0.15, h / 2, 0.12, GR[k % 3], 0, 1 | 4 | 8 | 16); }
+      m.box(0.15, by + 1.15, 0.2, 0.17, 0.45, 0.1, col('#e9e2d2'), 0, 1 | 4 | 8 | 16); m.box(0.15, by + 1.72, 0.2, 0.1, 0.12, 0.08, col('#c99a7a'), 0, 1 | 4 | 8 | 16);
+      m.box(-0.45, by + 1.2, 0.18, 0.05, 0.42, 0.05, BARK, 0, 1 | 4 | 8); m.box(-0.45, by + 1.65, 0.19, 0.32, 0.22, 0.1, GR[1], 0, 1 | 4 | 8 | 16 | 32);
+      for (let k = 0; k < 6; k++) m.box(-0.72 + k * 0.29, by + 0.56, 0.41, 0.11, 0.06, 0.06, col('#c8913f'), 0, 1 | 4 | 8 | 16);
+      m.box(0, f0 + H * 0.55, 0.03, W / 2, 0.012, 0.01, col('#3a2e26'), 0, 1); m.box(0.85, f0 + 0.9, 0.06, 0.25, 0.9, 0.04, col('#2a221c'), 0, 1 | 4 | 8);   // a shelf at the back, a cupboard
+      break; }
+    case 'pbalc': { const y = it.fy, w = it.w, dp = it.dp, rail = it.rail, ST = col('#d2c8b2'), SH = col('#2f5d50');
+      // the French window behind it (over whatever the facade had in that bay), shutters open flat
+      m.box(0, y + 1.17, 0.04, 0.62, 1.2, 0.03, col('#e9e3d6'), 0, 1); m.box(0, y + 1.14, 0.075, 0.5, 1.12, 0.01, GLASSD, 0, 1); m.box(0, y + 1.14, 0.09, 0.025, 1.12, 0.008, col('#e9e3d6'), 0, 1);
+      for (const sx of [-1, 1]) m.box(sx * 0.98, y + 1.14, 0.08, 0.3, 1.12, 0.02, SH, 0, 1 | 4 | 8);
+      m.box(0, y - 0.07, dp / 2 + 0.05, w / 2, 0.07, dp / 2, ST);
+      for (const sx of [-w / 2 + 0.2, w / 2 - 0.2]) for (let k = 0; k < 3; k++) m.box(sx, y - 0.19 - k * 0.09, 0.05 + (0.5 - k * 0.15) / 2, 0.05, 0.045, (0.5 - k * 0.15) / 2, mul(ST, 0.92), 0, 1 | 4 | 8 | 32);   // stepped stone brackets
+      const ry = y + rail; m.box(0, ry, dp, w / 2, 0.025, 0.025, IRON); for (const sx of [-1, 1]) m.box(sx * (w / 2 - 0.02), ry, dp / 2 + 0.05, 0.02, 0.025, dp / 2, IRON);
+      for (let x = -w / 2 + 0.06; x <= w / 2 - 0.05; x += 0.11) m.box(x, y + rail / 2, dp, 0.008, rail / 2, 0.008, IRON, 0, 15);
+      for (let z = 0.15; z < dp; z += 0.11) for (const sx of [-1, 1]) m.box(sx * (w / 2 - 0.02), y + rail / 2, z, 0.008, rail / 2, 0.008, IRON, 0, 15);
+      // geraniums along the rail, a chair
+      for (let k = 0; k < 4; k++) { const x = -w / 2 + 0.3 + k * (w - 0.6) / 3; m.cyl(x, y, dp - 0.2, 0.1, 0.13, 0.22, TERRA, 7, false); for (let j = 0; j < 5; j++) m.box(x + Math.sin(j * 2.4 + k) * 0.08, y + 0.3 + (j % 2) * 0.06, dp - 0.2 + Math.cos(j * 2.4 + k) * 0.08, 0.05, 0.04, 0.05, j % 2 ? col('#c23a3a') : col('#3d5a2a')); }
+      { const cx = w / 2 - 0.45, cz = 0.4; m.box(cx, y + 0.45, cz, 0.2, 0.02, 0.2, col('#7d5c3e')); for (const [lx, lz] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) m.box(cx + lx, y + 0.22, cz + lz, 0.015, 0.22, 0.015, col('#5a3d28'), 0, 15); m.box(cx, y + 0.7, cz - 0.19, 0.2, 0.25, 0.015, col('#7d5c3e')); }
+      break; }
+    case 'pchurch': { const W = it.W, H = it.H, dp = it.dp, b0 = it.base, y0 = Math.max(0, it.door), PED = W * 0.22;   // a plain church front: plinth, pilasters, entablature, pediment, oculus, portal, a cross
+      m.box(0, (b0 + H) / 2, dp / 2, W / 2, (H - b0) / 2, dp / 2, STUCCO, 0, 1 | 2 | 4 | 8);
+      { const pw = (W / 2 + 0.04 - 1.3) / 2; for (const sx of [-1, 1]) m.box(sx * (1.3 + pw), (b0 + y0 + 0.9) / 2, dp + 0.04, pw, (y0 + 0.9 - b0) / 2, 0.04, col('#b9ae98'), 0, 1 | 4 | 8 | 16);   // the plinth, either side of the portal
+        m.box(0, (b0 + y0) / 2, dp + 0.04, 1.3, (y0 - b0) / 2, 0.04, col('#b9ae98'), 0, 1); }
+      for (const x of [-W / 2 + 0.3, -W * 0.2, W * 0.2, W / 2 - 0.3]) m.box(x, (y0 + 0.9 + H - 0.9) / 2, dp + 0.05, 0.25, (H - 0.9 - y0 - 0.9) / 2, 0.05, mul(STUCCO, 1.05), 0, 1 | 4 | 8);
+      m.box(0, H - 0.6, dp + 0.08, W / 2 + 0.12, 0.3, 0.08, col('#d8ccb0'), 0, 1 | 4 | 8 | 32); m.box(0, H - 0.12, dp + 0.14, W / 2 + 0.2, 0.12, 0.14, col('#cfc3a8'), 0, 1 | 4 | 8 | 16 | 32);
+      // the pediment: a triangle with raking cornices
+      { const L = [-W / 2, H, dp], Rr = [W / 2, H, dp], A = [0, H + PED, dp]; m.tri(L, Rr, A, mul(STUCCO, 0.98)); m.tri([W / 2, H, 0], [-W / 2, H, 0], [0, H + PED, 0], mul(STUCCO, 0.9));
+        for (const sx of [-1, 1]) { const a = [sx * (W / 2 + 0.2), H, dp + 0.16], b = [0, H + PED + 0.12, dp + 0.16], a2 = [a[0], H + 0.2, dp + 0.16], b2 = [0, H + PED + 0.32, dp + 0.16], c = col('#cfc3a8');
+          m.qf(a, b, b2, a2, c, [0, 0, 1], false); m.qf(a2, b2, [0, H + PED + 0.32, 0], [a[0], H + 0.2, 0], mul(c, 1.05), [sx * PED, W / 2, 0], false); }
+        m.qf([-W / 2, H, 0], [-W / 2, H, dp], [0, H + PED, dp], [0, H + PED, 0], mul(STUCCO, 0.94), [-PED, W / 2, 0], false); m.qf([W / 2, H, dp], [W / 2, H, 0], [0, H + PED, 0], [0, H + PED, dp], mul(STUCCO, 0.94), [PED, W / 2, 0], false); }
+      // the cross on the apex (iron), the oculus, the portal
+      { const cy = H + PED + 0.3; m.box(0, cy + 0.8, dp / 2, 0.06, 0.8, 0.06, IRON); m.box(0, cy + 1.15, dp / 2, 0.38, 0.06, 0.06, IRON); m.box(0, cy, dp / 2, 0.22, 0.1, 0.22, col('#cfc3a8')); }
+      { const oy = y0 + 3.5 + (H - y0 - 3.5) * 0.55, r = 0.62;
+        const ring = (rr, zz, cl) => { const b = m.P.length / 3; for (let k = 0; k <= 16; k++) { const a = k / 16 * 6.2832; m.v([Math.cos(a) * rr, oy + Math.sin(a) * rr, zz], [0, 0, 1], cl); } const ct = m.v([0, oy, zz], [0, 0, 1], cl); for (let k = 0; k < 16; k++) m.I.push(ct, b + k, b + k + 1); };
+        ring(r + 0.16, dp + 0.03, col('#d8ccb0')); ring(r, dp + 0.05, GLASSD); }
+      doorway(m, 1.9, 3.3, y0, col('#3b2618'), { jamb: 0.3, depth: 0.16, z0: dp, recess: 0.06, leaves: 2, stone: col('#d8ccb0'), noStep: true });
+      for (let k = 0; k < 4; k++) for (const sx of [-0.62, -0.28, 0.28, 0.62]) m.box(sx, y0 + 0.6 + k * 0.7, dp + 0.1, 0.025, 0.025, 0.02, IRON);
+      break; }
+    case 'pbar': { const W = it.w, Dd = it.d, H = 2.65, th = it.theme === 'tano' ? { wall: col('#e2c48e'), awn: col('#2f6b4f'), trim: col('#f3efe4'), board: col('#2f4a3a'), ink: col('#f3e9cf') } : { wall: col('#f1e4da'), awn: col('#d9788d'), trim: col('#f7f3ec'), board: col('#7a3b4b'), ink: col('#f7ecd8') };
+      // the pavilion: walls, a counter opening on the front (+z) between a lower panel and the board, a roof that overhangs
+      m.box(0, H / 2, 0, W / 2, H / 2, Dd / 2, th.wall, 0, 2 | 4 | 8); const ow = W - 1.2;
+      for (const sx of [-1, 1]) m.box(sx * (W / 2 - 0.3), H / 2, Dd / 2 - 0.05, 0.3, H / 2, 0.05, th.wall, 0, 1 | 4 | 8);
+      m.box(0, 0.5, Dd / 2 - 0.05, ow / 2, 0.5, 0.05, mul(th.wall, 0.95), 0, 1); m.box(0, 2.35, Dd / 2 - 0.05, ow / 2, 0.3, 0.05, th.wall, 0, 1 | 32);
+      m.box(0, 1.04, Dd / 2 + 0.12, ow / 2 + 0.1, 0.04, 0.2, col('#8a6a48'));   // the counter
+      m.box(0, 1.6, -Dd / 2 + 0.12, W / 2 - 0.1, 1.0, 0.02, col('#3a2c25'), 0, 1); m.box(0, 0.5, 0, W / 2 - 0.1, 0.5, Dd / 2 - 0.15, col('#2b211c'), 0, 16);   // the dim inside
+      m.box(-ow / 4, 1.3, -Dd / 2 + 0.4, 0.32, 0.26, 0.22, col('#c9ccce')); m.box(-ow / 4, 1.62, -Dd / 2 + 0.4, 0.3, 0.06, 0.2, col('#8c9092'));   // the coffee machine
+      for (let k = 0; k < 6; k++) m.box(-ow / 4 - 0.25 + k * 0.1, 1.72, -Dd / 2 + 0.42, 0.03, 0.035, 0.03, col('#f4f1ea'));   // cups on top
+      m.box(ow / 4, 1.22, Dd / 2 - 0.32, 0.55, 0.16, 0.2, col('#3a4a4f')); m.box(ow / 4, 1.36, Dd / 2 - 0.32, 0.53, 0.01, 0.18, col('#e9d6b0'), 0, 16);   // the pastry case
+      for (let k = 0; k < 8; k++) m.box(ow / 4 - 0.42 + k * 0.12, 1.4, Dd / 2 - 0.32 + (k % 2 ? 0.06 : -0.06), 0.045, 0.025, 0.035, col('#d9a24c'));
+      m.box(0, H + 0.06, 0, W / 2 + 0.3, 0.06, Dd / 2 + 0.3, mul(th.trim, 0.95)); m.box(0, H + 0.14, 0, W / 2 + 0.1, 0.03, Dd / 2 + 0.1, col('#9a8a78'), 0, 16);
+      // the name board along the front under the roof, and the striped awning over the counter
+      m.box(0, H - 0.2, Dd / 2 + 0.06, W / 2 - 0.05, 0.2, 0.03, th.board, 0, 1 | 4 | 8 | 16 | 32); letters(m, it.name, 0, H - 0.2, Dd / 2 + 0.095, Math.min(0.045, (W - 0.3) / (it.name.length * 4 - 1)), th.ink);
+      const ns = 10; for (let j = 0; j < ns; j++) { const x0 = -ow / 2 - 0.15 + (ow + 0.3) * j / ns, x1 = -ow / 2 - 0.15 + (ow + 0.3) * (j + 1) / ns, c = j % 2 ? th.trim : th.awn;
+        m.qf([x0, 2.32, Dd / 2 + 0.1], [x1, 2.32, Dd / 2 + 0.1], [x1, 1.98, Dd / 2 + 1.05], [x0, 1.98, Dd / 2 + 1.05], c, [0, 0.9, 0.4], false); m.qf([x0, 1.98, Dd / 2 + 1.05], [x1, 1.98, Dd / 2 + 1.05], [x1, 1.82, Dd / 2 + 1.07], [x0, 1.82, Dd / 2 + 1.07], mul(c, 0.9), [0, 0, 1], false); }
+      // a lamp each side of the opening (they glow after dark), a menu board on the wall: a cup and CAFFE
+      for (const sx of [-1, 1]) { m.box(sx * (ow / 2 + 0.3), 2.1, Dd / 2 + 0.08, 0.05, 0.07, 0.05, IRON); kindOf(m, 3); m.box(sx * (ow / 2 + 0.3), 1.98, Dd / 2 + 0.1, 0.06, 0.07, 0.06, col('#ffd79a')); kindOf(m, 0); }
+      { const T = m.T, wp = m.w([W / 2 + 0.005, 0, 0]); m.frame(wp[0], T.y, wp[2], Math.atan2(T.sn, T.c) + Math.PI / 2);
+        m.box(0, 1.45, 0.02, 0.4, 0.5, 0.02, col('#27302d'), 0, 1); picture(m, CUP, 0, 1.62, 0.045, 0.045, col('#efe7d6')); letters(m, 'CAFFE', 0, 1.18, 0.045, 0.03, col('#efe7d6')); m.T = T; }
+      break; }
+    case 'pstore': { const L = it.L, Dd = it.d, H = it.h, n = it.n, cw = it.cw, WALL = col('#d6d3ca'), STEEL = col('#a9adb0'), BLUE = col('#2a4a6a');
+      m.box(0, H / 2, 0, L / 2, H / 2, Dd / 2, WALL, 0, 1 | 2 | 4 | 8); m.box(0, 0.45, 0, L / 2 + 0.02, 0.45, Dd / 2 + 0.02, col('#3d6584'), 0, 1 | 2 | 4 | 8);   // rendered blockwork over a painted blue plinth
+      m.box(0, H - 0.12, 0, L / 2 + 0.03, 0.12, Dd / 2 + 0.03, col('#b7b4ab'), 0, 1 | 2 | 4 | 8);
+      // fish crates stacked by the end doors, a hose on its reel
+      for (const [cx2, k0] of [[-L / 2 + 0.55, 5], [L / 2 - 0.6, 3]]) for (let k = 0; k < k0; k++) m.box(cx2, 0.13 + k * 0.25, Dd / 2 + 0.45, 0.3, 0.12, 0.2, k % 2 ? col('#2f6fa0') : col('#d9dde0'), 0, 1 | 4 | 8 | 16);
+      m.cyl(-L / 2 + 0.2 + 2.5 * cw - 0.2, 1.1, Dd / 2 + 0.12, 0.25, 0.25, 0.12, col('#3f6f3a'), 10);
+      // a low-pitched roof of corrugated sheet over the cells
+      { const yE = H + 0.05, yR = H + 0.55, o = 0.35; for (const sd of [1, -1]) m.qf([-L / 2 - o, yE, sd * (Dd / 2 + o)], [L / 2 + o, yE, sd * (Dd / 2 + o)], [L / 2 + o, yR, 0], [-L / 2 - o, yR, 0], col('#7a7f82'), [0, 1, sd * 0.4], false);
+        for (const sx of [-1, 1]) { const a = [sx * L / 2, H, Dd / 2], b = [sx * L / 2, H, -Dd / 2], c = [sx * L / 2, yR - 0.05, 0]; if (sx > 0) m.tri(a, b, c, WALL); else m.tri(b, a, c, WALL); } }
+      for (let k = 0; k < n; k++) { const x = -L / 2 + 0.2 + (k + 0.5) * cw;
+        // an insulated door on its rail, a CELLA board over it, a bulkhead lamp
+        m.box(x, 1.15, Dd / 2 + 0.06, 0.68, 1.15, 0.05, col('#c3d0d6')); m.box(x, 1.15, Dd / 2 + 0.115, 0.6, 1.07, 0.004, col('#b5c4cb'), 0, 1);
+        m.box(x + 0.5, 1.1, Dd / 2 + 0.13, 0.025, 0.12, 0.02, STEEL); m.box(x, 2.38, Dd / 2 + 0.08, 0.9, 0.04, 0.06, STEEL);
+        m.box(x, 2.72, Dd / 2 + 0.03, 0.62, 0.17, 0.02, col('#f4f4f0')); letters(m, 'CELLA ' + (k + 1), x, 2.72, Dd / 2 + 0.054, 0.028, BLUE);
+        m.box(x - 0.95, 2.55, Dd / 2 + 0.05, 0.06, 0.05, 0.05, IRON); kindOf(m, 3); m.box(x - 0.95, 2.48, Dd / 2 + 0.07, 0.07, 0.04, 0.06, col('#fff2d0')); kindOf(m, 0);
+        // the cooling unit on the back wall
+        m.box(x + 1.3, 2.4, -Dd / 2 - 0.3, 0.45, 0.35, 0.3, col('#cfd3d5')); m.cyl(x + 1.3, 2.4, -Dd / 2 - 0.62, 0.26, 0.26, 0.02, col('#3c4246'), 10); }
+      // the ice hatch at the back of the slip's cell, a chute to the quay
+      { const x = -L / 2 + 0.2 + (it.slip + 0.5) * cw; m.box(x, 1.5, -Dd / 2 - 0.03, 0.6, 0.6, 0.03, STEEL); m.box(x, 1.5, -Dd / 2 - 0.065, 0.5, 0.5, 0.006, mul(STEEL, 0.85), 0, 2);
+        for (const sx of [-0.45, 0.45]) m.box(x + sx, 1.5, -Dd / 2 - 0.09, 0.03, 0.08, 0.03, IRON);
+        m.qf([x - 0.55, 0.9, -Dd / 2 - 0.05], [x + 0.55, 0.9, -Dd / 2 - 0.05], [x + 0.55, 0.12, -Dd / 2 - 1.2], [x - 0.55, 0.12, -Dd / 2 - 1.2], STEEL, [0, 0.8, -0.6], false);
+        letters(m, 'CELLA 3', x, 2.25, -Dd / 2 - 0.004, 0.026, BLUE); }
+      // the side wall's name, painted in the render
+      { const T = m.T, wp = m.w([-L / 2 - 0.005, 0, 0]); m.frame(wp[0], T.y, wp[2], Math.atan2(T.sn, T.c) - Math.PI / 2); letters(m, 'CELLE FRIGO', 0, 2.6, 0.004, 0.06, BLUE); m.T = T; }
+      break; }
+    case 'pgate': { const w = it.w, h = it.h, ST = col('#cdbf9f');   // stone posts with caps, an iron gate open into the garden
+      for (const sx of [-1, 1]) { m.box(sx * (w / 2 + 0.22), h / 2 - 0.2, 0, 0.22, h / 2 + 0.2, 0.24, ST); m.box(sx * (w / 2 + 0.22), h + 0.05, 0, 0.27, 0.06, 0.29, mul(ST, 1.08)); m.cyl(sx * (w / 2 + 0.22), h + 0.11, 0, 0.12, 0.05, 0.18, mul(ST, 1.05), 8); }
+      for (const sx of [-1, 1]) { const lw = w / 2 - 0.02, a = sx > 0 ? 1.15 : 1.35, hx = sx * w / 2, dx = -sx * Math.cos(a), dz = -Math.sin(a), P = (t, yy) => [hx + dx * t, yy, dz * t];
+        for (const yy of [0.12, h * 0.5, h - 0.15]) m.qf(P(0, yy - 0.02), P(lw, yy - 0.02), P(lw, yy + 0.02), P(0, yy + 0.02), IRON, [dz, 0, -dx], false);
+        for (let t = 0.02; t <= lw; t += 0.12) { const p = P(t, 0); m.box(p[0], 0.08 + (h - 0.1) / 2, p[2], 0.009, (h - 0.1) / 2, 0.009, IRON, 0, 15); m.box(p[0], h - 0.02, p[2], 0.018, 0.04, 0.018, IRON, 0, 31); } }
+      break; }
+    case 'plemon': { const h = it.h; m.cyl(0, -0.02, 0, 0.08, 0.05, h * 0.55, BARK, 6, false); m.cyl(0, -0.02, 0, 0.45, 0.45, 0.04, SOIL, 9);
+      for (let k = 0; k < 16; k++) { const a = k * 2.399, r = 0.35 + 0.3 * ((k * 7) % 5) / 5, yy = h * 0.5 + 0.15 + 0.6 * ((k * 3) % 7) / 7; m.box(Math.cos(a) * r, yy, Math.sin(a) * r, 0.045, 0.05, 0.045, k % 5 ? col('#f2d33b') : col('#e7c22a'), a, 63); }
+      break; }
+  }
+}
+
 export function createDressing(scene, D) {
   // ---- materials ----
   const tex = (id, metres) => { const t = polyHaven(id); return { t, s: 1 / metres }; };
@@ -280,8 +465,8 @@ export function createDressing(scene, D) {
   }
   // moles and the jetty: deck, coping, walls
   for (const d of D.decks) {
-    const pt = (a, c, y) => [d.x + d.ux * a - d.uz * c, y, d.z + d.uz * a + d.ux * c], yAt = (a) => (d.kind === 'mole' && a < 15 ? d.y0 + (d.y - d.y0) * Math.max(0, a) / 15 : d.y);
-    const top = d.kind === 'mole' ? 'conc' : 'pave', tc = d.kind === 'mole' ? CONC : PAVE, hw = d.W / 2;
+    const pt = (a, c, y) => [d.x + d.ux * a - d.uz * c, y, d.z + d.uz * a + d.ux * c], yAt = (a) => (d.kind === 'mole' && a < 15 ? d.y0 + (d.y - d.y0) * Math.max(0, a) / 15 : d.kind === 'slip' ? d.y0 + (d.y - d.y0) * Math.max(0, a) / d.L : d.y);
+    const top = d.kind === 'mole' || d.kind === 'slip' ? 'conc' : 'pave', tc = d.kind === 'mole' || d.kind === 'slip' ? CONC : PAVE, hw = d.W / 2;
     for (let a = 0; a < d.L - 1e-6; a += 5) { const b = Math.min(d.L, a + 5), mid = pt((a + b) / 2, 0, 0), m = mb(mid[0], mid[2], top), q = mb(mid[0], mid[2], 'quay'), ya = yAt(a), yb = yAt(b);
       for (let c = -hw; c < hw - 1e-6; c += Math.min(hw, 6)) { const c2 = Math.min(hw, c + Math.min(hw, 6)); m.qf(pt(a, c, ya + 0.02), pt(a, c2, ya + 0.02), pt(b, c2, yb + 0.02), pt(b, c, yb + 0.02), mul(tc, 0.94 + 0.1 * hash(a, c)), UP); }
       for (const sd of [-1, 1]) { const p = pt(a, sd * hw, 0), r = pt(b, sd * hw, 0), out = [-d.uz * sd, 0, d.ux * sd]; seaWall(q, p[0], p[2], ya, r[0], r[2], yb, out);
@@ -325,6 +510,8 @@ export function createDressing(scene, D) {
   const [b20h, b20w, b20b] = pv('bollard20'), [b30h, b30w, b30b] = pv('bollard30'), seatH = pv('bench_seat_h'), benL = pv('bench_len'), benD = pv('bench_depth');
   const [tabH, tabD] = pv('table_size'), [chH, chW, chD, chS] = pv('chair_size'), [paD, paH] = pv('parasol_size'), [p0d, p0h, p1d, p1h] = pv('pot_sizes');
   for (const it of D.items) {
+    if (it.t === 'pwall') { const q = mb(it.x, it.z, 'quay'); q.frame(it.x, it.y, it.z, it.yaw); const L = it.L / 2, w = it.w / 2, c0 = it.kind === 'garden' ? col('#d6c4a0') : QUAY;   // the places' walls: masonry with a cope
+      q.box(0, (it.base + it.h) / 2, 0, L, (it.h - it.base) / 2, w, c0, 0, 1 | 2 | 4 | 8); q.box(0, it.h + 0.04, 0, L + 0.01, 0.04, w + 0.06, COPE, 0, 31); q.frame(); continue; }
     const m = mb(it.x, it.z, SMALL.has(it.t) ? 'small' : 'props'); m.frame(it.x, it.y, it.z, it.yaw); setKind(m, 0);
     const cc = CAFE[Math.floor(hash(Math.round(it.x / 12), Math.round(it.z / 12)) * CAFE.length)];
     switch (it.t) {
@@ -362,6 +549,7 @@ export function createDressing(scene, D) {
         m.box(0, 2.55, 0, hl + 0.2, 0.05, 1.15, mul(P2, 0.9)); m.box(0, 1.35, -0.92, hl - 0.1, 1.05, 0.015, col('#41525a'), 0, 3);
         m.box(0, pv('bench_seat_h'), -0.55, hl - 0.4, 0.03, 0.22, WOOD); m.box(0, pv('bench_seat_h') / 2, -0.55, hl - 0.6, pv('bench_seat_h') / 2, 0.02, P2, 0, 3); break; }
       case 'sign': m.cyl(0, 0, 0, 0.04, 0.04, 2.6, col('#c8c8c4'), 5, false); m.box(0, 2.35, 0.05, 0.3, 0.22, 0.02, col('#1f4fa8')); m.box(0, 2.45, 0.075, 0.24, 0.05, 0.005, col('#e2b33a'), 0, 1); break;
+      default: placeItem(m, it);   // the story's places
     }
     m.frame();
   }
@@ -412,7 +600,7 @@ export function createDressing(scene, D) {
   const leafMat = applyLampLight(new THREE.MeshStandardMaterial({ map: leafTexture(), vertexColors: true, roughness: 0.85, alphaTest: 0.5, side: THREE.DoubleSide }));
   const CAP = 1600, leaves = new THREE.InstancedMesh(leafCluster(16, 17), leafMat, CAP); leaves.count = 0; leaves.castShadow = true; leaves.receiveShadow = true; leaves.frustumCulled = false; leaves.layers.set(1); leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   leaves.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(leaves);
-  const BOUG = ['#c2267a', '#d43b8e', '#a81f6b', '#e05a9a'].map((h) => new THREE.Color(h)), GREENS = ['#3d5a2a', '#4a6b32', '#2f4a25', '#55703a'].map((h) => new THREE.Color(h)), BLOOM = ['#c23a3a', '#e07aa0', '#f2efe6'].map((h) => new THREE.Color(h)), OAK = new THREE.Color('#2e4426');
+  const BOUG = ['#c2267a', '#d43b8e', '#a81f6b', '#e05a9a'].map((h) => new THREE.Color(h)), GREENS = ['#3d5a2a', '#4a6b32', '#2f4a25', '#55703a'].map((h) => new THREE.Color(h)), BLOOM = ['#c23a3a', '#e07aa0', '#f2efe6'].map((h) => new THREE.Color(h)), OAK = new THREE.Color('#2e4426'), LEMONG = new THREE.Color('#2c5a24');
 
   // ---- one BatchedMesh per material: a geometry and an instance per chunk ----
   // the sea reflects the masonry, concrete and boats; boats, small props and paving cast no shadow worth drawing
@@ -464,7 +652,7 @@ export function createDressing(scene, D) {
     for (const c of chunks.values()) { if (Math.abs(c.i - ci) > PLANT_R || Math.abs(c.j - cj) > PLANT_R) continue;
       for (const p of c.plants) { if (n >= CAP) break; if (Math.abs(p.x - px) > PLANT_D || Math.abs(p.z - pz) > PLANT_D) continue;
         o3.position.set(p.x, p.y, p.z); o3.rotation.set(0, p.yaw, 0); o3.scale.set(p.w, p.h, p.d); o3.updateMatrix(); leaves.setMatrixAt(n, o3.matrix);
-        const h = hash(p.x, p.z); if (p.t === 'boug') cTmp.copy(p.w < 0.4 ? GREENS[1] : BOUG[Math.floor(h * 4)]); else if (p.t === 'tree') cTmp.copy(OAK).multiplyScalar(0.85 + 0.3 * h); else cTmp.copy(h < 0.22 ? BLOOM[Math.floor(h * 13.6) % 3] : GREENS[Math.floor(h * 16) % 4]);
+        const h = hash(p.x, p.z); if (p.t === 'boug') cTmp.copy(p.w < 0.4 ? GREENS[1] : BOUG[Math.floor(h * 4)]); else if (p.t === 'tree') cTmp.copy(OAK).multiplyScalar(0.85 + 0.3 * h); else if (p.t === 'lemon') cTmp.copy(LEMONG).multiplyScalar(0.85 + 0.3 * h); else cTmp.copy(h < 0.22 ? BLOOM[Math.floor(h * 13.6) % 3] : GREENS[Math.floor(h * 16) % 4]);
         leaves.setColorAt(n, cTmp); n++; } }
     leaves.count = n; plantsShown = n; leaves.instanceMatrix.needsUpdate = true; if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
   };

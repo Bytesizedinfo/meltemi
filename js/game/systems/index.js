@@ -15,6 +15,7 @@ export const SYSTEMS = [
   ['dialogue', () => import('./dialogue.js')],   // scenes in the world: subtitles, choices, the conversation camera, acts; T talks (ctx.dialogue)
   ['camera', () => import('./camera.js')],       // chase and on-foot views, mouse look
   ['views', () => import('./views.js')],         // ?view=harbour|coast|lane|night: the mockup's four framings (look parity)
+  ['interiors', () => import('./interiors.js')], // rooms behind story places' doors (archive, town hall back room, Cella 3): fades, colliders, the camera inside (ctx.interior)
   ['audio', () => import('./audio.js')],         // engine, tyres and wind; M mutes
   ['world', () => import('./world.js')],         // colliders streamed around the player, scenery around the camera
   ['weather', () => import('./weather.js')],     // calendar days, rain, wind, sea state, wet surfaces and grip (ctx.weather); ?weather=clear|cloudy|rain|storm, ?norain

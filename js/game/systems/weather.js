@@ -48,7 +48,7 @@ export function create(ctx) {
     frame(dt, alpha) {
       // the sea at the time of the boats' interpolated poses (rides.js steps them at ctx.simTime before it advances)
       env.setSea(W.sea, ctx.simTime + (alpha - 2) * ctx.DT, W.whitecap, W.wind.dir);
-      if (rain) { const T = env.state && env.state.T; rain.update(camera, W.rain, W.wind, T ? lum(T.hor) * 0.9 : 0.5, dt); }
+      if (rain) { const T = env.state && env.state.T; rain.update(camera, ctx.interior && ctx.interior() ? 0 : W.rain, W.wind, T ? lum(T.hor) * 0.9 : 0.5, dt); }
     },
     stats: () => { const a = Array.from(times.subarray(0, tn)).sort((x, y) => x - y); return { wxRain: +W.rain.toFixed(2), wxWet: +W.wet.toFixed(2), wxHs: +W.sea.hs.toFixed(2), wxWind: +W.wind.speed.toFixed(1), wxStepP95: tn ? +a[Math.floor(0.95 * (tn - 1))].toFixed(4) : 0, ...(rain ? rain.stats() : {}) }; },
     save: () => { const s = W.save(); if (urlForce) s.forced = null; return { weather: { date: [cal.y, cal.m, cal.d], ...s } }; },

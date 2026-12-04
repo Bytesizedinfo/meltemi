@@ -38,10 +38,15 @@
 //   D.paths   [{ kind: 'steps' | 'promenade' | 'mole' | 'jetty' | 'breakwater', width, pts: [{ x, y, z }] }]
 //   D.obstacles [{ x, z, r } | { x, z, hx, hz, yaw }]  circles, and boxes (half sizes along the box's own x and z,
 //             turned by yaw like a building) that walkers keep out of; boxes also line the quay edges (the water)
+// The story's places (js/sim/world/places.js, placed last): D.places, D.rooms, their items ('p...' kinds: pdoor, psign,
+//   pportal, pbalc, pflag, pchurch, pbar, pstore, pwall, pgate, plemon; col: collider boxes [hx, hy, hz, ox, oy, oz] in the
+//   item's frame), the church's steps (D.steps), the parapet and garden walls (pwall items) and Cella 3's slip (a deck,
+//   kind 'slip', falling from y0 at its root to y at its end)
 import { register, S, C, pv } from '../params.js';
 import { makeRng } from '../rng.js';
 import { footprintIndex } from './flora.js';
 import { placeLamps } from './lamps.js';
+import { placeStory } from './places.js';
 
 register({
   dr_dm236: { t: 'DM 14 giugno 1989 n. 236 (Italian accessibility rules), art. 8.1.10 stairs: tread at least 30 cm, 2 risers + 1 tread = 62-64 cm, common stairs at least 1.20 m wide; art. 8.1.11 ramps at most 8 %; art. 8.2.1 paths separated by a kerb of 10 cm', u: 'https://www.unipr.it/sites/default/files/2026-01/DM%2014%20giugno%201989%20n.%20236%20Barriere%20architettoniche.pdf' },
@@ -691,6 +696,8 @@ export function buildDressing(isl, buildings) {
       }
     }
   }
+  // ======================= the story's places (js/sim/world/places.js): last, over what stood on their ground =======================
+  const story = placeStory(isl, buildings, D, surfaceAt); D.places = story.places; D.rooms = story.rooms;
   return D;
 }
 
@@ -730,7 +737,7 @@ export const dchunk = (x, z) => Math.floor(x / DCHUNK) + ',' + Math.floor(z / DC
 export function surfaceAt(D, x, z) {
   for (const st of D.steps) { const dx = st.b.x - st.a.x, dz = st.b.z - st.a.z, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, px = x - st.a.x, pz = z - st.a.z, s = px * ux + pz * uz, c = -px * uz + pz * ux;
     if (s >= 0 && s <= L && Math.abs(c) <= st.W / 2) for (const t of st.treads) if (s >= t[0] - 1e-6 && s <= t[1] + 1e-6) return t[2]; }
-  for (const d of D.decks) { const dx = x - d.x, dz = z - d.z, a = dx * d.ux + dz * d.uz, c = -dx * d.uz + dz * d.ux; if (a >= 0 && a <= d.L && Math.abs(c) <= d.W / 2) return d.kind === 'mole' && a < 15 ? d.y0 + (d.y - d.y0) * a / 15 : d.y; }
+  for (const d of D.decks) { const dx = x - d.x, dz = z - d.z, a = dx * d.ux + dz * d.uz, c = -dx * d.uz + dz * d.ux; if (a >= 0 && a <= d.L && Math.abs(c) <= d.W / 2) return d.kind === 'mole' && a < 15 ? d.y0 + (d.y - d.y0) * a / 15 : d.kind === 'slip' ? d.y0 + (d.y - d.y0) * a / d.L : d.y; }
   if (D.bw) { const [p, q] = D.bw.pts, L = Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) / L, uz = (q[1] - p[1]) / L, a = (x - p[0]) * ux + (z - p[1]) * uz, c = (x - p[0]) * D.bw.sx + (z - p[1]) * D.bw.sz;
     if (a >= 0 && a <= L && c >= -D.bw.capW / 2 && c <= D.bw.capW / 2) return D.bw.capY; }
   const R = D.prom.rows, C3 = D.prom.cols * 3; let best = -1, bd = Infinity;

@@ -155,7 +155,9 @@ export async function create(ctx) {
 
   // ---- input ----
   const keyq = [];   // presses since the last step
-  const press = (k) => { if (keyq.length < 16) keyq.push(k); };
+  // no fight keys in a conversation or on the phone (systems/dialogue.js), unless a fight is already on
+  const talking = () => !!(ctx.dialogue && ctx.dialogue.busy && ctx.dialogue.busy());
+  const press = (k) => { if (talking() && !(ctx.fight && ctx.fight.active())) return; if (keyq.length < 16) keyq.push(k); };
   const onFoot = () => { const L = ctx.lead(); return L && !L.car; };
   canvas.addEventListener('contextmenu', (e) => { if (onFoot()) e.preventDefault(); });
   // the mouse punches only while it looks around (pointer locked): the first click locks the pointer (systems/camera.js)

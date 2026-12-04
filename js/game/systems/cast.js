@@ -5,12 +5,14 @@
 // never two with the same face; the rest are out of the scene graph, and those off camera are taken out of it too
 // (skinned meshes are not culled by three.js, and hidden objects still cost matrix updates). A character wearing another
 // avatar's clothes is two meshes; the shown set stays within five meshes (ten draws with their shadows).
-// Proposed places that do not exist in the world yet stand at the bible's coordinates, moved to the nearest walkable
-// ground outside the buildings. ?castdemo puts four of them in front of the player (draw-call check).
+// Where each place's cast stand comes from the places registry (ctx.places, js/sim/world/places.js: in front of the
+// door, on Marta's balcony, in the garden; the nearest free ground for places not built); the first at a place stands
+// on that spot, facing as the place faces, the others round it. Someone placed in a room stands on its floor.
+// ?castdemo puts four of them in front of the player (draw-call check).
 // Publishes: ctx.cast { get(id) -> { x, z, yaw, visible }, place(id, x, z, yaw, pose), hide(id), release(id),
 //   near(x, z, r) -> id | null (the nearest shown named character), speak(id, on), look(id) (loaded look or null),
 //   standAt(feature) -> { x, y, z }, stats() }
-// Reads: ctx.story (pending scene beats, flags), ctx.clock, ctx.camera, ctx.lead(), ctx.leads, ctx.dressing.surfaceAt,
+// Reads: ctx.story (pending scene beats, flags), ctx.clock, ctx.camera, ctx.lead(), ctx.leads, ctx.dressing.surfaceAt, ctx.places,
 //   ctx.isl, ctx.buildings, ctx.RAPIER, ctx.world.
 import * as THREE from 'three';
 import { loadCharacter, AVATARS } from '../../render/characters.js';
@@ -30,7 +32,7 @@ const byPrio = (a, b) => a.prio - b.prio;
 export function create(ctx) {
   const { q, isl, scene, camera, RAPIER, world } = ctx;
   if (q.has('nostory')) return {};
-  const surface = (x, z) => { const h = isl.height(x, z), D = ctx.dressing, d = D && D.surfaceAt ? D.surfaceAt(x, z) : null; return d !== null && d !== undefined && Number.isFinite(d) && d > h - 0.3 ? Math.max(d, h) : h; };
+  const surface = (x, z) => { const fl = ctx.places ? ctx.places.floorAt(x, z) : null; if (fl !== null) return fl; const h = isl.height(x, z), D = ctx.dressing, d = D && D.surfaceAt ? D.surfaceAt(x, z) : null; return d !== null && d !== undefined && Number.isFinite(d) && d > h - 0.3 ? Math.max(d, h) : h; };
 
   // ---- where people can stand: on land or a deck, outside the buildings (a 25 m grid of the footprints) ----
   const grid = new Map(), G = 25;
@@ -43,7 +45,10 @@ export function create(ctx) {
     return { x, z };
   }
   const stands = {};
-  const standAt = (f) => { let s = stands[f]; if (!s && FEATURES[f]) { const p = freeNear(FEATURES[f].x, FEATURES[f].z); s = stands[f] = { x: p.x, z: p.z, y: surface(p.x, p.z) }; } return s || null; };
+  const standAt = (f) => { let s = stands[f]; if (s) return s; const P = ctx.places && ctx.places.get(f);
+    if (P) s = stands[f] = { x: P.stand.x, z: P.stand.z, y: P.stand.y, yaw: P.stand.yaw };
+    else if (FEATURES[f]) { const p = freeNear(FEATURES[f].x, FEATURES[f].z); s = stands[f] = { x: p.x, z: p.z, y: surface(p.x, p.z), yaw: null }; }
+    return s || null; };
 
   // ---- the people ----
   const people = {}, list = [];
@@ -108,8 +113,8 @@ export function create(ctx) {
       if (!f) { p.at = null; continue; }
       const s = standAt(f); if (!s) { p.at = null; continue; }
       if (p.at !== f) {   // a spot near the place: people at the same place stand round it
-        const k = slotsAt[f] = (slotsAt[f] || 0) + 1, a = k * 2.1 + (hashStr(f) % 7), r = k === 1 ? 0 : 1.3 + 0.2 * k, sp = freeNear(s.x + Math.cos(a) * r, s.z + Math.sin(a) * r);
-        p.x = sp.x; p.z = sp.z; p.y = surface(sp.x, sp.z); p.at = f;
+        const k = slotsAt[f] = (slotsAt[f] || 0) + 1, a = k * 2.1 + (hashStr(f) % 7), r = k === 1 ? 0 : 1.3 + 0.2 * k, sp = k === 1 ? s : freeNear(s.x + Math.cos(a) * r, s.z + Math.sin(a) * r);
+        p.x = sp.x; p.z = sp.z; p.y = k === 1 ? s.y : surface(sp.x, sp.z); p.at = f; if (k === 1 && s.yaw !== null && s.yaw !== undefined) p.yaw = s.yaw;
       } else slotsAt[f] = (slotsAt[f] || 0) + 1;
       if (missionAt[p.id]) p.inScene = true;
     }

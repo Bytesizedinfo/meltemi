@@ -84,7 +84,7 @@ export async function create(ctx) {
     // ridden or moving scooters (systems/rides.js) as vehicles their size; their riders are not people on foot
     if (ctx.rides) for (const R of ctx.rides) { if (R.kind !== 'scooter' || R.retired || (!R.rider && !R.sim.v)) continue; const p = R.pos; if (Math.abs(p.x - px) > 150 || Math.abs(p.z - pz) > 150) continue;
       const s = R.sim, hx = Math.cos(s.yaw), hz = -Math.sin(s.yaw), v = s.fallen ? 0 : s.v; addOb(p.x, p.z, hx * v, hz * v, hx, hz, s.spec.length, s.spec.width, true); }
-    if (ctx.leads) for (const L of ctx.leads) { if (L.car || L.ride || !L.cur) continue; addOb(L.cur.x, L.cur.z, (L.cur.x - L.prev.x) / ctx.DT, (L.cur.z - L.prev.z) / ctx.DT, 1, 0, 0.6, 0.6, false); }
+    if (ctx.leads) for (const L of ctx.leads) { if (L.car || L.ride || !L.cur || (ctx.interior && ctx.interior(L))) continue; addOb(L.cur.x, L.cur.z, (L.cur.x - L.prev.x) / ctx.DT, (L.cur.z - L.prev.z) / ctx.DT, 1, 0, 0.6, 0.6, false); }
     const C = ctx.crowd;
     if (C && typeof C.near === 'function') {
       let n = C.near(px, pz, 110, crowdBuf); if (typeof n !== 'number') n = crowdBuf.length;

@@ -346,7 +346,7 @@ export async function create(ctx) {
   const feats = [], recent = {}, nearBuf = [], fwd = new THREE.Vector3(), ids = [], FEAT = Object.keys(FEATURES);
   let ambT = 8, ambRot = 0;
   function ambient(dt) {
-    ambT -= dt; if (ambT > 0 || cur || busy() || !ctx.ui || ctx.ui.subtitleActive || q.has('view')) return;
+    ambT -= dt; if (ambT > 0 || cur || busy() || !ctx.ui || ctx.ui.subtitleActive || q.has('view') || (ctx.interior && ctx.interior())) return;
     ambT = 1;
     const S = ctx.story, p = ctx.player(), R = pv('cast_radius'); feats.length = 0;
     for (let i = 0; i < FEAT.length; i++) { const F = FEATURES[FEAT[i]]; if (Math.hypot(F.x - p.x, F.z - p.z) < R) feats.push(FEAT[i]); }

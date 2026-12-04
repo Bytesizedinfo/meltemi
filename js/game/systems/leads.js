@@ -36,7 +36,7 @@ export async function create(ctx) {
   // the driver's door of a car, beside the front seat on the left
   const doorPoint = (c) => { const t = c.body.rb.translation(), r = c.body.rb.rotation(), v = new THREE.Vector3(0.15, 0, -(c.spec.body.width / 2 + 0.55)).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w)); return { x: t.x + v.x, z: t.z + v.z }; };
   const doorDist = (L, c) => { const f = L.walker.feet(), d = doorPoint(c); return Math.hypot(f.x - d.x, f.z - d.z); };
-  const carNear = (L) => { const f = L.walker.feet(); let best = null, bd = 2.0; for (const c of cars) { const d = doorPoint(c), dist = Math.hypot(f.x - d.x, f.z - d.z); if (dist < bd) { bd = dist; best = c; } } return best; };
+  const carNear = (L) => { if (ctx.interior && ctx.interior(L)) return null; const f = L.walker.feet(); let best = null, bd = 2.0; for (const c of cars) { const d = doorPoint(c), dist = Math.hypot(f.x - d.x, f.z - d.z); if (dist < bd) { bd = dist; best = c; } } return best; };
   function toggleCar() {
     const L = lead();
     // rides: off one, or onto the nearest of a car's door and a ride within reach
