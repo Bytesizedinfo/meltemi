@@ -1,4 +1,4 @@
-// Set pieces of missions 1 to 4 (docs/story-bible.md section 4): the pure rules that the game's runner
+// Set pieces of missions 1 to 6 (docs/story-bible.md section 4): the pure rules that the game's runner
 // (js/game/systems/setpieces.js) drives with the real world and the Node bot (js/test/tests_pieces.js) with scripted
 // players. No DOM, no three.js; nothing is allocated per step once a piece is made.
 //   PIECES                       stub name -> kind: the stubs that have a set piece (the other missions' stubs are still skipped)
@@ -25,6 +25,18 @@
 //                                tt_lost for tt_lost_t back to the last corner; toninoRoute(wall)
 //   createRecord(plan, talkS)    m04 record: E held within earshot, out of Tonino's glances, the whole talk: 'full', else
 //                                'half'; meetingPlan(wall), meetingTalk()
+//   createLaneFight()            m05 lane_fight: Nico against Bebè. step(dt, bebeDown, nicoDown) -> 'won' | 'lost' | null
+//                                (nobody down within fight_time: lost)
+//   createSearch(plan)           m05 search: E held at the marked bin drops the aprons (drop: once, the runner tells the
+//                                police); at Teresa's door with no unit in sight: escaped. step(dt, L { x, z }, holdE,
+//                                inSight, arrested) -> 'escaped' | 'arrested' | null; searchPlan(lets, home)
+//   createDelivery()             m06 delivery_drive: step(dt, clockMin, arrived) -> 'ok' (by dlv_late) | 'late' | null;
+//                                deliveryRoute(from, park): the cold stores to the villa's stop by Via Roma and Via Chiaia
+//   createGrove(plan)            m06 grove: Lena in the villa's lemon grove at night; Valli and Aldo on the terrace look up
+//                                at registered moments (cued); E held, standing, within reach and in clear line of the
+//                                table while the envelope crosses it photographs it. step(dt, L { x, y, z, moving },
+//                                holdE) -> 'ok' | 'seen' | null; the handover missed: cut (takeCut(): from the top again);
+//                                grovePlan(D, villa), groveBoxes(D, villa) (the trees and walls, tops above sea level)
 //   carryRoute(), chasePath(steps), tailRoute(stop)   routes from the island's roads and the dressing's cliff stair
 //   makePath(pts), pathAt(path, s, out)               a polyline by distance along it (out: x, y, z, yaw)
 //   lunchOpen(clockMin), lunchHours(), missionHour(M), waitHour(beat), tailHour(y, m, d)
@@ -116,9 +128,10 @@ export function clearLine(ax, az, ay, bx, bz, by, boxes) {
   }
   return true;
 }
+// (outdoors on a slope the watcher and the lead carry the ground under them, y, and the boxes their tops above sea level)
 export function sees(w, L, boxes) {
   if (!w.on || !inCone(w, L.x, L.z)) return false;
-  return clearLine(w.x, w.z, pv('sp_eye_h'), L.x, L.z, L.moving ? pv('sp_body_h') : pv('sp_low_h'), boxes);
+  return clearLine(w.x, w.z, (w.y || 0) + pv('sp_eye_h'), L.x, L.z, (L.y || 0) + (L.moving ? pv('sp_body_h') : pv('sp_low_h')), boxes);
 }
 export function fillStep(m, seen, d, dt) {
   return seen ? Math.min(1, m + dt * Math.max(0.1, distShare(d)) / pv('sp_fill')) : Math.max(0, m - dt * pv('sp_drain'));
@@ -559,6 +572,130 @@ export function createRecord(plan, talkS) {
       if (st.phase === 'done') return st.started >= 0 && st.started <= pv('rec_late') && !st.broken ? 'full' : 'half';
       return null;
     },
+  };
+  return st;
+}
+
+// ================= missions 5 and 6 =================
+register({}, {
+  // m05 lane_fight
+  fight_time: C(60, 's', 'meltemi_bible', 'ESTIMATE (design): the lane fight is lost if neither man is down by then (the bystanders and the call close it)', [30, 90]),
+  // m05 search
+  drop_hold: C(3, 's', 'meltemi_bible', 'ESTIMATE (design): seconds of E at the bin to pull off the aprons and headscarves and push them in', [1.5, 6]),
+  search_sev: C(0.5, '', 'meltemi_bible', 'ESTIMATE (design): the severity of the lane fight the witness reports when the piece starts the search (a blow that knocks someone down: the injury side of the police model, js/sim/police)', [0.4, 0.7]),
+  home_reach: C(2.5, 'm', 'hall1966', 'ESTIMATE: at Teresa\'s door (in off the lane) within this of the spot in front of it (a step and a reach)', [1.5, 5]),
+  // m06 delivery_drive
+  dlv_ready: C(20.5, 'h', 'meltemi_bible', 'ESTIMATE (design): the cool box is ready at the cold stores half an hour before it is due at the villa', [19.5, 20.75]),
+  dlv_due: C(21, 'h', 'meltemi_bible', 'ESTIMATE (design, from the story bible): the box at Valli\'s villa at nine', [21, 21]),
+  dlv_late: C(21.5, 'h', 'meltemi_bible', 'ESTIMATE (design, from the story bible): after 21:30 the dinner is served without him (late, soft)', [21.5, 21.5]),
+  dlv_rate: C(6, 's/s', 'meltemi_bible', 'ESTIMATE (design): game seconds per real second while the delivery runs (the world\'s 30 would make a five-minute drive two and a half hours of evening; real time would give the deadline no bite): 21:00 is about five real minutes after the box is ready', [3, 10]),
+  // m06 grove
+  grove_hand: C(32, 's', 'meltemi_bible', 'ESTIMATE (design): from the start to the envelope crossing the table (time to come down the grove within reach)', [20, 60]),
+  grove_hand_d: C(8, 's', 'meltemi_bible', 'ESTIMATE (design): how long the envelope is in view over the table', [5, 15]),
+  grove_look1: C(12, 's', 'meltemi_bible', 'ESTIMATE (design): Valli looks up into the trees (from the start)', [6, 20]),
+  grove_look2: C(27, 's', 'meltemi_bible', 'ESTIMATE (design): Aldo looks up, nervous, just before the handover', [18, 40]),
+  grove_look3: C(44, 's', 'meltemi_bible', 'ESTIMATE (design): Valli looks up again after it', [36, 70]),
+  grove_look_d: C(3, 's', 'meltemi_bible', 'ESTIMATE (design): how long a look up the slope lasts', [1.5, 5]),
+  grove_cue: C(2.5, 's', 'meltemi_bible', 'ESTIMATE (design): a chair scrapes this long before someone looks up (the cue in the objective)', [1, 4]),
+  grove_photo_r: C(22, 'm', 'meltemi_bible', 'ESTIMATE (design): farthest the phone makes out the envelope and the hands at night by the table\'s lantern', [12, 35]),
+  grove_tree_r: C(0.25, 'm', 'pl_lemon', 'ESTIMATE: half-width of a lemon tree trunk with its low branches, what hides a person close behind it from the terrace (a garden lemon kept under 3 m)', [0.1, 0.6]),
+});
+Object.assign(PIECES, { lane_fight: 'fight', search: 'search', delivery_drive: 'drive', grove: 'grove' });
+
+// ---- m05 lane_fight: Nico and Bebè in the lane (the fight itself is js/sim/fight.js, played by the game's fight system) ----
+export function createLaneFight() {
+  const st = {
+    t: 0, checkpoint: null,
+    step(dt, bebeDown, nicoDown) { st.t += dt; if (bebeDown) return 'won'; if (nicoDown || st.t >= pv('fight_time')) return 'lost'; return null; },
+  };
+  return st;
+}
+
+// ---- m05 search: the police search the fight's call starts; the aprons into a bin, then Teresa's door unseen ----
+// lets: the lets' place (its stand, the lane where the fight was, is the checkpoint; its bin); home: Teresa's place
+export function searchPlan(lets, home) {
+  return { start: lets.stand, crime: { x: lets.stand.x, z: lets.stand.z }, bin: lets.bin ? lets.bin.use : null, home: { x: home.x, z: home.z } };
+}
+export function createSearch(plan) {
+  const st = {
+    plan, t: 0, held: 0, dropped: false, drop: false, atBin: false, home: Infinity, checkpoint: plan.start,
+    step(dt, L, holdE, inSight, arrested) {
+      st.t += dt;
+      if (arrested) return 'arrested';
+      const b = plan.bin; st.atBin = !st.dropped && !!b && Math.hypot(L.x - b.x, L.z - b.z) < pv('cabinet_reach');
+      if (st.atBin && holdE) { st.held += dt; if (st.held >= pv('drop_hold')) { st.dropped = true; st.drop = true; st.atBin = false; } }
+      st.home = Math.hypot(L.x - plan.home.x, L.z - plan.home.z);
+      return st.home < pv('home_reach') && !inSight ? 'escaped' : null;
+    },
+  };
+  return st;
+}
+
+// ---- m06 delivery_drive: the cool box from the cold stores to the villa on Poggio Chiaia by 21:00 ----
+export function createDelivery() {
+  const st = {
+    t: 0, due: pv('dlv_due') * 60, late: pv('dlv_late') * 60, checkpoint: null,
+    step(dt, clockMin, arrived) { st.t += dt; if (!arrived) return null; return clockMin <= st.late ? 'ok' : 'late'; },
+  };
+  return st;
+}
+// the way: from the point of Via Marina nearest `from` west to Via Roma, up Via Roma to Centro, down Via Chiaia to the
+// point nearest the villa's stop
+export function deliveryRoute(from, park) {
+  const vm = road('via_marina'), vr = road('via_roma'), vc = road('via_chiaia'), a = nearestOn(vm, from.x, from.z), pts = [[a.x, a.z]];
+  const iRoma = vm.findIndex((p) => p[0] === vr[0][0] && p[1] === vr[0][1]);
+  for (let i = a.k; i >= iRoma; i--) pts.push(vm[i]);
+  for (let i = 1; i < vr.length; i++) pts.push(vr[i]);
+  const b = nearestOn(vc, park.x, park.z);
+  for (let i = 1; i <= b.k; i++) pts.push(vc[i]);
+  pts.push([b.x, b.z]);
+  return pts;
+}
+
+// ---- m06 grove: the lemon grove above the villa's terrace at night ----
+// the blockers near the villa (the baked dressing): each lemon as a box grove_tree_r across to its top, the garden's and
+// the terrace's walls; tops above sea level
+export function groveBoxes(D, V) {
+  const out = [], r = pv('grove_tree_r') + BOX_PAD, G = V.garden, R = Math.hypot(G.w, G.l) / 2 + 6, cx = G.x + V.up.x * G.l / 2, cz = G.z + V.up.z * G.l / 2;
+  for (const it of D.items) {
+    if (Math.hypot(it.x - cx, it.z - cz) > R) continue;
+    if (it.t === 'plemon') out.push({ k: 'tree', x: it.x, z: it.z, c: 1, s: 0, hw: r, hd: r, h: it.y + it.h });
+    else if (it.t === 'pwall' && (it.kind === 'garden' || it.kind === 'terrace')) out.push({ k: 'wall', x: it.x, z: it.z, c: Math.cos(it.yaw), s: Math.sin(it.yaw), hw: it.L / 2 + BOX_PAD, hd: it.w / 2 + BOX_PAD, h: it.y + it.h });
+  }
+  return out;
+}
+// the watchers in two facing chairs at the table; they look up the garden (V.up) at grove_look1..3: Valli, Aldo, Valli
+export function grovePlan(D, V) {
+  const s = V.seats, a = s[1] || s[0], b = s[3] || s[2] || s[0], upYaw = Math.atan2(V.up.x, V.up.z);
+  const w = (q, id) => ({ id, x: q.x, z: q.z, y: V.table.y, sit: q.yaw });
+  return { top: V.top, table: V.table, upYaw, boxes: groveBoxes(D, V), watchers: [w(a, 'valli'), w(b, 'aldo')], looks: [[pv('grove_look1'), 0], [pv('grove_look2'), 1], [pv('grove_look3'), 0]] };
+}
+export function createGrove(plan) {
+  const T = plan.table, W = plan.watchers.map((q) => ({ id: q.id, x: q.x, z: q.z, y: q.y, yaw: q.sit, sit: q.sit, on: false })), cam = { x: 0, y: 0, z: 0, moving: true };
+  const st = {
+    plan, t: 0, meter: 0, seen: false, photo: 0, hand: false, handCue: false, cue: -1, look: -1, inRange: false, clear: false, shooting: false, cut: false, restarts: 0, checkpoint: plan.top, watchers: W,
+    step(dt, L, holdE) {
+      if (st.cut) return null;
+      st.t += dt; const t = st.t, d = pv('grove_look_d'), h0 = pv('grove_hand'), h1 = h0 + pv('grove_hand_d');
+      st.look = -1; st.cue = -1;
+      for (let i = 0; i < plan.looks.length; i++) { const [lt, who] = plan.looks[i]; if (t >= lt && t < lt + d) st.look = who; else if (t >= lt - pv('grove_cue') && t < lt) st.cue = who; }
+      for (let i = 0; i < W.length; i++) { const w = W[i]; w.on = st.look === i; w.yaw = w.on ? plan.upYaw : w.sit; }
+      st.hand = t >= h0 && t < h1; st.handCue = !st.hand && t >= h0 - pv('grove_cue') && t < h0;
+      // the photograph: standing with the phone at eye height, within reach of the table and with a clear line to it
+      const dT = Math.hypot(L.x - T.x, L.z - T.z); st.inRange = dT <= pv('grove_photo_r');
+      st.clear = st.inRange && clearLine(L.x, L.z, (L.y || 0) + pv('sp_eye_h'), T.x, T.z, T.top, plan.boxes);
+      st.shooting = !!holdE;
+      if (st.hand && holdE && st.clear) st.photo += dt;
+      if (st.photo >= pv('cold_hold')) return 'ok';
+      // seen: a watcher looking up sees her (standing while she shoots)
+      cam.x = L.x; cam.y = L.y || 0; cam.z = L.z; cam.moving = L.moving || st.shooting;
+      let seen = false, dn = Infinity; for (let i = 0; i < W.length; i++) if (sees(W[i], cam, plan.boxes)) { seen = true; dn = Math.min(dn, Math.hypot(L.x - W[i].x, L.z - W[i].z)); }
+      st.seen = seen; st.meter = fillStep(st.meter, seen, dn, dt);
+      if (st.meter >= 1) return 'seen';
+      if (t >= h1) { st.cut = true; st.restarts++; }   // the envelope is in Aldo's pocket: from the top again
+      return null;
+    },
+    takeCut() { st.cut = false; st.t = 0; st.meter = 0; st.photo = 0; st.look = -1; st.cue = -1; st.hand = false; for (const w of W) { w.on = false; w.yaw = w.sit; } },
   };
   return st;
 }

@@ -112,7 +112,7 @@ const FONT = { N: ['101', '111', '111', '111', '101'], O: ['111', '101', '101', 
 Object.assign(FONT, { A: ['010', '101', '111', '101', '101'], B: ['110', '101', '110', '101', '110'], C: ['011', '100', '100', '100', '011'], D: ['110', '101', '101', '101', '110'],
   F: ['111', '100', '110', '100', '100'], H: ['101', '101', '111', '101', '101'], K: ['101', '101', '110', '101', '101'], M: ['101', '111', '111', '101', '101'], P: ['110', '101', '110', '100', '100'],
   R: ['110', '101', '110', '101', '101'], S: ['011', '100', '010', '001', '110'], T: ['111', '010', '010', '010', '010'], U: ['101', '101', '101', '101', '111'], V: ['101', '101', '101', '101', '010'],
-  Z: ['111', '001', '010', '100', '111'], 1: ['010', '110', '010', '010', '111'], 2: ['110', '001', '010', '100', '111'], 3: ['110', '001', '010', '001', '110'], 4: ['101', '101', '111', '001', '001'], "'": ['010', '010', '000', '000', '000'] });
+  Z: ['111', '001', '010', '100', '111'], Y: ['101', '101', '010', '010', '010'], W: ['101', '101', '111', '111', '101'], 1: ['010', '110', '010', '010', '111'], 2: ['110', '001', '010', '100', '111'], 3: ['110', '001', '010', '001', '110'], 4: ['101', '101', '111', '001', '001'], "'": ['010', '010', '000', '000', '000'] });
 // block letters on the current frame's +z face at depth z, centred on (cx, cy), px metres a pixel
 function letters(m, text, cx, cy, z, px, cl) {
   const n = text.length, w = (n * 4 - 1) * px;
@@ -233,7 +233,8 @@ export function boatGeometry(bt, hi) {
 }
 
 // ---- the story's places (js/sim/world/places.js): doors, signs, the float's doorway, Marta's balcony, the flag, the
-// church front, the two bars, the cold stores, walls, the garden gate and its lemons. Each item's frame: local +z out of
+// church front, the two bars, the cold stores, walls, the garden gate and its lemons, the lets' key safes and plates, the
+// bin, the fish stall. Each item's frame: local +z out of
 // the facade (or toward the kerb for the bars and the shed), y from the ground at the anchor ----
 const kindOf = (m, k, a0 = 0, a1 = 0, a2 = 0, a3 = 0) => { m.cur.aKind[0] = k; m.cur.aAnim[0] = a0; m.cur.aAnim[1] = a1; m.cur.aAnim[2] = a2; m.cur.aAnim[3] = a3; };
 const STONE = col('#cbbfa6'), STUCCO = col('#e8dcc4'), DARKIN = col('#141110'), GLASSD = col('#1a242b'), BRASS = col('#b08d3c');
@@ -396,6 +397,29 @@ function placeItem(m, it) {
         for (const yy of [0.12, h * 0.5, h - 0.15]) m.qf(P(0, yy - 0.02), P(lw, yy - 0.02), P(lw, yy + 0.02), P(0, yy + 0.02), IRON, [dz, 0, -dx], false);
         for (let t = 0.02; t <= lw; t += 0.12) { const p = P(t, 0); m.box(p[0], 0.08 + (h - 0.1) / 2, p[2], 0.009, (h - 0.1) / 2, 0.009, IRON, 0, 15); m.box(p[0], h - 0.02, p[2], 0.018, 0.04, 0.018, IRON, 0, 31); } }
       break; }
+    case 'pkeysafe': { const y = it.y1, ST = col('#4a4f53'), PL = col('#f2efe7'), INK = col('#1f4e79');   // a new key safe screwed to the wall, the agency's card plate under it
+      m.box(0, y, 0.035, 0.055, 0.07, 0.035, ST, 0, 1 | 4 | 8 | 16 | 32); m.box(0, y + 0.012, 0.071, 0.042, 0.045, 0.002, mul(ST, 1.35), 0, 1);
+      for (let r = 0; r < 3; r++) for (let c2 = 0; c2 < 3; c2++) m.box((c2 - 1) * 0.022, y + 0.035 - r * 0.022, 0.074, 0.006, 0.006, 0.002, col('#c9ccce'), 0, 1);
+      m.box(0, y - 0.05, 0.072, 0.03, 0.006, 0.003, col('#2a2d30'), 0, 1);   // the shackle's slot
+      const py = y - 0.22; m.box(0, py, 0.012, 0.16, 0.075, 0.01, PL, 0, 1 | 4 | 8 | 16 | 32); m.box(0, py + 0.052, 0.023, 0.15, 0.012, 0.002, INK, 0, 1);
+      letters(m, it.text, 0, py + 0.012, 0.024, 0.0058, INK); letters(m, it.sub, 0, py - 0.038, 0.024, 0.0058, mul(INK, 1.3));
+      break; }
+    case 'pbin': { const G = col('#2f6b3a'), L2 = col('#24522c');   // a wheeled communal bin against the wall, its lid shut
+      m.box(0, 0.55, 0, 0.34, 0.5, 0.28, G); m.box(0, 1.07, -0.01, 0.36, 0.035, 0.3, L2); m.box(0, 1.0, -0.29, 0.3, 0.02, 0.02, IRON);
+      for (const sx of [-1, 1]) m.box(sx * 0.37, 0.09, -0.2, 0.03, 0.09, 0.09, IRON, 0, 1 | 2 | 4 | 8 | 16); m.box(0, 0.62, 0.285, 0.18, 0.08, 0.004, mul(G, 1.25), 0, 1);
+      break; }
+    case 'pstall': { const W = it.w, Dd = it.d, STEEL = col('#b9bec2'), ICE = col('#e6f0f3'), BLUE = col('#2a5d8a'), WH = col('#f4f4f0');   // the quay fishmonger: a counter of ice under a striped awning
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.box(sx * (W / 2 - 0.06), 0.42, sz * (Dd / 2 - 0.06), 0.03, 0.42, 0.03, STEEL, 0, 15);
+      m.box(0, 0.86, 0, W / 2, 0.05, Dd / 2, STEEL); m.box(0, 0.93, 0.02, W / 2 - 0.08, 0.03, Dd / 2 - 0.1, ICE, 0, 16);
+      m.box(0, 0.47, Dd / 2 - 0.02, W / 2 - 0.02, 0.36, 0.015, BLUE, 0, 1); m.box(0, 0.2, Dd / 2 + 0.002, W / 2 - 0.1, 0.012, 0.004, WH, 0, 1);
+      for (let k = 0; k < 14; k++) { const fx = -W / 2 + 0.3 + ((k * 0.37) % 1) * (W - 0.6), fz = -Dd / 2 + 0.25 + ((k * 0.61) % 1) * (Dd - 0.5); m.box(fx, 0.975, fz, 0.13, 0.022, 0.035, k % 3 ? col('#a9b4bb') : col('#5d6a72'), (k * 0.9) % 3.1, 61); }
+      for (let k = 0; k < 4; k++) m.box(W / 2 + 0.38, 0.13 + k * 0.25, -0.1, 0.3, 0.12, 0.2, k % 2 ? BLUE : WH, 0, 1 | 4 | 8 | 16);
+      const yb = 2.35, yf = 2.05, zb = -Dd / 2 - 0.05, zf = Dd / 2 + 0.5;
+      for (const sx of [-1, 1]) { m.box(sx * (W / 2 + 0.02), yb / 2, zb, 0.025, yb / 2, 0.025, IRON, 0, 15); m.box(sx * (W / 2 + 0.02), yf / 2, zf, 0.025, yf / 2, 0.025, IRON, 0, 15); }
+      for (let k = 0; k < 8; k++) { const x0 = -W / 2 - 0.1 + (W + 0.2) * k / 8, x1 = -W / 2 - 0.1 + (W + 0.2) * (k + 1) / 8, c = k % 2 ? WH : BLUE;
+        m.qf([x0, yb, zb], [x1, yb, zb], [x1, yf, zf], [x0, yf, zf], c, [0, 1, 0.3], false); m.qf([x0, yf, zf], [x1, yf, zf], [x1, yf - 0.18, zf + 0.01], [x0, yf - 0.18, zf + 0.01], c, [0, 0, 1], false); }
+      m.box(0, 1.55, zb + 0.02, W * 0.36, 0.13, 0.015, WH, 0, 1); letters(m, it.name, 0, 1.55, zb + 0.037, Math.min(0.03, (W * 0.72 - 0.1) / (it.name.length * 4 - 1)), BLUE);
+      break; }
     case 'plemon': { const h = it.h; m.cyl(0, -0.02, 0, 0.08, 0.05, h * 0.55, BARK, 6, false); m.cyl(0, -0.02, 0, 0.45, 0.45, 0.04, SOIL, 9);
       for (let k = 0; k < 16; k++) { const a = k * 2.399, r = 0.35 + 0.3 * ((k * 7) % 5) / 5, yy = h * 0.5 + 0.15 + 0.6 * ((k * 3) % 7) / 7; m.box(Math.cos(a) * r, yy, Math.sin(a) * r, 0.045, 0.05, 0.045, k % 5 ? col('#f2d33b') : col('#e7c22a'), a, 63); }
       break; }
@@ -510,7 +534,7 @@ export function createDressing(scene, D) {
   const [b20h, b20w, b20b] = pv('bollard20'), [b30h, b30w, b30b] = pv('bollard30'), seatH = pv('bench_seat_h'), benL = pv('bench_len'), benD = pv('bench_depth');
   const [tabH, tabD] = pv('table_size'), [chH, chW, chD, chS] = pv('chair_size'), [paD, paH] = pv('parasol_size'), [p0d, p0h, p1d, p1h] = pv('pot_sizes');
   for (const it of D.items) {
-    if (it.t === 'pwall') { const q = mb(it.x, it.z, 'quay'); q.frame(it.x, it.y, it.z, it.yaw); const L = it.L / 2, w = it.w / 2, c0 = it.kind === 'garden' ? col('#d6c4a0') : QUAY;   // the places' walls: masonry with a cope
+    if (it.t === 'pwall') { const q = mb(it.x, it.z, 'quay'); q.frame(it.x, it.y, it.z, it.yaw); const L = it.L / 2, w = it.w / 2, c0 = it.kind === 'garden' || it.kind === 'terrace' ? col('#d6c4a0') : QUAY;   // the places' walls: masonry with a cope
       q.box(0, (it.base + it.h) / 2, 0, L, (it.h - it.base) / 2, w, c0, 0, 1 | 2 | 4 | 8); q.box(0, it.h + 0.04, 0, L + 0.01, 0.04, w + 0.06, COPE, 0, 31); q.frame(); continue; }
     const m = mb(it.x, it.z, SMALL.has(it.t) ? 'small' : 'props'); m.frame(it.x, it.y, it.z, it.yaw); setKind(m, 0);
     const cc = CAFE[Math.floor(hash(Math.round(it.x / 12), Math.round(it.z / 12)) * CAFE.length)];

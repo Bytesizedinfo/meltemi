@@ -1,4 +1,6 @@
-// The story's places (docs/story-bible.md 1.1 and section 4, missions 1 to 4): where each named place stands in the
+// The story's places (docs/story-bible.md 1.1 and section 4, missions 1 to 6; m05/m06: the four lets with key safes and
+// the agency's plates and the search's bin, Nonna Assunta's door and window, Valli's walled villa garden with its terrace
+// and lemon grove, the quay fishmonger's stall): where each named place stands in the
 // world, snapped to a real building's door or to open ground near the bible's coordinate (data/dialogue/state.js
 // FEATURES), what the set dressing draws there, and the three rooms behind their doors. Pure module (Node, browser).
 // buildDressing (js/sim/world/dressing.js) calls it last, so the result is baked in data/dressing.js:
@@ -44,6 +46,14 @@ register({
   pl_cell_d: C(6.0, 'm', 'pl_dm1975', 'ESTIMATE: depth of one cell of the quay cold store', [5.0, 8.0]),
   pl_slip_grade: C(0.14, '', 'pl_slipway', 'ESTIMATE: slope of the small-craft slip at Cella 3, about 1 in 7', [0.08, 0.2]),
   pl_bar_w: C(4.6, 'm', 'dr_napoli_dehors', 'ESTIMATE: frontage of a pavilion bar on the promenade (the canone rules govern kiosks on public ground but give no size)', [3.5, 6.0]),
+  // missions 5 and 6
+  pl_lets: C(4, '', 'meltemi_bible', 'ESTIMATE (design, from the story bible): the four lets in the lanes west of the abbey', [4, 4]),
+  pl_let_gap: C(5, 'm', 'meltemi_bible', 'ESTIMATE (design): the lets are on different houses at least this far apart (four doors to photograph, not one)', [3, 10]),
+  pl_stall_w: C(3.0, 'm', 'dr_napoli_dehors', 'ESTIMATE: frontage of a fish stall on the quay (the canone rules govern stalls on public ground but give no size)', [2.0, 4.5]),
+  pl_stall_d: C(1.4, 'm', 'dr_napoli_dehors', 'ESTIMATE: depth of the stall counter of ice', [1.0, 2.0]),
+  pl_villa_w: C(12, 'm', 'pl_procida_land', 'ESTIMATE (design): the walled garden of the villa across the slope (three lemons on the PGI grid and the walls; the open ground there allows no more)', [10, 20]),
+  pl_villa_l: C(22, 'm', 'pl_procida_land', 'ESTIMATE (design): the garden up the slope: the terrace, four rows of lemons and the way out at the top', [18, 34]),
+  pl_terrace_d: C(6, 'm', 'pl_procida_land', 'ESTIMATE (design): depth of the terrace inside the gate, its parapet at the foot of the grove', [4, 9]),
 });
 
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
@@ -54,6 +64,7 @@ export const PLACE_LABELS = {
   workshop: 'Float workshop', abbey: 'San Michele', corricella_wall: 'Corricella parapet', corricella_landing: 'Corricella landing', teresa_house: "Teresa's house",
   marta_balcony: "Signora Marta's balcony", lets: 'The lets', town_hall: 'Municipio', station: 'Carabinieri', aldo_house: "Aldo's lemon garden",
   assunta_house: "Nonna Assunta's", chiaia_beach: 'Chiaia beach', valli_villa: 'Villa on Poggio Chiaia', punta_est_cave: 'Punta Est cave', capo_faro: 'Capo Faro',
+  fishmonger: 'Pescheria',
 };
 export const ROOM_LABELS = { archive: 'The archive', townhall_back: 'Town hall back room', cella3: 'Cella 3' };
 
@@ -63,6 +74,7 @@ export function placeStory(isl, buildings, D, surfaceAt) {
   const carr = (x, z) => { const r = isl.road(x, z); return r ? r.excess : Infinity; };
   const onDisc = (x, z, m = 0) => isl.junctions.some((J) => Math.hypot(J.x - x, J.z - z) < J.r + m);
   const byId = new Map(buildings.map((b) => [b.id, b]));
+  const roadPts = (id) => { const r = (isl.roads || []).find((q) => q.id === id); return r ? r.pts.map((p) => (Array.isArray(p) ? p : [p.x, p.z])) : null; };
   const mine = new Set(), item = (t, x, y, z, yaw, extra = {}) => { const o = { t, x: r2(x), y: r2(y), z: r2(z), yaw: r3(yaw), ...extra }; D.items.push(o); mine.add(o); return o; };
   const box = (x, z, hx, hz, yaw) => D.obstacles.push({ x: r2(x), z: r2(z), hx: r2(hx), hz: r2(hz), yaw: r3(yaw) });
   const plant = (t, x, y, z, w, h, d) => D.plants.push({ t, x: r2(x), y: r2(y), z: r2(z), yaw: r2(Math.abs(Math.sin(x * 12.9 + z * 78.2)) * 6.28), w: r2(w), h: r2(h), d: r2(d) });
@@ -78,8 +90,8 @@ export function placeStory(isl, buildings, D, surfaceAt) {
     return { ex0 }; };
   // a door on a building's front: { b, bay, x, z, g, yaw, nx, nz, tx, tz, ex0 } (tx, tz along the facade, +u)
   const doorOf = (b, bay) => { const F = frame(b), p = F.W(bay.u, b.d / 2); return { b, bay, x: p.x, z: p.z, g: bay.g, f0: b.floor0, yaw: b.yaw, nx: F.s, nz: F.c, tx: F.c, tz: -F.s }; };
-  function doors(id, { maxD = 40, ok = () => true, depth = 2.6, half = 0.8, minEx = -Infinity }) {
-    const f = FEATURES[id], out = [];
+  function doors(id, { maxD = 40, ok = () => true, depth = 2.6, half = 0.8, minEx = -Infinity, near = null }) {
+    const f = near || FEATURES[id], out = [];
     for (const b of buildings) {
       if (b.kind === 'shed' || !(b.open & 1) || !ok(b)) continue;
       if (Math.hypot(b.x - f.x, b.z - f.z) > maxD + Math.hypot(b.w, b.d)) continue;
@@ -258,7 +270,19 @@ export function placeStory(isl, buildings, D, surfaceAt) {
     const st = { x: doorP.x + nx * 1.6 + ax * 1.6, z: doorP.z + nz * 1.6 + az * 1.6 };
     put('cold_stores', 'store', { x: doorP.x + nx * 1.0, z: doorP.z + nz * 1.0 }, yaw, spot(st, yaw), { entries: [ent, hatch] });
     rooms.cella3 = { id: 'cella3', place: 'cold_stores', label: ROOM_LABELS.cella3, x: r2(c.x + ax * three), y: r2(y + 0.15), z: r2(c.z + az * three), yaw: r3(yaw), w: r2(cw - 0.3), d: r2(cd - 0.1), h: r2(pv('pl_room_h')[1] + 0.2), b: null,
-      doors: [{ x: 0, z: r2((cd - 0.1) / 2), w: 1.3, entry: 0 }, { x: 0, z: r2(-(cd - 0.1) / 2), w: 1.0, entry: 1, hatch: true }], win: [], kit: kitCella(cw - 0.3, cd - 0.1, pv('pl_room_h')[1] + 0.2) }; }
+      doors: [{ x: 0, z: r2((cd - 0.1) / 2), w: 1.3, entry: 0 }, { x: 0, z: r2(-(cd - 0.1) / 2), w: 1.0, entry: 1, hatch: true }], win: [], kit: kitCella(cw - 0.3, cd - 0.1, pv('pl_room_h')[1] + 0.2) };
+    // ---- the quay fishmonger (m06: the market mussels): a stall on the walk beside the shed, its counter of ice under a
+    // striped awning, crates stacked by it; on the first side with clear ground (no other place, the shed's doors kept free) ----
+    const Ws = pv('pl_stall_w'), Ds = pv('pl_stall_d');
+    for (const al of [L / 2 + 5, -(L / 2 + 5), L / 2 + 9, -(L / 2 + 9)]) {
+      const q = { x: c.x + ax * al + nx * (Dd / 2 - 0.4), z: c.z + az * al + nz * (Dd / 2 - 0.4) }, pq = promAt(q.x, q.z);
+      if (pq.E < WALK + 4 || inB(q.x, q.z, 1.5) || surfaceAt(D, q.x, q.z) === null) continue;
+      const sy = surf(q.x, q.z); clearBox(q.x + nx * 0.8, q.z + nz * 0.8, yaw, Ws / 2 + 1.2, Ds / 2 + 1.4);
+      item('pstall', q.x, sy, q.z, yaw, { w: Ws, d: Ds, name: 'PESCHERIA', col: [[r2(Ws / 2), 0.45, r2(Ds / 2), 0, 0.45, 0]] }); box(q.x, q.z, Ws / 2 + 0.1, Ds / 2 + 0.1, yaw);
+      const sp = { x: q.x + nx * (Ds / 2 + 1.1), z: q.z + nz * (Ds / 2 + 1.1) }, st = { x: q.x + nx * (Ds / 2 + 0.3) + ax * 0.6, z: q.z + nz * (Ds / 2 + 0.3) + az * 0.6 };
+      places.fishmonger = { id: 'fishmonger', kind: 'stall', label: PLACE_LABELS.fishmonger, zone: FEATURES.cold_stores.zone, built: true, ...spot(sp, yaw), stand: spot(st, yaw) };
+      break;
+    } }
 
   // Nico's hire hut (the dressing's own, D.hire): in front of its counter
   if (D.hire) { const h = D.hire.hut, nx = Math.sin(h.yaw), nz = Math.cos(h.yaw), k = pv('kiosk_side') / 2;
@@ -322,6 +346,88 @@ export function placeStory(isl, buildings, D, surfaceAt) {
     places.workshop.entries = [mk(door), mk(wide)];
     rooms.archive = { id: 'archive', place: 'workshop', label: ROOM_LABELS.archive, x: r2(ctr.x), y: r2(fy), z: r2(ctr.z), yaw: r3(b.yaw), w: r2(rw), d: r2(rd), h, b: b.id,
       doors: [{ x: r2(Math.max(-rw / 2 + 0.7, Math.min(rw / 2 - 0.7, door.bay.u - u0))), z: r2(-rd / 2), w: 0.9, entry: 0 }], win: [{ wall: 'n', at: r2(wu), w: 1.1, y0: 0.95, y1: 2.4 }], kit: kitArchive(rw, rd, h, wu, door.bay.u - u0) }; }
+
+  // ================= missions 5 and 6 =================
+  const usedB = new Set(Object.values(places).map((p) => p.b).filter((v) => v !== undefined));
+  // ---- the four lets in the lanes west of the abbey (m05): a house door each, a new key safe beside it and the agency's
+  // card plate under it; on different houses, pl_let_gap apart; the lane spot under the nearest laundry line is where
+  // Bebè waits (the place's stand), and a communal bin by the let nearest Teresa's house is where m05's search marks ----
+  { const all = doors('lets', { maxD: 40, ok: (b) => !b.shops && b.floors >= 2 && !usedB.has(b.id), depth: 1.8, half: 0.6 }), lets = [];
+    // on a lane: another house's wall across from the door within a few metres (else the town's edge, facing the fields)
+    const lane = (d) => { for (let e = 2.5; e <= 8; e += 0.5) if (inB(d.x + d.nx * e, d.z + d.nz * e, 0)) return true; return false; };
+    const cand = all.filter(lane).length >= pv('pl_lets') ? all.filter(lane) : all;
+    for (const d of cand) { if (lets.length >= pv('pl_lets')) break; if (lets.some((q) => q.b === d.b || Math.hypot(q.x - d.x, q.z - d.z) < pv('pl_let_gap'))) continue; lets.push(d); }
+    if (lets.length) {
+      for (const d of lets) { usedB.add(d.b.id); clearBox(d.x + d.nx * 0.8, d.z + d.nz * 0.8, d.yaw, 1.3, 0.8);
+        facadeItem('pdoor', d, 0, { w: pv('pl_door_w')[0] + 0.1, h: 2.2, style: 'house', b: d.b.id });
+        facadeItem('pkeysafe', d, 0.78, { y1: 1.35, text: 'CASA VESSARA', sub: 'HOLIDAYS' }); }
+      // Bebè's lane: the let whose front is nearest a laundry line (the dressing's lines), else the first
+      const lineD = (d) => { const p = at(d, 1.6); let m = Infinity; for (const l of D.laundry) m = Math.min(m, Math.hypot((l.a[0] + l.b[0]) / 2 - p.x, (l.a[2] + l.b[2]) / 2 - p.z)); return m; };
+      const fightAt = lets.slice().sort((p, q) => lineD(p) - lineD(q))[0], T = places.teresa_house || FEATURES.teresa_house;
+      // the bin: against a house wall a little way along toward Teresa's (beside a door, on clear ground)
+      const st = at(fightAt, 1.6), tl = Math.hypot(T.x - st.x, T.z - st.z) || 1, ref = { x: st.x + (T.x - st.x) / tl * 30, z: st.z + (T.z - st.z) / tl * 30 };
+      let bin = null;
+      for (const binD of doors('lets', { maxD: 16, near: ref, ok: (b) => !usedB.has(b.id), depth: 1.4, half: 0.6 })) {
+        for (const al of [-1.4, 1.45, -1.85, 1.9]) { const p = at(binD, 0.42, al); if (inB(p.x, p.z, 0.32) || isl.natural(p.x, p.z) < 0.3 || Math.abs(isl.height(p.x, p.z) - binD.g) > 0.5) continue;
+          const it = item('pbin', p.x, surf(p.x, p.z), p.z, binD.yaw, { col: [[0.36, 0.55, 0.3, 0, 0.55, 0]] }); box(p.x, p.z, 0.4, 0.34, binD.yaw);
+          const u = at(binD, 1.15, al); bin = { x: it.x, y: it.y, z: it.z, yaw: it.yaw, use: spot(u, binD.yaw + Math.PI) }; break; }
+        if (bin) break; }
+      put('lets', 'door', at(lets[0], 0.9), lets[0].yaw, spot(st, fightAt.yaw), { b: lets[0].b.id, lets: lets.map((d) => spot(at(d, 0.9), d.yaw)), bin }); } }
+
+  // ---- Nonna Assunta's house at Chiaia (m06): a door on the house near the bible's point whose front looks most toward
+  // the beach, and the window over the door with its little balcony (the beach scene is under it) ----
+  { const f = FEATURES.assunta_house, bch = FEATURES.chiaia_beach, bl = Math.hypot(bch.x - f.x, bch.z - f.z) || 1, bx = (bch.x - f.x) / bl, bz = (bch.z - f.z) / bl;
+    const cand = doors('assunta_house', { maxD: 36, ok: (b) => !b.shops && b.floors >= 2 && !usedB.has(b.id), depth: 1.6, half: 0.6 }).map((d) => ({ d, s: d.dist - 14 * (d.nx * bx + d.nz * bz) })).sort((p, q) => p.s - q.s);
+    if (cand.length) { const d = cand[0].d, b = d.b; usedB.add(b.id);
+      clearBox(d.x + d.nx * 0.8, d.z + d.nz * 0.8, d.yaw, 1.4, 0.8);
+      facadeItem('pdoor', d, 0, { w: pv('pl_door_w')[0] + 0.1, h: 2.2, style: 'house', b: b.id });
+      facadeItem('pbalc', d, 0, { fy: b.floor0 + b.gh, w: 1.4, dp: 0.55, rail: pv('pl_parapet') });
+      const win = at(d, 0.3);
+      put('assunta_house', 'door', at(d, 0.9), d.yaw, spot(at(d, 1.3, 0.9), d.yaw), { b: b.id, window: { x: r2(win.x), y: r2(b.floor0 + b.gh + 1.2), z: r2(win.z) } }); } }
+
+  // ---- Valli's villa on Poggio Chiaia (m06): a walled garden up the slope from a lane, its iron gate at the foot; inside,
+  // the terrace with the table, a parapet at its head with a gap for the steps, and the lemon grove above on the PGI grid;
+  // a way out at the top of the grove (where Lena comes in). Aldo's garden's walls, gate and lemons. The car stops on
+  // Via Chiaia at the point nearest the gate (park) ----
+  { const f = FEATURES.valli_villa, GW = pv('pl_villa_w'), GL = pv('pl_villa_l'), TD = pv('pl_terrace_d'), hw = pv('pl_garden_wall'), sp = pv('pl_lemon_grid');
+    const g0 = isl.height(f.x, f.z), gx = isl.height(f.x + 10, f.z) - isl.height(f.x - 10, f.z), gz = isl.height(f.x, f.z + 10) - isl.height(f.x, f.z - 10), up0 = Math.atan2(gx, gz);
+    let best = null;
+    for (let r = 0; r <= 34; r += 2) { const nk = r ? Math.max(8, Math.round(r * 0.9)) : 1;
+      for (let k = 0; k < nk; k++) { const a = (k / nk) * 2 * Math.PI, ox = f.x + Math.cos(a) * r, oz = f.z + Math.sin(a) * r;   // the middle of the bottom wall
+        for (let j = -4; j <= 4; j++) { const th = up0 + j * 0.2, ux = Math.sin(th), uz = Math.cos(th), vx = uz, vz = -ux;
+          const rise = isl.height(ox + ux * GL, oz + uz * GL) - isl.height(ox, oz); if (rise < 2.5 || rise > GL * 0.4) continue;
+          const gate = { x: ox - ux * 1.3, z: oz - uz * 1.3 }; if (carr(gate.x, gate.z) > 6 || inB(gate.x, gate.z, 0.4)) continue;   // the gate a few steps off a street or a lane
+          let ok = true;
+          for (let u = -0.3; u <= GL + 0.5 && ok; u += 0.8) for (let v = -GW / 2 - 0.5; v <= GW / 2 + 0.5 + 1e-6 && ok; v += 0.8) { const px = ox + ux * u + vx * v, pz = oz + uz * u + vz * v;
+            if (inB(px, pz, 0.45) || carr(px, pz) < 0.4 || onDisc(px, pz, 0.3) || isl.natural(px, pz) < 0.5) ok = false; }
+          if (!ok) continue;
+          const s = Math.hypot(gate.x - f.x, gate.z - f.z) + Math.abs(j) * 1.5; if (!best || s < best.s) best = { s, ox, oz, ux, uz, vx, vz, gate, th }; } } }
+    if (best) { const { ox, oz, ux, uz, vx, vz, gate, th } = best, Wp = (u, v) => [ox + ux * u + vx * v, oz + uz * u + vz * v], Pt = (u, v) => ({ x: ox + ux * u + vx * v, z: oz + uz * u + vz * v }), gw = 1.6, yawOut = th + Math.PI;
+      clearBox(ox + ux * GL / 2, oz + uz * GL / 2, Math.atan2(vx, vz), GW / 2 + 0.8, GL / 2 + 0.8);
+      // the walls: the street wall lower (as Aldo's), the gate in its middle; the sides and the top at the garden height,
+      // a gap at the top's middle (the way out above the grove)
+      wallRun([Wp(0, -GW / 2), Wp(0, -gw / 2 - 0.45)], hw * 0.82, 0.4, 'garden'); wallRun([Wp(0, gw / 2 + 0.45), Wp(0, GW / 2)], hw * 0.82, 0.4, 'garden');
+      wallRun([Wp(0, GW / 2), Wp(GL, GW / 2), Wp(GL, 0.7)], hw, 0.4, 'garden'); wallRun([Wp(GL, -0.7), Wp(GL, -GW / 2), Wp(0, -GW / 2)], hw, 0.4, 'garden');
+      const gp = Pt(0, 0); item('pgate', gp.x, surf(gp.x, gp.z), gp.z, yawOut, { w: gw, h: r2(hw * 0.82 + 0.25) });
+      // the terrace's parapet across the garden at its head, a gap in the middle for the steps up into the grove
+      wallRun([Wp(TD, -GW / 2 + 0.2), Wp(TD, -0.8)], pv('pl_parapet'), 0.35, 'terrace'); wallRun([Wp(TD, 0.8), Wp(TD, GW / 2 - 0.2)], pv('pl_parapet'), 0.35, 'terrace');
+      // the table on the terrace with four chairs and a lantern; two big pots by the gate
+      const tp = Pt(TD * 0.5, 1.2), ty = surf(tp.x, tp.z), tyaw = Math.atan2(vx, vz), [, , , chSeat] = pv('chair_size'), seats = [];
+      item('table', tp.x, ty, tp.z, tyaw); item('lantern', tp.x, ty + pv('table_size')[0], tp.z, 0); D.obstacles.push({ x: r2(tp.x), z: r2(tp.z), r: 0.75 });
+      for (let k = 0; k < 4; k++) { const a = tyaw + k * Math.PI / 2, cx = tp.x + Math.sin(a) * 0.62, cz = tp.z + Math.cos(a) * 0.62, face = a + Math.PI, cy = surf(cx, cz); item('chair', cx, cy, cz, face); const s2 = { x: r2(cx), y: r2(cy + chSeat), z: r2(cz), yaw: r3(face), kind: 'cafe' }; D.seats.push(s2); seats.push(s2); }
+      for (const sd of [-1, 1]) { const p = Pt(0.8, sd * (gw / 2 + 0.9)), gy = surf(p.x, p.z), [dd, hh] = [pv('pot_sizes')[2], pv('pot_sizes')[3]]; item('potbig', p.x, gy, p.z, sd * 1.3); const gg = dd * 1.3; plant('pot', p.x, gy + hh + gg * 0.32, p.z, gg * 0.55, gg * 0.5, gg * 0.55); }
+      // the grove: the PGI grid across the garden from above the parapet to below the top wall (the middle kept as a path)
+      const nu = Math.max(1, Math.floor((GW - 2.4) / sp) + 1), nv = Math.max(1, Math.floor((GL - TD - 4.5) / sp) + 1), trees = [];
+      for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const v = (i - (nu - 1) / 2) * sp, u = TD + 2.0 + j * sp, p = Pt(u, v), y = surf(p.x, p.z), h = pv('pl_lemon_h') * (0.9 + 0.2 * Math.abs(Math.sin(i * 3.1 + j * 1.7)));
+        item('plemon', p.x, y, p.z, (i * 1.3 + j * 2.1) % 6.28, { h: r2(h) }); D.obstacles.push({ x: r2(p.x), z: r2(p.z), r: 0.3 }); trees.push([r2(p.x), r2(p.z)]);
+        for (let k = 0; k < 4; k++) { const a = k * 1.7 + i + j, dd = k ? 0.45 : 0; plant('lemon', p.x + Math.cos(a) * dd, y + h * 0.68 + (k ? -0.1 : 0.12), p.z + Math.sin(a) * dd, 0.85, 0.7, 0.85); } }
+      // the car's stop: the point of Via Chiaia nearest the gate
+      const vc = roadPts('via_chiaia'); let park = null;
+      if (vc) for (let k = 0; k < vc.length - 1; k++) { const [ax, az] = vc[k], [bx, bz] = vc[k + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((gate.x - ax) * dx + (gate.z - az) * dz) / L2)), px = ax + dx * t, pz = az + dz * t, dd = Math.hypot(gate.x - px, gate.z - pz);
+        if (!park || dd < park.d) park = { d: dd, x: px, z: pz, yaw: Math.atan2(-dz, dx) }; }
+      const inside = Pt(1.6, -1.2), top = Pt(GL - 2.2, 0), tbl = { x: r2(tp.x), y: r2(ty), z: r2(tp.z), yaw: r3(tyaw), top: r2(ty + pv('table_size')[0]) };
+      put('valli_villa', 'garden', gate, yawOut, spot(inside, th), { gate: { x: r2(gp.x), z: r2(gp.z), w: gw }, up: { x: r3(ux), z: r3(uz) }, table: tbl, seats, trees,
+        top: spot(top, yawOut), terrace: TD, garden: { x: r2(ox), z: r2(oz), w: GW, l: GL }, park: park ? { x: r2(park.x), y: r2(surf(park.x, park.z)), z: r2(park.z), yaw: r3(park.yaw) } : null }); } }
 
   // ================= every other feature: the nearest free ground (land or a deck, outside the buildings) =================
   for (const [id, f] of Object.entries(FEATURES)) {

@@ -1,5 +1,6 @@
 // Set-piece tests (js/sim/missions/pieces.js): each rule (the view cone, the line of sight past shelves and desks, the
-// fill time, the chase's catch and restart, the tail's band, the carry's pace), a Node bot that plays m01 and m02
+// fill time, the chase's catch and restart, the tail's band, the carry's pace; m05/m06: the lane fight with the real fight
+// model, the search with the real police model, the delivery's deadline, the grove's blockers and looks), a Node bot that plays m01 and m02
 // through the engine with the real piece rules to both outcomes of each piece, and save and load in the middle of a
 // piece. The rooms and the cliff stair are the baked ones (data/dressing.js).
 import { pv } from '../sim/params.js';
@@ -14,7 +15,13 @@ import { begin, pending, complete, playMission, playScene } from '../sim/mission
 import { missionById } from '../sim/missions/defs.js';
 import { PIECES, boxesOf, inCone, clearLine, sees, fillStep, createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath,
   tailRoute, makePath, pathAt, lunchOpen, missionHour, waitHour, tailHour, createRunner, createColdStore, createEscape, boatStations, scooterRoute, boatHit,
-  toninoRoute, createTailFoot, meetingPlan, meetingTalk, createRecord } from '../sim/missions/pieces.js';
+  toninoRoute, createTailFoot, meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove } from '../sim/missions/pieces.js';
+import { createFight, ST } from '../sim/fight.js';
+import { createPolice } from '../sim/police/brain.js';
+import { matchScore } from '../sim/police/knowledge.js';
+import { rel } from '../sim/social/state.js';
+import { buildIsland } from '../sim/world/island.js';
+import { ISLAND } from '../../data/island.js';
 import { chooser } from './story_bots.js';
 import '../sim/boat.js';                 // hire_top_kn, coast_kn
 import { TOWN } from '../../data/town.js';
@@ -200,12 +207,121 @@ function m03Chooser(boat, ledger) {
   };
 }
 
+// ---- missions 5 and 6 ----
+const LETS = DRESSING.places.lets, TERESA = DRESSING.places.teresa_house, VILLA = DRESSING.places.valli_villa, COLD = DRESSING.places.cold_stores;
+const DT60 = 1 / 60;
+// the lane fight with the real fight model (js/sim/fight.js): Nico punches on a script ('punch'), stands still ('stand')
+// or keeps his guard up ('block'); Bebè fights back and moves as the model asks
+function playLaneFight(how, seed = 3) {
+  const F = createFight({ seed, bystanders: 0 }), p = F.add({ side: 'player', who: 'Nico', x: 0, z: 0, yaw: 0 }), n = F.add({ side: 'npc', x: 0, z: 1.0, yaw: Math.PI, target: p.i, fightback: true });
+  p.target = n.i; const piece = createLaneFight(); let next = 0.5, k = 0;
+  for (let t = 0; t < 120; t += DT60) {
+    if (how === 'punch' && t >= next && (p.state === ST.guard || p.state === ST.block)) { F.press(p, k++ % 3 === 2 ? 'heavy' : 'light'); next = t + 0.55; }
+    p.blockHeld = how === 'block';
+    if (n.state === ST.guard || n.state === ST.block || n.state === ST.flee || n.state === ST.yield) { n.x += n.mx * 1.3 * DT60; n.z += n.mz * 1.3 * DT60; }
+    p.yaw = Math.atan2(n.x - p.x, n.z - p.z); if (n.state !== ST.flee) n.yaw = Math.atan2(p.x - n.x, p.z - n.z);
+    F.step(DT60);
+    const o = piece.step(DT60, n.knockdowns > 0, p.knockdowns > 0);
+    if (o) return { o, t: +t.toFixed(1), bebeDowns: n.knockdowns, nicoDowns: p.knockdowns, piece };
+  }
+  return { o: null, piece };
+}
+// the search with the real police model (js/sim/police/brain.js) on a mock world at the real places: open ground (every
+// line clear: the strictest case for "no unit in sight"), people round the lane, daylight; the station's units come from
+// Centro. 'escape': the aprons into the bin, then to Teresa's door; 'stay': stays in the lane in the aprons
+function policeMock(clock = 12.3 * 60) {
+  const W = { pl: { x: LETS.stand.x, z: LETS.stand.z, who: 'Lena', sex: 'f', outfit: 'teal', vkind: null, vcolour: null, plate: null, inCar: false, speed: 0, hidden: false }, clock, grap: null, cust: [] };
+  const people = Array.from({ length: 8 }, (_, i) => ({ key: i + 1, x: LETS.stand.x + Math.cos(i * 0.8) * (4 + i), z: LETS.stand.z + Math.sin(i * 0.8) * (4 + i) }));
+  W.adapter = {
+    player(o) { Object.assign(o, W.pl); return o; }, los: () => true, lux: () => 20000,
+    observers(px, pz, r, cb) { for (const q of people) if (Math.hypot(q.x - px, q.z - pz) <= r) cb(q.key, q.x, q.z, 0, 0); },
+    personAt(k, o) { const q = people.find((p) => p.key === k); if (!q) return false; o.x = q.x; o.z = q.z; return true; },
+    peopleNear: () => 3, roadAt: () => ({ limit: 30, width: 4 }), zoneName: () => 'Terra Alta',
+    grapple(u, done) { W.grap = { done, t: 3 }; }, pullOut() {}, custody(res, ch) { W.cust.push({ res, ch }); },
+  };
+  W.P = createPolice({ seed: 5, adapter: W.adapter });
+  W.step = (dt) => { W.clock += dt * 30 / 60; if (W.grap && (W.grap.t -= dt) <= 0) { const g = W.grap; W.grap = null; g.done('cuffed', false); } W.P.step(dt, W.clock); };
+  return W;
+}
+function playSearch(how) {
+  const W = policeMock(), P = W.P, plan = searchPlan(LETS, TERESA), piece = createSearch(plan), L = W.pl, a0 = P.lastArrest;
+  for (let t = 0; t < 2; t += 0.1) W.step(0.1);
+  P.crime({ kind: 'assault', x: plan.crime.x, z: plan.crime.z, severity: pv('search_sev'), report: true });
+  let firstSeen = null;
+  for (let t = 0; t < 900; t += 0.1) {
+    let e = false;
+    if (how === 'escape') { if (!piece.dropped) { e = moveTo(L, plan.bin, pv('walk_speed_m'), 0.1); } else moveTo(L, plan.home, pv('walk_speed_m'), 0.1); }
+    L.speed = L.moving ? pv('walk_speed_m') : 0;
+    W.step(0.1);
+    let seen = P.eyesOn; for (const u of P.units) if (u.onDuty && u.mode !== 'off' && u.kind !== 'air' && Math.hypot(u.x - L.x, u.z - L.z) <= pv('sight_range')) seen = true;
+    if (seen && firstSeen === null) firstSeen = +t.toFixed(1);
+    const o = piece.step(0.1, L, e, seen, P.lastArrest !== a0);
+    if (piece.drop) { piece.drop = false; P.setOutfit('Lena', 'brown'); L.outfit = 'brown'; }
+    if (o) return { o, t: +t.toFixed(1), firstSeen, dropped: piece.dropped, custody: W.cust.length, events: P.events.map((x) => x.type).filter((x, i, a) => a.indexOf(x) === i).slice(0, 12) };
+  }
+  return { o: null, piece, events: P.events.map((x) => x.type).slice(-12) };
+}
+// the delivery: the way at a constant pace, the world's clock at dlv_rate from the hour the box is ready
+function playDelivery(v) {
+  const route = makePath(deliveryRoute(COLD, VILLA.park)), piece = createDelivery(), at = {}; let s = 0, clock = pv('dlv_ready') * 60;
+  for (let t = 0; t < 3000; t += 0.1) {
+    s = Math.min(route.L, s + v * 0.1); pathAt(route, s, at); clock += 0.1 * pv('dlv_rate') / 60;
+    const o = piece.step(0.1, clock, Math.hypot(at.x - VILLA.park.x, at.z - VILLA.park.z) < pv('story_arrive'));
+    if (o) return { o, t: +t.toFixed(1), clock: +clock.toFixed(1), routeM: Math.round(route.L) };
+  }
+  return { o: null };
+}
+// the grove: good: off the open middle to a spot hidden from the terrace beside one with a clear line to the table,
+// moving only while nobody is about to look; still (crouched) there until the envelope, a step out, E held. open: walks
+// down the middle to the table. hide: hides and never takes the photograph (the handover is missed)
+const GROVE = grovePlan(DRESSING, VILLA), ISL = buildIsland(ISLAND);
+const groveCells = (() => {
+  const G = VILLA.garden, ux = VILLA.up.x, uz = VILLA.up.z, out = [];
+  for (let u = 7; u <= G.l - 1; u += 0.5) for (let v = -G.w / 2 + 0.6; v <= G.w / 2 - 0.6; v += 0.5) {
+    const x = G.x + ux * u + uz * v, z = G.z + uz * u - ux * v, y = ISL.height(x, z);
+    if (GROVE.boxes.some((b) => b.k === 'tree' && Math.hypot(b.x - x, b.z - z) < 0.6)) continue;
+    // (a spot counts when it holds 0.3 m round: a player does not stop to the centimetre)
+    const ring = [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]], T = GROVE.table;
+    const look = (moving) => ring.some(([a, b]) => GROVE.watchers.some((w) => sees({ ...w, yaw: GROVE.upYaw, on: true }, { x: x + a, y: ISL.height(x + a, z + b), z: z + b, moving }, GROVE.boxes)));
+    const photo = ring.every(([a, b]) => Math.hypot(x + a - T.x, z + b - T.z) <= pv('grove_photo_r') && clearLine(x + a, z + b, ISL.height(x + a, z + b) + pv('sp_eye_h'), T.x, T.z, T.top, GROVE.boxes));
+    out.push({ x, y, z, u, v, hidC: !look(false), hidS: !look(true), photo });
+  }
+  return out;
+})();
+function playGrove(how) {
+  const piece = createGrove(GROVE), top = GROVE.top, L = { x: top.x, y: top.y, z: top.z, moving: false };
+  let pair = null;
+  for (const h of groveCells) { if (!h.hidC) continue; for (const p of groveCells) { const d = Math.hypot(p.x - h.x, p.z - h.z); if (!p.photo || d > 1.6) continue; const s = Math.hypot(h.x - top.x, h.z - top.z) + d * 3; if (!pair || s < pair.s) pair = { h, p, s }; } }
+  for (let t = 0; t < 200; t += DT) {
+    if (piece.cut) { if (how === 'hide') return { o: 'cut', t: +t.toFixed(1), piece, restarts: piece.restarts }; piece.takeCut(); L.x = top.x; L.z = top.z; }
+    let e = false;
+    const safe = piece.look < 0 && piece.cue < 0, ground = (q) => { L.y = ISL.height(q.x, q.z); };
+    if (how === 'open') moveTo(L, piece.plan.table, pv('walk_speed_m'), DT);
+    else if (pair) {
+      const goal = piece.hand && how === 'good' ? pair.p : pair.h;
+      if (safe || piece.hand) { const there = moveTo(L, goal, pv('walk_speed_m'), DT); e = there && piece.hand && how === 'good'; } else L.moving = false;
+    }
+    ground(L);
+    const o = piece.step(DT, L, e);
+    if (o) return { o, t: +t.toFixed(1), piece, pair: pair && { h: [+pair.h.u.toFixed(1), +pair.h.v.toFixed(1)], p: [+pair.p.u.toFixed(1), +pair.p.v.toFixed(1)] } };
+  }
+  return { o: null, piece };
+}
+// the scenes' choices: m05_bebe's timed choice (talk, fight, run)
+function m05Chooser(how) {
+  const base = chooser('warm');
+  return (e, r, S) => { const re = { talked: /Talk him down/, fight: /Fight him/, run: /^Run/ }[how]; const o = r.id === 'm05_bebe' && re ? e.options.find((x) => re.test(x.text)) : null; return o ? o.pos : base(e, r, S); };
+}
 // a stub hook for the engine's bot: the real piece rules with a good or a bad player
 function stubHook(want, seen, choose = null) {
   return (b, tries, S) => {
     const k = b.stub, w = Array.isArray(want[k]) ? want[k][Math.min(tries, want[k].length - 1)] : want[k] === 'retry' ? (tries === 0 ? 'bad' : 'good') : want[k];
     let r;
-    if (k === 'cold_store') r = playCold(w === 'good', S, choose);
+    if (k === 'lane_fight') r = playLaneFight(w);
+    else if (k === 'search') r = playSearch(w);
+    else if (k === 'delivery_drive') r = playDelivery(w === 'late' ? 2.2 : 9);
+    else if (k === 'grove') r = playGrove(w);
+    else if (k === 'cold_store') r = playCold(w === 'good', S, choose);
     else if (k === 'escape') r = playEscape(S.flags.m03_plan_boat ? 'boat' : 'scooter', w);
     else if (k === 'tail_tonino') r = playTailFoot(w);
     else if (k === 'record') r = playRecord(w);
@@ -224,7 +340,8 @@ const ALL_PARAMS = ['sp_cone', 'sp_eye_h', 'sp_body_h', 'sp_low_h', 'sp_fill', '
   'registry_hold', 'cabinet_reach', 'lunch_fine', 'carry_pace', 'carry_stretch', 'carry_rest', 'float_len', 'float_w', 'shoulder_h', 'carry_watch_r', 'carry_watch_t', 'carry_watch_sev',
   'chase_time', 'chase_unseen', 'chase_margin', 'chase_lead', 'chase_reach', 'tail_near', 'tail_far', 'tail_grace', 'tail_dusk',
   'cold_clock', 'cold_rate', 'cold_hold', 'cold_take', 'cold_tip', 'cold_fight_t', 'esc_wait', 'esc_catch_r', 'esc_catch_t', 'esc_hit_v', 'esc_end_r', 'esc_gap', 'esc_van_v',
-  'tt_pace', 'tt_near', 'tt_far', 'tt_lost', 'tt_lost_t', 'tt_look', 'tt_cue', 'tt_start', 'feast_crowd_k', 'rec_ear', 'rec_line_s', 'rec_wait', 'rec_late', 'rec_glance_t', 'rec_glance_d', 'statue_h'];
+  'tt_pace', 'tt_near', 'tt_far', 'tt_lost', 'tt_lost_t', 'tt_look', 'tt_cue', 'tt_start', 'feast_crowd_k', 'rec_ear', 'rec_line_s', 'rec_wait', 'rec_late', 'rec_glance_t', 'rec_glance_d', 'statue_h',
+  'fight_time', 'drop_hold', 'home_reach', 'search_sev', 'dlv_ready', 'dlv_due', 'dlv_late', 'dlv_rate', 'grove_hand', 'grove_hand_d', 'grove_look1', 'grove_look2', 'grove_look3', 'grove_look_d', 'grove_cue', 'grove_photo_r', 'grove_tree_r'];
 
 export const TESTS_PIECES = [
   {
@@ -335,7 +452,7 @@ export const TESTS_PIECES = [
       const m1 = missionHour(missionById('m01')), m2 = missionHour(missionById('m02'));
       const collide = missionById('m02').beats.find((b) => b.scene === 'm02_collide'), wh = waitHour(collide), other = waitHour({ scene: 'm02_townhall' });
       const res = { m1, m2, wh, other, pieces: Object.keys(PIECES) };
-      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 9, info: res };
+      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 13, info: res };
     },
   },
   {
@@ -480,6 +597,124 @@ export const TESTS_PIECES = [
       const pass = Object.values(res).every((x) => x.resumed && x.saved.ref === '1') && res.cold_store.after.left === pv('cold_clock') * 60 && res.cold_store.after.n === 0
         && res.escape.after.t === 0 && res.tail_tonino.after.s === pv('tt_start') && res.tail_tonino.after.li === 0 && res.record.after.t === 0 && JSON.parse(res.cold_store.before).left < pv('cold_clock') * 60
         && ref2.ref === ref && ref2.beat.stub === 'cold_store';
+      return { pass, info: res };
+    },
+  },
+  {
+    name: 'pieces_lane_fight', tag: 'F', covers: ['fight_time'],
+    run() {
+      // the rule: Bebè down is won, Nico down is lost, nobody down within fight_time is lost; then two duels with the real
+      // fight model: Nico punching knocks Bebè down (won); Nico only standing his ground downs nobody in time (lost)
+      const R = createLaneFight(), r1 = R.step(1, true, false), R2 = createLaneFight(), r2 = R2.step(1, false, true), R3 = createLaneFight(); let r3 = null, t3 = 0;
+      for (; t3 < 200 && !r3; t3 += 0.5) r3 = R3.step(0.5, false, false);
+      const won = playLaneFight('punch'), lost = playLaneFight('stand');
+      const pass = r1 === 'won' && r2 === 'lost' && r3 === 'lost' && near(t3, pv('fight_time'), 0.6) && won.o === 'won' && won.bebeDowns > 0 && lost.o === 'lost' && near(lost.t, pv('fight_time'), 0.1) && !lost.bebeDowns;
+      return { pass, info: { rule: [r1, r2, r3, t3], won: { o: won.o, t: won.t }, lost: { o: lost.o, t: lost.t } } };
+    },
+  },
+  {
+    name: 'pieces_search', tag: 'F', covers: ['drop_hold', 'home_reach', 'search_sev'],
+    run() {
+      // the description the police get carries the aprons' colour: once they are in the bin the match falls (the police
+      // model's own matchScore); the bin and the door from the places; escaped (the aprons dropped, at Teresa's door with
+      // no unit within sight range) and arrested (stays in the lane in the aprons) with the real police model
+      const W = policeMock(), P = W.P; for (let t = 0; t < 2; t += 0.1) W.step(0.1);
+      P.crime({ kind: 'assault', x: LETS.stand.x, z: LETS.stand.z, severity: pv('search_sev'), report: true });
+      for (let t = 0; t < 300 && !P.status().searching; t += 0.1) W.step(0.1);
+      const K = P.knowledge.profile, look = (outfit) => matchScore(K, { who: 'Lena', sex: 'f', outfit, vkind: null, vcolour: null, plate: null }, 25, 20000, P.record.identified);
+      const inApron = look('teal'), dropped = look('brown');
+      const plan = searchPlan(LETS, TERESA), S1 = createSearch(plan), b = plan.bin;
+      let held = 0; while (!S1.dropped && held < 10) { S1.step(0.1, b, true, false, false); held += 0.1; }
+      const atDoor = S1.step(0.1, { x: plan.home.x + 1, z: plan.home.z }, false, true, false), home = S1.step(0.1, { x: plan.home.x + 1, z: plan.home.z }, false, false, false);
+      const esc = playSearch('escape'), arr = playSearch('stay');
+      const pass = K.outfit === 'teal' && inApron > dropped && inApron >= pv('match_threshold') && dropped < pv('match_threshold') && near(held, pv('drop_hold'), 0.15) && atDoor === null && home === 'escaped'
+        && esc.o === 'escaped' && esc.dropped && arr.o === 'arrested' && arr.custody === 1;
+      return { pass, info: { profileOutfit: K.outfit, matchInAprons: +inApron.toFixed(2), matchDropped: +dropped.toFixed(2), threshold: pv('match_threshold'), held: +held.toFixed(1), escaped: esc, arrested: arr } };
+    },
+  },
+  {
+    name: 'pieces_delivery_deadline', tag: 'F', covers: ['dlv_ready', 'dlv_due', 'dlv_late', 'dlv_rate'],
+    run() {
+      // the rule (by 21:30 ok, after it late; nothing before arriving); the way from the cold stores by Via Roma and Via
+      // Chiaia to the villa's stop; at dlv_rate a drive at a town pace is in by 21:00, a crawl is late
+      const R = createDelivery(), rule = [R.step(1, 20.9 * 60, false), R.step(1, 20.9 * 60, true), R.step(1, 21.4 * 60, true), R.step(1, 21.6 * 60, true)];
+      const way = deliveryRoute(COLD, VILLA.park), first = way[0], last = way[way.length - 1];
+      const onTime = playDelivery(9), late = playDelivery(2.2), budget = (pv('dlv_due') - pv('dlv_ready')) * 3600 / pv('dlv_rate');
+      const pass = rule.join() === ',ok,ok,late' && Math.hypot(first[0] - COLD.x, first[1] - COLD.z) < 30 && Math.hypot(last[0] - VILLA.park.x, last[1] - VILLA.park.z) < 1
+        && onTime.o === 'ok' && onTime.clock <= pv('dlv_due') * 60 && late.o === 'late' && late.clock > pv('dlv_late') * 60 && budget > 180 && budget < 600;
+      return { pass, info: { rule, wayM: onTime.routeM, budgetRealS: Math.round(budget), onTime, late } };
+    },
+  },
+  {
+    name: 'pieces_grove', tag: 'F', covers: ['grove_hand', 'grove_hand_d', 'grove_look1', 'grove_look2', 'grove_look3', 'grove_look_d', 'grove_cue', 'grove_photo_r', 'grove_tree_r'],
+    run() {
+      // the blockers: each lemon of the villa and the garden's and terrace's walls, tops above sea level; a lead crouched
+      // close behind a trunk (on the line from a watcher) is hidden, the same lead standing in the open beside it is seen;
+      // the looks only at the registered moments (cued grove_cue before), the handover window; the bots: photographed
+      // ('ok'), seen walking down the open middle, and the window missed (from the top again)
+      const B = GROVE.boxes, trees = B.filter((b) => b.k === 'tree'), walls = B.filter((b) => b.k === 'wall'), w0 = { ...GROVE.watchers[0], yaw: GROVE.upYaw, on: true };
+      const tr = trees.slice().sort((a, b) => Math.hypot(a.x - w0.x, a.z - w0.z) - Math.hypot(b.x - w0.x, b.z - w0.z))[2], dx = tr.x - w0.x, dz = tr.z - w0.z, dl = Math.hypot(dx, dz);
+      const bx = tr.x + dx / dl * 0.5, bz = tr.z + dz / dl * 0.5, by = ISL.height(bx, bz), ox = bx + dz / dl * 2.5, oz = bz - dx / dl * 2.5;
+      const hidden = !sees(w0, { x: bx, y: by, z: bz, moving: false }, B), open = sees(w0, { x: ox, y: ISL.height(ox, oz), z: oz, moving: true }, B);
+      const G = createGrove(GROVE), on = [], cues = [], hands = []; const still = { x: GROVE.top.x, y: GROVE.top.y, z: GROVE.top.z, moving: false };
+      let cutAt = null;   // (the window missed: the cut; the schedule is read on past it)
+      for (let t = 0; t < 60; t += 0.25) { G.step(0.25, still, false); if (G.cut) { if (cutAt === null) cutAt = G.t; G.cut = false; } if (G.look >= 0) on.push(+G.t.toFixed(2)); if (G.cue >= 0) cues.push(+G.t.toFixed(2)); if (G.hand) hands.push(+G.t.toFixed(2)); }
+      const L = [pv('grove_look1'), pv('grove_look2'), pv('grove_look3')], d = pv('grove_look_d');
+      const looksOk = on.every((t) => L.some((l) => t >= l && t < l + d + 1e-6)) && L.every((l) => on.some((t) => t >= l && t < l + d)) && cues.every((t) => L.some((l) => t >= l - pv('grove_cue') && t < l));
+      const handOk = hands.length && near(hands[0], pv('grove_hand') + 0.25, 0.26) && near(hands[hands.length - 1], pv('grove_hand') + pv('grove_hand_d'), 0.26);
+      const good = playGrove('good'), bad = playGrove('open'), miss = playGrove('hide');
+      const pass = trees.length === VILLA.trees.length && walls.length >= 8 && hidden && open && looksOk && handOk && near(cutAt, pv('grove_hand') + pv('grove_hand_d'), 0.26) && good.o === 'ok' && good.t > pv('grove_hand') && bad.o === 'seen' && miss.o === 'cut';
+      return { pass, info: { trees: trees.length, walls: walls.length, hidden, open, looks: [on[0], on[on.length - 1]], cutAt, hand: [hands[0], hands[hands.length - 1]], good: { o: good.o, t: good.t, pair: good.pair }, bad: { o: bad.o, t: bad.t }, miss: { o: miss.o, t: miss.t } } };
+    },
+  },
+  {
+    name: 'pieces_bot_m05_m06', tag: 'F',
+    run() {
+      // m05 three times: Bebè talked down (no fight, no search, the hideout); a fight won and the search escaped (after the
+      // fight, the hideout); a fight lost and arrested (the old phone, the marshal); m06 twice: on time and photographed,
+      // and late with the grove seen once
+      const runs = {};
+      for (const [k, how, want] of [['talked', 'talked', {}], ['won', 'fight', { lane_fight: 'punch', search: 'escape' }], ['lost', 'fight', { lane_fight: 'stand', search: 'stay' }]]) {
+        const S = createState(), seen = {};
+        if (how === 'talked') { rel(S, 'nico', 'bebe').w = 0.7; rel(S, 'bebe', 'nico').w = 0.7; }
+        const choose = m05Chooser(how); playMission(S, 'm05', { choose, stub: stubHook(want, seen, choose) });
+        const sc = (id) => S.log.some((e) => e.scene === id && e.kind === 'end');
+        runs[k] = { seen, done: !!S.flags.m05_done, flags: ['m05_fight_won', 'm05_fight_lost', 'm05_escaped', 'm05_arrested'].filter((f) => S.flags[f]), after: sc('m05_after_fight'), lost: sc('m05_lost'), marshal: sc('m05_marshal'), hideout: sc('m05_hideout') };
+      }
+      for (const [k, want] of [['onTime', { delivery_drive: 'good', grove: 'good' }], ['late', { delivery_drive: 'late', grove: ['open', 'good'] }]]) {
+        const S = createState(), seen = {}, choose = chooser('warm'); playMission(S, 'm06', { choose, stub: stubHook(want, seen, choose) });
+        runs[k] = { seen, done: !!S.flags.m06_done, photos: !!S.evidence.clerk_photos, delivery: S.log.some((e) => e.scene === 'm06_delivery' && e.kind === 'end') };
+      }
+      const r = runs;
+      const pass = r.talked.done && !r.talked.seen.lane_fight && !r.talked.seen.search && r.talked.hideout && !r.talked.flags.length
+        && r.won.done && r.won.seen.lane_fight.join() === 'won' && r.won.seen.search.join() === 'escaped' && r.won.after && r.won.hideout && !r.won.marshal && r.won.flags.join() === 'm05_fight_won,m05_escaped'
+        && r.lost.done && r.lost.seen.lane_fight.join() === 'lost' && r.lost.seen.search.join() === 'arrested' && r.lost.lost && r.lost.marshal && !r.lost.hideout && r.lost.flags.join() === 'm05_fight_lost,m05_arrested'
+        && r.onTime.done && r.onTime.seen.delivery_drive.join() === 'ok' && r.onTime.seen.grove.join() === 'ok' && r.onTime.photos && r.onTime.delivery
+        && r.late.done && r.late.seen.delivery_drive.join() === 'late' && r.late.seen.grove.join() === 'seen,ok' && r.late.photos;
+      return { pass, info: runs };
+    },
+  },
+  {
+    name: 'pieces_save_load_m05_m06', tag: 'F',
+    run() {
+      // a save in the middle of each new piece: the load restarts it at its checkpoint (the fight's clock at 0, the aprons
+      // back on, the drive's outcome open, the grove at the top before the first look)
+      const plan = searchPlan(LETS, TERESA);
+      const makers = { lane_fight: () => createLaneFight(), search: () => createSearch(plan), delivery_drive: () => createDelivery(), grove: () => createGrove(GROVE) };
+      const mid = { lane_fight: (p) => p.step(DT, false, false), search: (p) => p.step(DT, plan.bin, true, false, false), delivery_drive: (p) => p.step(DT, 20.7 * 60, false), grove: (p) => p.step(DT, GROVE.top, false) };
+      const res = {};
+      for (const name of Object.keys(makers)) {
+        const r = createRunner(makers); r.start(name, '1');
+        for (let i = 0; i < 300; i++) mid[name](r.piece);
+        const before = { t: +r.piece.t.toFixed(1), held: r.piece.held, dropped: r.piece.dropped };
+        const saved = JSON.parse(JSON.stringify(r.save())), r2 = createRunner(makers); r2.load(saved); const p = r2.start(saved.name, saved.ref);
+        res[name] = { saved, resumed: p.resumed, before, after: { t: p.t, held: p.held, dropped: p.dropped, meter: p.meter, cp: p.checkpoint } };
+      }
+      const S = createState(); begin(S, 'm05');
+      for (let g = 0; g < 10; g++) { const q = pending(S)[0]; if (!q || q.beat.stub) break; complete(S, q.ref, playScene(S, q.beat.scene, (e, r) => m05Chooser('fight')(e, r, S))); }
+      const ref = pending(S)[0].ref, S2 = restore(JSON.parse(JSON.stringify(snapshot(S)))), ref2 = pending(S2)[0];
+      const pass = Object.values(res).every((x) => x.resumed && x.saved.ref === '1' && x.after.t === 0) && res.lane_fight.before.t > 4 && res.search.before.dropped && !res.search.after.dropped
+        && res.search.after.cp === plan.start && res.grove.after.cp === GROVE.top && res.grove.after.meter === 0 && ref2.ref === ref && ref2.beat.stub === 'lane_fight';
       return { pass, info: res };
     },
   },

@@ -1,5 +1,5 @@
 // Story places tests (js/sim/world/places.js, baked in data/dressing.js; js/game/systems/interiors.js's core): every
-// place missions 1 to 4 use stands on walkable ground near the bible's coordinate, outside the buildings, its cast's
+// place missions 1 to 6 use stands on walkable ground near the bible's coordinate, outside the buildings, its cast's
 // stand reachable from a street; the exteriors at their registered sizes, no alcohol or tobacco on any board; the rooms
 // inside their buildings at their floors and clear heights; going into a room and out again puts the lead back where
 // they were, the building's collider switched off only meanwhile; a save made inside a room loads back inside it.
@@ -67,6 +67,54 @@ export const TESTS_PLACES = [
     },
   },
   {
+    name: 'places_missions_5_6', tag: 'F', covers: ['pl_lets', 'pl_let_gap', 'pl_stall_w', 'pl_stall_d', 'pl_villa_w', 'pl_villa_l', 'pl_terrace_d'],
+    run() {
+      // the lets, Nonna Assunta's house, the villa and the quay fishmonger (its reference: the cold stores): on walkable
+      // ground within 40 m of the bible's coordinate, outside every footprint, at the height of what is under it, the stand
+      // outside the buildings and reachable from a street. The four lets on four houses at least pl_let_gap apart, each
+      // door with its key safe and card plate, the bin on clear ground by one of them; Assunta's door and the window over
+      // it facing the beach's side; the villa's garden walled at the garden height round the registered size, its gate at
+      // the foot and a way out at the top, the terrace's parapet pl_terrace_d up, the table on the terrace, the lemons above
+      // the parapet on the PGI grid, the car's stop on Via Chiaia; the stall at its registered size by the cold stores
+      const isl = island(), inB = footprintIndex(town()), bad = [], rows = [], it = (t) => D.items.filter((i) => i.t === t);
+      const REF = { lets: FEATURES.lets, assunta_house: FEATURES.assunta_house, valli_villa: FEATURES.valli_villa, fishmonger: FEATURES.cold_stores };
+      for (const [id, f] of Object.entries(REF)) {
+        const p = D.places[id]; if (!p || !p.built) { bad.push([id, 'missing']); continue; }
+        const g = surfaceAt(D, p.x, p.z) ?? isl.height(p.x, p.z), dist = Math.hypot(p.x - f.x, p.z - f.z), walk = isl.height(p.x, p.z) > 0.25 || surfaceAt(D, p.x, p.z) !== null;
+        if (!walk || dist > 40 || inB(p.x, p.z, 0) || Math.abs(p.y - g) > 0.12) bad.push([id, 'position', { dist: +dist.toFixed(1), walk, dy: +(p.y - g).toFixed(2) }]);
+        const s = p.stand, r = reachable(isl, inB, s.x, s.z); if (inB(s.x, s.z, 0) || !r.ok) bad.push([id, 'stand', { reached: r.ok }]);
+        rows.push([id, p.kind, [p.x, p.z], +dist.toFixed(1), r.ok]);
+      }
+      const L = D.places.lets, lets = (L && L.lets) || [], safes = it('pkeysafe'), doorsAt = it('pdoor');
+      const pairs = []; for (let i = 0; i < lets.length; i++) for (let j = i + 1; j < lets.length; j++) pairs.push(Math.hypot(lets[i].x - lets[j].x, lets[i].z - lets[j].z));
+      const letsOk = lets.length === pv('pl_lets') && pairs.every((d) => d >= pv('pl_let_gap')) && safes.length === lets.length && safes.every((k) => k.text === 'CASA VESSARA' && k.y1 - k.f0 > 1 && k.y1 - k.f0 < 1.6)
+        && lets.every((l) => doorsAt.some((d) => Math.hypot(d.x - l.x, d.z - l.z) < 1.2) && safes.some((k) => Math.hypot(k.x - l.x, k.z - l.z) < 1.5));
+      const bin = L && L.bin, binOk = !!bin && !inB(bin.x, bin.z, 0.2) && !inB(bin.use.x, bin.use.z, 0.2) && it('pbin').length === 1;
+      const A = D.places.assunta_house, bx = FEATURES.chiaia_beach.x - FEATURES.assunta_house.x, bz = FEATURES.chiaia_beach.z - FEATURES.assunta_house.z;
+      const assuntaOk = !!A && !!A.window && A.window.y > A.y + 2.5 && (Math.sin(A.yaw) * bx + Math.cos(A.yaw) * bz) / Math.hypot(bx, bz) > 0.5 && it('pbalc').length === 2;
+      const V = D.places.valli_villa, vOk = !!V && !!V.garden;
+      let villaOk = false, villa = null;
+      if (vOk) {
+        const G = V.garden, ux = V.up.x, uz = V.up.z, loc = (x, z) => ({ u: (x - G.x) * ux + (z - G.z) * uz, v: (x - G.x) * uz - (z - G.z) * ux });
+        const walls = it('pwall').filter((w) => (w.kind === 'garden' || w.kind === 'terrace') && Math.hypot(w.x - G.x, w.z - G.z) < G.l + 5), lw = walls.map((w) => ({ w, ...loc(w.x, w.z) }));
+        const outer = lw.filter((q) => q.w.kind === 'garden'), terr = lw.filter((q) => q.w.kind === 'terrace');
+        const wallH = outer.every((q) => Math.abs(q.w.h - pv('pl_garden_wall')) < 1e-6 || Math.abs(q.w.h - pv('pl_garden_wall') * 0.82) < 0.01);
+        const extent = outer.length ? { u: [Math.min(...outer.map((q) => q.u)), Math.max(...outer.map((q) => q.u))], v: [Math.min(...outer.map((q) => q.v)), Math.max(...outer.map((q) => q.v))] } : null;
+        const sizeOk = !!extent && Math.abs(extent.u[1] - extent.u[0] - pv('pl_villa_l')) < 1.3 && Math.abs(extent.v[1] - extent.v[0] - pv('pl_villa_w')) < 1.3;
+        const topGap = !outer.some((q) => q.u > pv('pl_villa_l') - 0.5 && Math.abs(q.v) < 0.6), gateGap = !outer.some((q) => q.u < 0.5 && Math.abs(q.v) < 0.9);
+        const terrOk = terr.length >= 2 && terr.every((q) => Math.abs(q.u - pv('pl_terrace_d')) < 0.05) && !terr.some((q) => Math.abs(q.v) < 0.6);
+        const tb = loc(V.table.x, V.table.z), tableOk = tb.u > 0.5 && tb.u < pv('pl_terrace_d') - 0.5;
+        const trees = V.trees.map(([x, z]) => loc(x, z)), lemOk = trees.length >= 6 && trees.every((t) => t.u > pv('pl_terrace_d') + 1 && t.u < pv('pl_villa_l') - 1 && Math.abs(t.v) < pv('pl_villa_w') / 2 - 1);
+        const rise = isl.height(V.top.x, V.top.z) - isl.height(V.gate.x, V.gate.z), park = V.park, onRoad = !!park && !!isl.road(park.x, park.z) && isl.road(park.x, park.z).excess < 0;
+        const gateIt = it('pgate').some((g) => Math.hypot(g.x - V.gate.x, g.z - V.gate.z) < 0.2);
+        villaOk = wallH && sizeOk && topGap && gateGap && terrOk && tableOk && lemOk && rise > 2 && onRoad && gateIt;
+        villa = { wallH, sizeOk, extent, topGap, gateGap, terrOk, tableOk, lemOk, trees: trees.length, rise: +rise.toFixed(2), onRoad, gateIt, parkToGate: park ? +Math.hypot(park.x - V.gate.x, park.z - V.gate.z).toFixed(1) : null };
+      }
+      const st = it('pstall'), stallOk = st.length === 1 && st[0].w === pv('pl_stall_w') && st[0].d === pv('pl_stall_d') && Math.hypot(st[0].x - D.places.cold_stores.x, st[0].z - D.places.cold_stores.z) < 25;
+      return { pass: !bad.length && letsOk && binOk && assuntaOk && villaOk && stallOk, info: { places: rows, problems: bad.slice(0, 5), letsOk, gaps: pairs.map((d) => +d.toFixed(1)), binOk, assuntaOk, villa, stallOk } };
+    },
+  },
+  {
     name: 'places_exteriors', tag: 'S', covers: ['pl_door_w', 'pl_parapet', 'pl_float_door', 'pl_lemon_grid', 'pl_lemon_h', 'pl_garden_wall', 'pl_bar_w', 'pl_cell_w', 'pl_cell_d', 'pl_slip_grade'],
     run() {
       // doors at least DM 236's 80 cm, single leaves under its 120 cm (the float's double door at its registered width); the
@@ -77,14 +125,14 @@ export const TESTS_PLACES = [
       out.doors = it('pdoor').map((d) => d.w); out.portal = it('pportal').map((d) => d.w);
       const doorsOk = out.doors.length >= 3 && out.doors.every((w) => w >= dMin && w / (w > leaf ? 2 : 1) <= leaf) && out.portal.length === 1 && out.portal[0] === pv('pl_float_door') && out.portal[0] > 2 * dMin;
       const walls = it('pwall'), parapet = walls.filter((w) => w.kind === 'parapet'), garden = walls.filter((w) => w.kind === 'garden');
-      const parapetOk = parapet.length >= 4 && parapet.every((w) => Math.abs(w.h - pv('pl_parapet')) < 1e-6) && it('pbalc').every((b) => b.rail === pv('pl_parapet'));
+      const parapetOk = parapet.length >= 4 && [...parapet, ...walls.filter((w) => w.kind === 'terrace')].every((w) => Math.abs(w.h - pv('pl_parapet')) < 1e-6) && it('pbalc').every((b) => b.rail === pv('pl_parapet'));
       const gardenOk = garden.length >= 4 && garden.every((w) => Math.abs(w.h - pv('pl_garden_wall')) < 1e-6 || Math.abs(w.h - pv('pl_garden_wall') * 0.82) < 0.01);
       const lem = it('plemon'), nn = lem.map((a) => Math.min(...lem.filter((b) => b !== a).map((b) => Math.hypot(a.x - b.x, a.z - b.z))));
       const lemonOk = lem.length >= 3 && nn.every((d) => Math.abs(d - pv('pl_lemon_grid')) < 0.15) && lem.every((l) => Math.abs(l.h - pv('pl_lemon_h')) <= pv('pl_lemon_h') * 0.11);
       const bars = it('pbar'), barsOk = bars.length === 2 && bars.every((b) => b.w === pv('pl_bar_w'));
       const st = it('pstore')[0], storeOk = !!st && Math.abs(st.L - (4 * pv('pl_cell_w') + 0.4)) < 0.02 && Math.abs(st.d - (pv('pl_cell_d') + 0.4)) < 0.02 && st.n === 4;
       const slip = D.decks.find((d) => d.kind === 'slip'), grade = slip ? (slip.y0 - slip.y) / slip.L : 0, slipOk = !!slip && Math.abs(grade - pv('pl_slip_grade')) < 0.005 && slip.y < -0.5 && Math.abs(slip.y0 - pv('quay_crest') - 0.03) < 0.01;
-      const words = [...it('psign').map((s) => s.text), ...bars.map((b) => b.name)], dry = words.every((w) => !/BIRR|VIN[IO]|ALCOL|LIQUOR|TABACC|BEER|WINE|SPIRIT|CIGAR/i.test(w));
+      const words = [...it('psign').map((s) => s.text), ...bars.map((b) => b.name), ...it('pstall').map((b) => b.name), ...it('pkeysafe').map((k) => k.text + ' ' + k.sub)], dry = words.every((w) => !/BIRR|VIN[IO]|ALCOL|LIQUOR|TABACC|BEER|WINE|SPIRIT|CIGAR/i.test(w));
       out.lemons = nn.map((d) => +d.toFixed(2)); out.slip = slip ? { grade: +grade.toFixed(3), y0: slip.y0, y: slip.y, L: slip.L } : null; out.boards = words;
       return { pass: doorsOk && parapetOk && gardenOk && lemonOk && barsOk && storeOk && slipOk && dry, info: { doorsOk, parapetOk, gardenOk, lemonOk, barsOk, storeOk, slipOk, dry, ...out } };
     },

@@ -7,7 +7,9 @@ Then a set piece: ?mission=m01 up to the archive (the beats before it skipped), 
 hides behind them until Bebè has walked his round and gone.
 Then m03's cold store: ?mission=m03 up to it, Lena in Cella 3 works the three marked spots with E (the ledger plays its
 scene: Enter and 1), and walks (W) out through the ice hatch before the clock runs out.
-Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold]"""
+Then m06's delivery: ?mission=m06 up to it, Z for the hour the box is ready, Tab to Nico at the cold stores, and his 4x4
+driven with W, A, D and S along Via Marina, Via Roma and Via Chiaia to the villa's stop in time (the piece's ok).
+Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold] [--nodrive]"""
 import sys, math, time
 from playwright.sync_api import sync_playwright
 
@@ -185,6 +187,66 @@ def cold_check(b):   # systems/setpieces.js: m03's cold_store with real keys: th
     print("out the hatch", {k: s[k] for k in ("room", "piece", "next", "inside")}, "secs", round(time.time() - t0, 1))
     ok = worked == [1, 2, 3] and s["room"] is None and s["piece"] is None and s["inside"] == 1 and s["next"] == "m03_caught"
     pg.close(); return { "ok": ok, "errors": errs }
+def drive_check(b):   # systems/setpieces.js: m06's delivery_drive with real keys: Z for the hour, Tab to Nico, his 4x4 driven by W, A, D and S from the cold stores to the villa's stop
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&notraffic&nocrowd&mission=m06", wait_until="load")   # (the road clear, as the other checks)
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    # the scenes before it are the dialogue check's kind: skipped here; Nico at the cold stores
+    pg.evaluate("() => { const g = window.__game, S = g.story; for (let k = 0; k < 8; k++) { const p = S.pending()[0]; if (!p || p.beat.stub) break; S.complete(p.ref, 'ok'); } const st = g.places.get('cold_stores').stand, L = g.leads[1]; L.walker.place(st.x, st.y, st.z, 0); L.prev = L.walker.feet(); L.cur = { ...L.prev }; }")
+    pg.keyboard.press("Tab"); pg.wait_for_timeout(1200); pg.keyboard.press("KeyZ")   # the box is ready at its hour: Z waits for it
+    CS = """() => { const g = window.__game, c = g.leads[1].car, P = g.piece, S = g.story.pending()[0], last = g.story.log.filter((e) => e.kind === 'piece').slice(-1)[0];
+      const t = c ? c.body.rb.translation() : null, r = c ? c.body.rb.rotation() : null;
+      return { piece: P ? P.name : null, car: !!c, x: t ? t.x : 0, z: t ? t.z : 0, yaw: r ? 2 * Math.atan2(r.y, r.w) : 0, v: c ? c.sim.vf : 0, clock: g.clock, next: S ? (S.beat.scene || S.beat.stub) : null, last: last ? last.outcome : null }; }"""
+    t0 = time.time(); s = pg.evaluate(CS)
+    while time.time() - t0 < 30 and not (s["piece"] == "delivery_drive" and s["car"]): pg.wait_for_timeout(300); s = pg.evaluate(CS)
+    pg.wait_for_timeout(1500); s0 = pg.evaluate(CS); print("at the wheel ", {k: (round(v, 1) if isinstance(v, float) else v) for k, v in s0.items()})
+    way = pg.evaluate("() => window.__game.deliveryWay") or []
+    goals = []   # the way every 6 m
+    for i in range(len(way) - 1):
+        (ax, az), (bx, bz) = way[i], way[i + 1]; n = max(1, int(math.hypot(bx - ax, bz - az) / 6))
+        for k in range(n): goals.append((ax + (bx - ax) * k / n, az + (bz - az) * k / n))
+    if way: goals.append(tuple(way[-1]))
+    def bend(i):   # how much the way turns over the next 30 m
+        if i + 5 >= len(goals): return 0
+        a = math.atan2(goals[i + 1][1] - goals[i][1], goals[i + 1][0] - goals[i][0]); b2 = math.atan2(goals[i + 5][1] - goals[i + 4][1], goals[i + 5][0] - goals[i + 4][0]); return abs(wrap(b2 - a))
+    # pure pursuit by keys: the goal a lookahead ahead along the way; A or D held for a large error, tapped for a small
+    # one; stuck against a wall: back off with the wheel the other way (R, the reset, after repeated tries at one spot)
+    gi, t1, stuckT, resets, s, trace, lastT, gas, backs = 0, time.time(), time.time(), [], s0, [], 0, False, []
+    def key(k, on):
+        if on: pg.keyboard.down(k)
+        else: pg.keyboard.up(k)
+    while goals and time.time() - t1 < 420:
+        s = pg.evaluate(CS)
+        if s["piece"] != "delivery_drive": break
+        d = lambda q: math.hypot(q[0] - s["x"], q[1] - s["z"])
+        while gi < len(goals) - 1 and (d(goals[gi]) < 6 or (d(goals[gi]) < 20 and d(goals[gi + 1]) < d(goals[gi]))): gi += 1
+        look = max(10.0, 1.4 * abs(s["v"])); ti = gi
+        while ti < len(goals) - 1 and d(goals[ti]) < look: ti += 1
+        want = 4.5 if bend(gi) > 0.35 else 8.0
+        if s["v"] < want - 0.5 and not gas: key("KeyW", True); gas = True
+        elif s["v"] > want and gas: key("KeyW", False); gas = False
+        key("KeyS", s["v"] > want + 2.0)
+        err = wrap(s["yaw"] - math.atan2(-(goals[ti][1] - s["z"]), goals[ti][0] - s["x"])); k = "KeyD" if err > 0 else "KeyA"; o = "KeyA" if err > 0 else "KeyD"
+        key(o, False)
+        if abs(err) > 0.22: key(k, True); pg.wait_for_timeout(60)
+        elif abs(err) > 0.04: key(k, True); pg.wait_for_timeout(35); key(k, False); pg.wait_for_timeout(25)
+        else: key(k, False); pg.wait_for_timeout(60)
+        if time.time() - lastT > 3: lastT = time.time(); trace.append((round(lastT - t1), round(s["x"]), round(s["z"]), round(s["v"], 1), gi))
+        if abs(s["v"]) > 0.8: stuckT = time.time()
+        elif time.time() - stuckT > 2.5:
+            here = sum(1 for b in backs if math.hypot(b[0] - s["x"], b[1] - s["z"]) < 6); backs.append((s["x"], s["z"]))
+            for q in ("KeyW", "KeyA", "KeyD"): key(q, False)
+            gas = False
+            if here >= 3: pg.keyboard.press("KeyR"); resets.append((round(s["x"]), round(s["z"]), gi))
+            else: key("KeyS", True); key(o, True); pg.wait_for_timeout(1300); key("KeyS", False); key(o, False)
+            stuckT = time.time()
+    print("trace        ", trace[::3], "backs", len(backs))
+    for k in ("KeyW", "KeyS", "KeyA", "KeyD"): pg.keyboard.up(k)
+    t2 = time.time(); s = pg.evaluate(CS)
+    while time.time() - t2 < 5 and s["next"] == "delivery_drive": pg.wait_for_timeout(200); s = pg.evaluate(CS)
+    print("at the villa ", {"next": s["next"], "outcome": s["last"], "clock": round(s["clock"]), "resets": resets, "secs": round(time.time() - t1, 1), "goal": gi, "of": len(goals)})
+    ok = s0["car"] and s0["piece"] == "delivery_drive" and s["last"] == "ok" and s["next"] == "m06_delivery"
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -205,6 +267,7 @@ with sync_playwright() as p:
     rooms = room_check(b) if "--norooms" not in sys.argv else {}
     pieces = piece_check(b) if "--nopieces" not in sys.argv else {}
     cold = cold_check(b) if "--nocold" not in sys.argv else {}
+    drive = drive_check(b) if "--nodrive" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -231,6 +294,9 @@ if pieces:
 if cold:
     checks["m03: works the cold store's spots with real keys and leaves by the ice hatch"] = cold["ok"]
     errs += cold["errors"]
+if drive:
+    checks["m06: drives the cool box in Nico's 4x4 with real keys from the cold stores to the villa in time"] = drive["ok"]
+    errs += drive["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

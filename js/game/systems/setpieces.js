@@ -14,7 +14,12 @@
 // on a chase driver). m04: the tail (Tonino on foot from the abbey square to the parapet, turning at corners; the
 // crowd's festival hook raises the people out while it runs), the recording (E held behind the parapet through the
 // meeting's talk, out of Tonino's glances), and the Archangel on his litter on the abbey steps while m04_feast plays
-// (dress only). Starting a mission sets
+// (dress only). m05: the lane fight (Bebè, a fighter of the fight system handed to ctx.fight.start: down is won, Nico down
+// or fight_time is lost), the search (the game cuts to Lena; a witness's call unless one is out for her; E at the marked
+// bin drops the aprons through ctx.police.setOutfit; Teresa's door with no unit in sight, or the police model's arrest).
+// m06: the delivery (Nico's 4x4 with the cool box from the cold stores to the villa's stop, the clock at dlv_rate, by
+// 21:00 in the chip; after 21:30 late), the grove (the stealth rule outdoors on the slope: Valli and Aldo look up at
+// registered moments; E held standing while the envelope crosses the table). Starting a mission sets
 // the calendar and the clock to its first hour; a scene that waits for its hour (m02's collision at 19:30) shows a
 // "wait until" objective, and Z skips the clock to it (with a fade).
 // Publishes: ctx.setpieces { has(stub), offer(ref, beat) -> outcome | null, began(mission), holds(beat) -> bool,
@@ -30,14 +35,15 @@
 // &plan=boat|scooter picks m03's escape; ?piecedemo=statue stands the Archangel on the abbey steps.
 // Saves: setpieces { name, ref } while a piece runs: the load restarts it at its checkpoint.
 // Draws: the float (one merged mesh, layer 1, in the scene only during the carry: a draw and its shadow), the cold
-// store's spot rings (one instanced mesh, only while Lena is in Cella 3), the statue and its bearers (one merged mesh,
+// store's spot rings (one instanced mesh, only while Lena is in Cella 3 or the search marks its bin), the cool box (one
+// merged mesh in the back of Nico's 4x4 during the delivery: a draw and its shadow), the statue and its bearers (one merged mesh,
 // only while m04_feast plays), Bebè's van (a car of systems/vehicles.js, hidden and its body off when no escape runs);
 // nothing else of its own (the cast, the crewman, the boats, scooters and their AI riders are the other systems').
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath, tailRoute, makePath, lunchOpen, lunchHours, missionHour,
   waitHour, tailHour, createRunner, pathAt, createColdStore, createEscape, boatStations, scooterRoute, boatHit, createChaseDriver, toninoRoute, createTailFoot,
-  meetingPlan, meetingTalk, createRecord } from '../../sim/missions/pieces.js';
+  meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove } from '../../sim/missions/pieces.js';
 import { createOcclusion } from '../../sim/police/knowledge.js';
 import { missionDay, CAST_AV } from '../../sim/missions/defs.js';
 import { routePath } from '../../sim/pilot.js';
@@ -634,15 +640,200 @@ export function create(ctx) {
     if (want && placeStatue()) { if (!statueMesh.parent) scene.add(statueMesh); } else if (statueMesh.parent) scene.remove(statueMesh);
   }
 
+  // ================= m05 lane_fight: Nico against Bebè in the lane under the laundry =================
+  // Bebè waits in the lane (the cast) until he squares up: then a fighter of the fight system in his avatar, handed to
+  // ctx.fight.start; the fight's bystanders, witnesses and police report are the fight system's. Bebè down: won; Nico down
+  // or nobody down within fight_time: lost. A fight the bystanders broke up with nobody down starts again.
+  const APRON = 'teal';                        // Titina's tabards and headscarves (the colour the witnesses give)
+  const DOWN_HOLD = 1.2;                       // s a man lies down before the piece calls it (presentation)
+  let outfits0 = null;
+  function aprons(on) {   // the leads in Titina's aprons (m05), or back in their own clothes
+    const Pc = ctx.police; if (!Pc || !Pc.setOutfit) return;
+    if (!outfits0) { const o = (Pc.brain && Pc.brain.save ? Pc.brain.save().outfits : null) || {}; outfits0 = { Lena: o.Lena && o.Lena !== APRON ? o.Lena : 'brown', Nico: o.Nico && o.Nico !== APRON ? o.Nico : 'blue' }; }   // (a save made in the aprons keeps their colour: the police model's own clothes then)
+    for (const who of ['Lena', 'Nico']) Pc.setOutfit(who, on ? APRON : outfits0[who]);
+  }
+  const fightM5 = {
+    lead: 1, teleports: true, C: null, spawning: false, started: false, settle: 0, bk: 0, nk: 0, k0: 0, sampleT: 0, againT: 0, downT: 0, at: { x: 0, z: 0, yaw: 0 },
+    make() { return createLaneFight(); },
+    ready() { return onFoot(L1) && near(L1, 'lets'); },
+    begin(P) {
+      this.C = null; this.spawning = false; this.started = false; this.bk = 0; this.nk = 0; this.againT = 0; this.downT = 0; this.settle = 99;
+      ctx.cast.ready('bebe'); aprons(true);
+      fadeThen(() => {
+        freeLead(L1, 1); freeLead(L0, 0); const s = ctx.places.get('lets').stand, fx = Math.sin(s.yaw), fz = Math.cos(s.yaw); stream(s.x, s.z);
+        putLead(L1, s.x, s.y, s.z, s.yaw, 0);
+        // Bebè 2.4 m off along the lane or out of the door, wherever the line from Nico is clear of the houses
+        let bx = s.x + fx * 2.4, bz = s.z + fz * 2.4;
+        for (const [ax, az] of [[fz, -fx], [-fz, fx], [fx, fz]]) { const x = s.x + ax * 2.4, z = s.z + az * 2.4; if (clearFn(s.x, s.z, x + ax * 0.6, z + az * 0.6)) { bx = x; bz = z; break; } }
+        this.at.x = bx; this.at.z = bz; this.at.yaw = Math.atan2(s.x - bx, s.z - bz);
+        L1.walker.state.yaw = Math.atan2(bx - s.x, bz - s.z); ctx.cast.place('bebe', bx, bz, this.at.yaw, 'idle');
+        const ex = (bz - s.z) / 2.4, ez = -(bx - s.x) / 2.4, sd = clearFn(s.x, s.z, s.x + ex * 2.6, s.z + ez * 2.6) ? 1 : -1, lx = s.x + sd * ex * 2.0, lz = s.z + sd * ez * 2.0;
+        putLead(L0, lx, ctx.isl.height(lx, lz), lz, Math.atan2(bx - lx, bz - lz), 0);   // Lena to one side, watching
+        view(L1.walker.state.yaw); this.settle = 6;
+      });
+    },
+    tick(dt, P) {
+      if (this.settle > 0) { this.settle--; return null; }
+      const F = ctx.fight; if (!F || !F.spawn || !F.start) return 'won';   // (?nofight: the stub's first outcome)
+      if (!this.C) {
+        if (!this.spawning) { this.spawning = true; const a = this.at;
+          F.spawn(CAST_AV.bebe[0], a.x, a.z, a.yaw).then((C) => { this.spawning = false; if (runner.piece !== P) { F.release(C); return; } this.C = C; ctx.cast.hide('bebe'); if (F.start(C)) { this.started = true; this.k0 = F.stats().knockdowns; } }); }
+        return null;
+      }
+      const C = this.C, f = C.f;
+      if (f && f.knockdowns > this.bk) this.bk = f.knockdowns;
+      if ((this.sampleT -= dt) <= 0) { this.sampleT = 0.25; this.nk = F.stats().knockdowns - this.k0 - this.bk; }   // Nico's: the fight's count less Bebè's (stats() makes an object: a few times a second)
+      // a fight broken up with nobody down: Bebè squares up again
+      if (!F.active() && !this.bk && this.nk <= 0) { if ((this.againT += dt) > 1.5 && F.start(C)) { this.againT = 0; this.k0 = F.stats().knockdowns; } } else this.againT = 0;
+      const down = this.bk > 0 || this.nk > 0; this.downT = down ? this.downT + dt : 0;
+      return P.step(dt, this.bk > 0 && this.downT >= DOWN_HOLD, this.nk > 0 && this.downT >= DOWN_HOLD);
+    },
+    end() { if (this.C && ctx.fight) ctx.fight.release(this.C); this.C = null; ctx.cast.release('bebe'); },
+    hud(P) {
+      if (!this.C) objective('Bebè squares up', ''); else objective(this.bk ? 'Bebè is down' : this.nk > 0 ? 'You are down' : 'Fight Bebè: J and K punch, Q blocks, Space dodges', time(pv('fight_time') - P.t));
+      waypoint(null);
+    },
+  };
+
+  // ================= m05 search: Lena loses the search the fight's call started =================
+  // The police model follows the played lead: the search for Nico is dropped when the game cuts to Lena, so the piece
+  // reports the lane (an assault, a witness who calls) unless one is already out for her. E held at the marked bin drops
+  // the aprons (ctx.police.setOutfit: the description's colour no longer matches); Teresa's door with no unit in sight:
+  // escaped; an arrest by the police model: arrested (custody and the fine are the police system's).
+  const search = {
+    lead: 0, teleports: true, plan: null, settle: 0, arrest0: null, inSight: false, marked: false,
+    make() { this.plan = searchPlan(ctx.places.get('lets'), ctx.places.get('teresa_house')); return createSearch(this.plan); },
+    ready: () => onFoot(L0),
+    begin(P) {
+      this.settle = 99; this.marked = false; aprons(true);
+      const B = ctx.police && ctx.police.brain; this.arrest0 = B ? B.lastArrest : null;
+      fadeThen(() => {
+        freeLead(L0, 0); const s = P.checkpoint, T = this.plan.bin || this.plan.home, yaw = Math.atan2(T.x - s.x, T.z - s.z); stream(s.x, s.z);
+        putLead(L0, s.x, s.y, s.z, yaw, 0); view(yaw); this.settle = 8;   // facing up the lane toward the bin
+      });
+    },
+    report() {   // a witness of the lane calls, unless the police are already out for her
+      const Pc = ctx.police, B = Pc && Pc.brain; if (!Pc || !Pc.crime || !B) return;
+      let out = B.played === 'Lena' && (B.search.on || B.chase.on);
+      for (const c of B.crimes) if (c.who === 'Lena' && c.reported && !c.received && c.kind === 'assault') out = true;
+      if (!out) Pc.crime({ kind: 'assault', x: this.plan.crime.x, z: this.plan.crime.z, severity: pv('search_sev'), report: true });
+    },
+    tick(dt, P) {
+      if (this.settle > 0) { if (--this.settle === 0) this.report(); return null; }
+      const B = ctx.police && ctx.police.brain, L = L0.cur; let seen = false;
+      if (B) { seen = !!B.eyesOn; const r = pv('sight_range');
+        for (let i = 0; i < B.units.length && !seen; i++) { const u = B.units[i]; if (!u.onDuty || u.mode === 'off' || u.kind === 'air') continue; if (Math.hypot(u.x - L.x, u.z - L.z) <= r && clearFn(u.x, u.z, L.x, L.z)) seen = true; } }
+      this.inSight = seen;
+      const o = P.step(dt, L, ctx.down('KeyE'), seen, !!B && B.lastArrest !== this.arrest0);
+      if (P.drop) { P.drop = false; if (ctx.police && ctx.police.setOutfit) ctx.police.setOutfit('Lena', (outfits0 || {}).Lena || 'brown'); }
+      const b = this.plan.bin;
+      if (b && !P.dropped && !this.marked) { markO.position.set(b.x, b.y + 0.03, b.z); markO.scale.setScalar(1); markO.updateMatrix(); marks.setMatrixAt(0, markO.matrix); markO.scale.setScalar(0.0001); markO.updateMatrix(); marks.setMatrixAt(1, markO.matrix); marks.setMatrixAt(2, markO.matrix); marks.instanceMatrix.needsUpdate = true; marks.position.set(0, 0, 0); if (!marks.parent) scene.add(marks); this.marked = true; }
+      else if (P.dropped && this.marked) { if (marks.parent) scene.remove(marks); this.marked = false; }
+      return o;
+    },
+    end() { if (marks.parent) scene.remove(marks); this.marked = false; aprons(false); },
+    hud(P) {
+      if (this.settle > 0) { objective('A witness is calling the police', ''); waypoint(null); return; }
+      if (!P.dropped) { objective(P.atBin ? 'Hold E: the aprons and headscarves into the bin' : 'The aprons give you away: into the marked bin', P.atBin ? HOLD[Math.min(8, Math.floor(P.held / pv('drop_hold') * 8))] : (this.inSight ? 'in sight' : '')); waypoint(this.plan.bin); return; }
+      objective(this.inSight ? 'A patrol has you in sight: lose it' : "Lie low at Teresa's house", `${Math.round(P.home)} m`); waypoint(this.plan.home);
+    },
+  };
+
+  // ================= m06 delivery_drive: the cool box in Nico's 4x4 from the cold stores to the villa by 21:00 =================
+  // The box is ready at dlv_ready (Z waits for it); the piece puts Nico in his 4x4 at the kerb by the cold stores with the
+  // box in the back, and holds the world's clock at dlv_rate while he drives (as the cold store does). At the villa's stop
+  // on Via Chiaia (or its gate) by 21:30: ok; later: late (soft). The chip shows the game clock against 21:00.
+  const coolBox = (() => { const parts = [];
+    addPart(parts, new THREE.BoxGeometry(0.56, 0.34, 0.38), 0xe9eef0, 0, 0.17, 0); addPart(parts, new THREE.BoxGeometry(0.6, 0.06, 0.42), 0x2a6db0, 0, 0.37, 0);
+    addPart(parts, new THREE.BoxGeometry(0.3, 0.03, 0.05), 0x2a6db0, 0, 0.415, 0); return mergedMesh(parts); })();
+  coolBox.position.set(0, -1000, 0); scene.add(coolBox);   // compiled at start with the float (the same material), then out of the scene
+  let dlvScale = null;
+  const nicoCar = () => { for (const c of ctx.cars || []) if (c.spec && c.spec.name === 'small4x4') return c; return null; };   // his 4x4 (systems/vehicles.js)
+  const delivery = {
+    lead: 1, teleports: true, park: null, route: null, car: null, gate: null,
+    make() {
+      const V = ctx.places.get('valli_villa'), cs = ctx.places.get('cold_stores'); this.park = (V && V.park) || V; this.gate = V;
+      this.route = deliveryRoute(cs, this.park); return createDelivery();
+    },
+    readyAt: () => pv('dlv_ready') * 60,
+    ready() { return ctx.clock >= this.readyAt() && near(L1, 'cold_stores'); },
+    wait() {
+      const cs = ctx.places.get('cold_stores'), h = this.readyAt(); waypoint(cs);
+      if (ctx.clock < h) { waitUntil = h; waitNext = false; objective(`Tano's cool box is ready at the cold stores at ${hhmm(h)} (now ${hhmm(ctx.clock)})`, 'Z: wait'); return true; }
+      const p = ctx.player(); objective('Collect the cool box at the cold stores', `${Math.round(Math.hypot(p.x - cs.x, p.z - cs.z) / 10) * 10} m`); return true;
+    },
+    place() {   // Nico at the wheel at the kerb where the way starts, facing along it
+      const r = this.route, c = this.car; if (!c) return;
+      const dx = r[1][0] - r[0][0], dz = r[1][1] - r[0][1], yaw = Math.atan2(-dz, dx), x = r[0][0] + Math.sin(yaw) * 1.9, z = r[0][1] + Math.cos(yaw) * 1.9;
+      stream(x, z); vanPlace(c, x, z, yaw, true); L1.car = c; L1.walker.setEnabled(false); L1.look.root.visible = false;
+      if (!coolBox.parent || coolBox.parent !== c.view.root) { c.view.root.add(coolBox); }
+      coolBox.position.set(-c.spec.body.length / 2 + 0.62, -c.spec.cgHeight + c.spec.body.groundClearance + 0.42, 0.15); coolBox.rotation.set(0, 0.1, 0);
+      view(Math.atan2(dx, dz));
+    },
+    begin(P) {
+      this.car = nicoCar(); if (dlvScale === null) { dlvScale = ctx.timeScale; ctx.timeScale = pv('dlv_rate'); }
+      fadeThen(() => { freeLead(L1, 1); if (L0.car === this.car) freeLead(L0, 0); this.place(); });
+    },
+    tick(dt, P) {
+      if (!this.car) return P.step(dt, ctx.clock, near(L1, 'valli_villa'));
+      const p = L1.car ? L1.car.cur.p : L1.cur, a = pv('story_arrive'), V = this.gate, k = this.park;
+      const arrived = Math.hypot(p.x - k.x, p.z - k.z) < a || (V && Math.hypot(p.x - V.x, p.z - V.z) < a);
+      return P.step(dt, ctx.clock, arrived);
+    },
+    end() { if (dlvScale !== null) { ctx.timeScale = dlvScale; dlvScale = null; } if (coolBox.parent) coolBox.parent.remove(coolBox); },
+    hud(P) {
+      const left = P.due - ctx.clock;
+      if (left > 0) objective('The cool box to the villa on Poggio Chiaia by 21:00', `${hhmm(ctx.clock)} · ${Math.ceil(left)} min`);
+      else objective(ctx.clock <= P.late ? 'Late: they sit down to dinner at 21:30' : 'Too late for the dinner: deliver it anyway', hhmm(ctx.clock));
+      waypoint(this.park);
+    },
+  };
+
+  // ================= m06 grove: Lena in the lemon grove above the villa's terrace =================
+  // From the top of the grove (the way in at the back of the garden) down through the trees; Valli and Aldo at the terrace
+  // table look up at registered moments (a chair scrapes first); a lead keeping still crouches. While the envelope crosses
+  // the table, E held standing within reach and with a clear line to the table photographs it. Seen: back to the top.
+  const GNAME = ['Valli', 'Aldo'], ginp = { x: 0, y: 0, z: 0, moving: false };
+  const grove = {
+    lead: 0, teleports: true, V: null, look: -2,
+    make() { this.V = ctx.places.get('valli_villa'); return createGrove(grovePlan(DRESSING, this.V)); },
+    ready() { const V = ctx.places.get('valli_villa'); if (!V || !V.top || !onFoot(L0)) return false; const f = L0.cur; return near(L0, 'valli_villa') || Math.hypot(f.x - V.top.x, f.z - V.top.z) < pv('story_arrive'); },
+    place(P) { for (const w of P.watchers) ctx.cast.place(w.id, w.x, w.z, w.yaw, w.on ? 'idle' : 'sit_idle'); this.look = P.look; },
+    reset(P) { freeLead(L0, 0); const c = P.checkpoint; stream(c.x, c.z); putLead(L0, c.x, c.y, c.z, c.yaw, 0); this.place(P); view(c.yaw); },
+    begin(P) { ctx.cast.ready('valli'); ctx.cast.ready('aldo'); this.look = -2; fadeThen(() => this.reset(P)); },
+    tick(dt, P) {
+      if (P.cut) { fadeThen(() => { P.takeCut(); this.reset(P); }); return null; }
+      const e = ctx.down('KeyE') || demoE; L0.piecePose = e ? null : 'crouch';   // standing to take the photograph
+      ginp.x = L0.cur.x; ginp.z = L0.cur.z; ginp.y = L0.cur.y; ginp.moving = L0.walker.state.speed > 0.3;
+      const o = P.step(dt, ginp, e);
+      if (P.look !== this.look) this.place(P);
+      return o;
+    },
+    end() { ctx.cast.release('valli'); ctx.cast.release('aldo'); },
+    hud(P) {
+      const T = P.plan.table;
+      if (P.hand) objective(!P.inRange ? 'The envelope! Closer to the table' : !P.clear ? 'The envelope! No clear view of the table' : 'Hold E: photograph the envelope', HOLD[Math.min(8, Math.floor(P.photo / pv('cold_hold') * 8))]);
+      else if (P.look >= 0) objective(`${GNAME[P.look]} is looking up into the trees`, SEEN[Math.round(P.meter * 8)]);
+      else if (P.cue >= 0) objective(`A chair scrapes: ${GNAME[P.cue]} is about to look up`, SEEN[Math.round(P.meter * 8)]);
+      else if (P.handCue) objective('Valli reaches into his jacket: get the table in view', SEEN[Math.round(P.meter * 8)]);
+      else objective('Down through the lemon trees, within sight of the table', time(pv('grove_hand') - P.t));
+      wp.x = T.x; wp.z = T.z; waypoint(wp);
+    },
+  };
+
   // ================= the runner =================
-  const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail, cold_store: cold, escape, tail_tonino: tailT, record };
+  const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail, cold_store: cold, escape, tail_tonino: tailT, record, lane_fight: fightM5, search, delivery_drive: delivery, grove };
   const runner = createRunner(Object.fromEntries(Object.entries(HANDLERS).map(([k, h]) => [k, () => h.make()])));
   let H = null, ref = null, done = null, offered = null, offeredT = -1, waitUntil = null, waitNext = false;
   // in the stealth pieces a lead keeping still crouches (leads.js plays lead.piecePose in place of idle)
-  const STEALTH = { archive_unseen: 1, lunch_break: 1 };
+  const STEALTH = { archive_unseen: 1, lunch_break: 1, grove: 1 };
   function start(name, r) { const resumed = runner.resume; H = HANDLERS[name]; ref = r; runner.start(name, r); H.begin(runner.piece, resumed); if (STEALTH[name]) L0.piecePose = 'crouch'; }
   function finish(o) { const h = H, r = ref; H = null; ref = null; runner.stop(); L0.piecePose = null; h.end(o); if (o && o !== 'abort') done = { ref: r, outcome: o }; }
   const holds = (beat) => { const h = waitHour(beat); return h !== null && ctx.clock < h * 60; };
+  // pieces that follow the other lead's scene at once: the game cuts to their lead (m05: Lena runs from the lane while
+  // the police come; the search for Nico, if any, is dropped as on any switch of lead)
+  const CUT_TO = { search: 1 };
+  let cutLead = -1;
 
   ctx.setpieces = {
     has: (n) => !!HANDLERS[n],
@@ -668,20 +859,24 @@ export function create(ctx) {
   ctx.expose({ setpieces: ctx.setpieces, get piece() { return runner.piece; }, get floatMesh() { return floatMesh; }, get statueMesh() { return statueMesh; },
     // (probes) the escape's way: the scooters' route, or the boat's start, the harbour mouth and the RHIB
     get escapeFell() { return escape.fell || null; },
+    get deliveryWay() { return delivery.route; },   // (tools/play.py drives it with keys)
     get escapeWay() { const e = escape; return e.kind === 'boat' && e.st ? [[e.st.start.x, e.st.start.z], [e.st.mouth.x, e.st.mouth.z], [e.st.rhib.x, e.st.rhib.z]] : e.route; } });
 
   // ?piecedemo=<stub> (with ?mission= for m02's): the beats before it played out by the engine, the lead switched, the
   // clock at the hour of the scene that follows it (review shots, profiles); the carry then walks itself
   let demo = q.get('piecedemo') || null; const demoW = demo === 'carry', demoE = demo === 'record', demoStatue = demo === 'statue', demoPlan = q.get('plan');
+  const DEMO_OUT = { m05_bebe: 'fight' };   // (the scene whose outcome the demoed piece needs)
   if (demoStatue) demo = null;
   function runDemo() {
     const S = story; let p = null;
-    for (let k = 0; k < 60; k++) { const list = S.pending(); p = list.find((x) => x.beat.stub === demo) || null; const o = list.find((x) => x.beat.stub !== demo); if (!o) break; S.complete(o.ref, o.beat.stub ? Object.keys(o.beat.out).find((n) => o.beat.out[n] !== 'retry') : 'ok'); }
+    for (let k = 0; k < 60; k++) { const list = S.pending(); p = list.find((x) => x.beat.stub === demo) || null; const o = list.find((x) => x.beat.stub !== demo); if (!o) break; S.complete(o.ref, o.beat.stub ? Object.keys(o.beat.out).find((n) => o.beat.out[n] !== 'retry') : DEMO_OUT[o.beat.scene] || 'ok'); }
     if (!p) { demo = null; return; }
     ctx.active = HANDLERS[demo].lead; ctx.cam.init = false;
     let h = null; const def = p.mission.beats, flat = []; for (const b of def) if (b.tracks) for (const l of Object.values(b.tracks)) flat.push(...l); else flat.push(b);
     const i = flat.indexOf(p.beat); for (let j = i + 1; j < flat.length && h === null; j++) { const s = flat[j].scene && SCENES[flat[j].scene]; if (s && s.when && s.when.hours) h = s.when.hours[0]; }
     if (demo === 'tail_ciro') h = tail.hour() / 60 + 0.05;
+    if (demo === 'delivery_drive') h = pv('dlv_ready');
+    if (demo === 'search') h = SCENES.m05_hideout.when.hours[0];
     if (h !== null) ctx.clock = h * 60;
     if (HANDLERS[demo].teleports && !H) start(demo, p.ref);   // straight to its checkpoint (the tail waits for Nico on a scooter)
     demo = null;
@@ -696,7 +891,8 @@ export function create(ctx) {
 
   return {
     step(dt) {
-      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); statueOn = false; } }
+      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); scene.remove(coolBox); statueOn = false; } }
+      if (cutLead >= 0 && !H && fadeT <= 0) { const k = cutLead; cutLead = -1; fadeThen(() => { ctx.active = k; ctx.cam.init = false; }); }
       if (demo && ctx.frames > 30) runDemo();
       statueStep();
       if (fadeOff && !H && vanCar) { const p = vanCar.cur.p, c = ctx.camera.position; if (Math.hypot(p.x - c.x, p.z - c.z) > 150) { fadeOff = false; vanPlace(vanCar, escape.vanAt.x, escape.vanAt.z, Math.atan2(-escape.vanDir.z, escape.vanDir.x), false); } }
@@ -715,6 +911,8 @@ export function create(ctx) {
       if (offered && ctx.simTime - offeredT < 0.6) { const h = HANDLERS[offered.stub]; if (h && h.wait && h.wait()) return; }
       // a scene beat that waits for its hour (m02's collision)
       const list = story.pending();
+      const B = ctx.police && ctx.police.brain, busy = (ctx.dialogue && ctx.dialogue.active && ctx.dialogue.active()) || (ctx.fight && ctx.fight.active && ctx.fight.active()) || (B && B.arrest && B.arrest.phase === 'grapple');
+      if (!busy) for (let i = 0; i < list.length; i++) { const b = list[i].beat; if (b.stub && CUT_TO[b.stub] && b.lead) { const k = b.lead === 'lena' ? 0 : 1; if (k !== ctx.active && cutLead < 0) cutLead = k; break; } }
       for (let i = 0; i < list.length; i++) {
         const b = list[i].beat; if (!holds(b)) continue;
         waitUntil = waitHour(b) * 60; waitNext = false;
