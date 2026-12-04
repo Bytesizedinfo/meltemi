@@ -289,7 +289,7 @@ export async function create(ctx) {
   // ---- talking to someone ----
   const GREET = { stranger: 'nod', acquaintance: 'handshake', friend: 'hand_on_arm', close: 'cheek_kiss', partner: 'embrace' };
   function talk() {
-    if (cur || busy() || resumeSaved()) return;
+    if (cur || busy() || resumeSaved() || (ctx.setpieces && ctx.setpieces.running())) return;
     const L = ctx.lead(); if (!L || L.car || L.ride) return;
     const who = ctx.cast.near(L.cur.x, L.cur.z, pv('talk_reach')); if (!who) return;
     const me = L.name.toLowerCase(), b = ctx.story.beatWith(who, me);
@@ -384,7 +384,7 @@ export async function create(ctx) {
     frame(dt) { frameShot(); poseActors(dt); },
     hud() {
       const L = ctx.lead(); let who = null;
-      if (!cur && !busy() && L && !L.car && !L.ride) who = ctx.cast.near(L.cur.x, L.cur.z, pv('talk_reach'));
+      if (!cur && !busy() && L && !L.car && !L.ride && !(ctx.setpieces && ctx.setpieces.running())) who = ctx.cast.near(L.cur.x, L.cur.z, pv('talk_reach'));
       if (who !== promptWho) { promptWho = who; prompt.innerHTML = who ? `<span class="key">T</span> Talk to ${CAST[who].name}` : ''; prompt.hidden = !who; }
     },
   };

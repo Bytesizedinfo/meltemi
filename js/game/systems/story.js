@@ -2,7 +2,8 @@
 // log) and the mission engine (js/sim/missions), saves them under one key, shows the current objective and the purse,
 // lets the days pass with the calendar (the gossip moves, R7) and counts the leads' free time together (R3). Missions
 // run one after another: scene beats are played by systems/dialogue.js when the lead talks to their cast, places are
-// reached on foot, and set pieces not built yet are skipped with a subtitle note (the bot's first outcome).
+// reached on foot, set pieces are handed to systems/setpieces.js (those not built yet are skipped with a subtitle note,
+// the bot's first outcome).
 // ?nostory leaves the story systems out (performance comparisons). ?mission=m05 starts there, the missions before it
 // played by a bot (?storybot=warm|others|cold|cross|slow, default warm); ?fresh starts a new story.
 // Publishes: ctx.story { flag(n), setFlag(n), has(e), give(e), rel(holder, target) -> { trust, warmth, commitment },
@@ -66,7 +67,7 @@ export async function create(ctx) {
     mission() { const M = current(S); return M ? { id: M.id, title: M.title, beats: beats() } : null; },
     pending: () => { refresh(); return cacheP; },
     // the pending scene beat this cast member is in, played from this lead's point of view
-    beatWith(castId, l) { refresh(); for (const p of cacheP) { const b = p.beat; if (!b.scene) continue; const s = SCENES[b.scene]; if (s.pov === l && s.cast.includes(castId)) return { ref: p.ref, beat: b }; } return null; },
+    beatWith(castId, l) { refresh(); for (const p of cacheP) { const b = p.beat; if (!b.scene || (ctx.setpieces && ctx.setpieces.holds(b))) continue; const s = SCENES[b.scene]; if (s.pov === l && s.cast.includes(castId)) return { ref: p.ref, beat: b }; } return null; },
     complete(ref, outcome) { const r = complete(S, ref, outcome); S.scene = null; return r; },
     retry: (ref) => retry(S, ref),
     beginScene: (id) => beginScene(S, id), endScene: (id) => endScene(S, id),
@@ -102,7 +103,10 @@ export async function create(ctx) {
   // ---- beats the story system finishes itself: places reached, set pieces skipped (stubs) ----
   let tick = 0, stubRef = null, stubT = 0, ended = false;
   function advance(dt) {
-    if (!S.m) { if (!ended && !begin(S)) ended = true; return; }   // the next mission, until the story is over
+    if (!S.m) {   // the next mission, until the story is over; the set pieces' runner sets the calendar and clock to its first hour
+      if (!ended) { const M = begin(S); if (!M) ended = true; else if (ctx.setpieces) { ctx.setpieces.began(M); lastDay = dayKey(); lastClock = ctx.clock; } }
+      return;
+    }
     if (ctx.dialogue && ctx.dialogue.active()) return;
     const me = leadId(), L = lead(), p = pos(), list = beats();
     for (let i = 0; i < list.length; i++) {
@@ -110,6 +114,10 @@ export async function create(ctx) {
       if (b.lead && b.lead !== me) continue;
       const at = b.at && story.placeOf(b.at), there = !at || Math.hypot(at.x - p.x, at.z - p.z) < pv('story_arrive');
       if (b.kind === 'go' && there) { complete(S, b.ref, 'ok'); return; }
+      if (b.kind === 'stub' && ctx.setpieces && ctx.setpieces.has(b.beat.stub)) {   // a built set piece (systems/setpieces.js) starts itself and hands back its outcome
+        const o = ctx.setpieces.offer(b.ref, b.beat); if (!o) return;
+        pushLog(S, { kind: 'piece', name: b.beat.stub, outcome: o }); complete(S, b.ref, o); return;
+      }
       if (b.kind === 'stub' && there && !(L && (L.car || L.ride) && b.beat.kind !== 'race' && b.beat.kind !== 'boat')) {
         // a set piece the mission packages will build: a note, then the first outcome
         if (stubRef !== b.ref) { stubRef = b.ref; stubT = 3; if (ctx.ui) ctx.ui.say('Set piece', `Not built yet: ${b.beat.obj}.`); return; }
@@ -139,7 +147,8 @@ export async function create(ctx) {
   function weather() {
     const W = ctx.weather; if (!W || !W.force) return;
     const want = !!S.m && S.m.id === 'm11';
-    if (want && !stormOn) { W.force('storm', Infinity, true); stormOn = true; }   // held for the whole mission, released after it else if (!want && stormOn) { if (W.release) W.release(); stormOn = false; }
+    if (want && !stormOn) { W.force('storm', Infinity, true); stormOn = true; }   // held for the whole mission, released after it
+    else if (!want && stormOn) { if (W.release) W.release(); stormOn = false; }
   }
 
   return {

@@ -82,7 +82,7 @@ export async function create(ctx) {
         if (W.car || W.ride) continue;
         const lk = W.look, st = W.walker.state, sp = st.speed;
         lk.root.position.set(W.prev.x + (W.cur.x - W.prev.x) * a, W.prev.y + (W.cur.y - W.prev.y) * a, W.prev.z + (W.cur.z - W.prev.z) * a); lk.root.rotation.y = st.yaw;
-        const clip = sp < 0.15 ? 'idle' : sp < (W.walker.walk + pv('run_speed')) / 2 ? 'walk' : 'run';
+        const clip = sp < 0.15 ? (W.piecePose || 'idle') : sp < (W.walker.walk + pv('run_speed')) / 2 ? 'walk' : 'run';
         lk.play(clip, 0.25); const act = lk.actions[clip]; if (act && lk.speeds[clip] > 0) act.timeScale = Math.max(0.5, Math.min(1.6, sp / lk.speeds[clip]));
         if (W === L || lk.root.position.distanceToSquared(camera.position) < 3600) lk.update(dt);
       }

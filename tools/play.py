@@ -3,7 +3,9 @@ Serve the repo first:  python -I tools/serve.py 8951 .
 Then the rides: a hire scooter ridden 100 m along Via Marina and the San Gennaro taken out past the old jetty and back.
 Then a conversation: Lena talks to her mother (T), skips lines (Enter), picks a choice (1) and reaches the end.
 Then a door: Lena walks into the float workshop's street door (W), is in the archive upstairs, turns and walks back out (W).
-Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms]"""
+Then a set piece: ?mission=m01 up to the archive (the beats before it skipped), Lena walks (W) round the low shelves and
+hides behind them until Bebè has walked his round and gone.
+Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces]"""
 import sys, math, time
 from playwright.sync_api import sync_playwright
 
@@ -113,6 +115,39 @@ def room_check(b):   # systems/interiors.js: walk into the workshop's door into 
     near = math.hypot(after["x"] - e["x"], after["z"] - e["z"]) < 2.0 if out else False
     ok = bool(entered) and inside["room"] == "archive" and inside["y"] > entered["y"] - 0.2 and bool(out) and near
     pg.close(); return { "ok": ok, "errors": errs }
+def piece_check(b):   # systems/setpieces.js: m01's archive_unseen with real keys, from the archive door to behind the low row
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&notraffic&mission=m01", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    # Teresa's scene and the walk up are the checks above: skipped here; Lena at the workshop door, where the piece starts
+    pg.evaluate("() => { const g = window.__game, S = g.story; for (let k = 0; k < 6; k++) { const p = S.pending()[0]; if (!p || p.beat.stub) break; S.complete(p.ref, 'ok'); } const st = g.places.get('workshop').stand, L = g.leads[0]; L.walker.place(st.x, st.y, st.z, 0); L.prev = L.walker.feet(); L.cur = { ...L.prev }; }")
+    LOC = """() => { const g = window.__game, R = g.places.room('archive'), f = g.leads[0].walker.feet(), o = g.places.toLocal(R, f.x, f.z, { x: 0, z: 0 }), P = g.piece, S = g.story.pending()[0];
+      return { room: g.interiors.roomOf(0), x: o.x, z: o.z, piece: P ? P.name : null, phase: P ? P.phase : null, t: P ? P.t : 0, meter: P ? P.meter : 0, next: S ? (S.beat.scene || S.beat.stub) : null }; }"""
+    t0 = time.time(); s = pg.evaluate(LOC)
+    while time.time() - t0 < 15 and not (s["piece"] == "archive_unseen" and s["room"] == "archive"): pg.wait_for_timeout(200); s = pg.evaluate(LOC)
+    pg.wait_for_timeout(700); start = pg.evaluate(LOC); print("at the door  ", {k: start[k] for k in ("room", "piece", "phase")}, round(start["x"], 2), round(start["z"], 2))
+    plan = pg.evaluate("() => { const P = window.__game.piece; return P ? { row: P.plan.row, inw: P.plan.inw } : null; }")
+    def walk_to(tx, tz):   # face the point (a player turns the view with the mouse: the view goes behind her), then W until there
+        pg.evaluate("([tx, tz]) => { const g = window.__game, R = g.places.room('archive'), f = g.leads[0].walker.feet(), o = g.places.toLocal(R, f.x, f.z, { x: 0, z: 0 }); g.interiors.put(o.x, o.z, Math.atan2(tx - o.x, tz - o.z), 0); }", [tx, tz])
+        pg.wait_for_timeout(150); pg.keyboard.down("KeyW"); t1 = time.time(); q = pg.evaluate(LOC)
+        while time.time() - t1 < 6 and math.hypot(q["x"] - tx, q["z"] - tz) > 0.3: pg.wait_for_timeout(50); q = pg.evaluate(LOC)
+        pg.keyboard.up("KeyW"); return q
+    hid = None
+    if plan:
+        r, inw = plan["row"], plan["inw"]
+        walk_to(r["x0"] - 0.45, r["z"] + inw * 0.65)                                   # round the row's end
+        hid = walk_to((r["x0"] + r["x1"]) / 2 - 0.3, r["z"] + inw * (r["d"] / 2 + 0.35))   # behind it, and still
+    print("behind shelf ", {k: (round(v, 2) if isinstance(v, float) else v) for k, v in (hid or {}).items()})
+    t0 = time.time(); worst = 0; restarted = False; s = pg.evaluate(LOC)
+    while time.time() - t0 < 45 and s["piece"] == "archive_unseen":
+        worst = max(worst, s["meter"]); pg.wait_for_timeout(250); s2 = pg.evaluate(LOC)
+        if s2["piece"] == "archive_unseen" and s2["t"] < s["t"]: restarted = True
+        s = s2
+    t1 = time.time()
+    while time.time() - t1 < 3 and s["piece"] is None and s["next"] == "archive_unseen": pg.wait_for_timeout(200); s = pg.evaluate(LOC)   # the story takes the outcome
+    print("Bebe has gone", {"next": s["next"], "piece": s["piece"], "worstSeen": round(worst, 2), "restarted": restarted, "secs": round(time.time() - t0, 1)})
+    ok = bool(hid) and hid["phase"] == "wait" and s["piece"] is None and s["next"] == "m01_archive" and not restarted
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -131,6 +166,7 @@ with sync_playwright() as p:
     rides = ride_checks(b) if "--norides" not in sys.argv else {}
     story = story_check(b) if "--nostory" not in sys.argv else {}
     rooms = room_check(b) if "--norooms" not in sys.argv else {}
+    pieces = piece_check(b) if "--nopieces" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -151,6 +187,9 @@ if story:
 if rooms:
     checks["walks into the workshop's door, up into the archive, and back out"] = rooms["ok"]
     errs += rooms["errors"]
+if pieces:
+    checks["m01: hides behind the archive shelves with real keys until Bebe has gone"] = pieces["ok"]
+    errs += pieces["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

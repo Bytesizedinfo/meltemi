@@ -11,6 +11,7 @@ export const SYSTEMS = [
   ['crowd', () => import('./crowd.js')],        // the islanders in the streets: schedules, walking, crossing, reactions; ?nocrowd
   ['fight', () => import('./fight.js')],         // fist fights, the police grapple, falls (ctx.fight); ?nofight, ?fight, ?fightdemo
   ['story', () => import('./story.js')],         // the story state, missions, objectives and the purse (ctx.story); ?nostory, ?mission=mNN
+  ['setpieces', () => import('./setpieces.js')], // the missions' set pieces in place of their stubs: stealth, the carry, the chase, the tail (ctx.setpieces); Z waits
   ['cast', () => import('./cast.js')],           // the named characters standing where the story clock puts them (ctx.cast)
   ['dialogue', () => import('./dialogue.js')],   // scenes in the world: subtitles, choices, the conversation camera, acts; T talks (ctx.dialogue)
   ['camera', () => import('./camera.js')],       // chase and on-foot views, mouse look
