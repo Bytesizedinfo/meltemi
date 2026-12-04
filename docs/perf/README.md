@@ -163,6 +163,23 @@ The nine rides around the harbour cost under 1.5 ms. A CPU profile puts the ride
 
 A lesson about the method: an earlier rotation always ran the rides first in each round and read them 5 ms slower in all six rounds, while the profile showed no difference. `tools/rotate.py` now changes the order of the arms every round, and the gap went away. Fixed-order rotations can carry a position bias on this laptop.
 
+### Push check after rides, weather and the story engines
+
+Rotated runs against the pushed P4 commit (30 s each, varied order, medians; five rounds at the harbour, three elsewhere; the loop was measured twice):
+
+| Scene | Build | Main thread p50 / p95 | GPU p50 / p95 | Sim p50 / p95 per frame | Frames over 50 ms |
+|---|---|---|---|---|---|
+| harbour 19:42 | now | 18.4 / 27.5 ms | 25.5 / 32.4 ms | 5.5 / 11.1 ms | 1 |
+| | P4 | 18.1 / 29.3 | 26.2 / 32.5 | 5.3 / 11.2 | 2 |
+| harbour 23:05 | now | 12.5 / 19.3 | 22.8 / 30.2 | 3.4 / 7.5 | 0 |
+| | P4 | 11.7 / 20.9 | 21.0 / 31.7 | 3.0 / 7.6 | 1 |
+| auto, first rotation | now | 20.1 / 39.9 | 27.3 / 35.3 | 5.7 / 15.9 | 14 |
+| | P4 | 15.0 / 26.6 | 23.1 / 31.6 | 3.9 / 9.4 | 1 |
+| auto, second rotation | now | 16.4 / 23.9 | 23.3 / 30.7 | 4.2 / 8.5 | 1 |
+| | P4 | 19.9 / 34.0 | 27.4 / 34.1 | 5.6 / 14.8 | 10 |
+
+The two loop rotations point opposite ways by the same margin: the laptop's own load between runs is larger than any difference between the builds (six runs each: 13.9-23.6 ms now, 13.8-24.0 ms P4). In the second rotation `&nostory`, `&norides` and both together read no faster than the full build. Rides, weather and the story engines together are level with P4 in all three scenes. Per package: the rides system 0.3 ms a frame, weather 0.4 ms in rain and one draw call, the story systems about 0.1 ms with four cast members in view adding 8 draw calls.
+
 ## Next levers
 
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.
