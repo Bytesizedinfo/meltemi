@@ -5,6 +5,10 @@
 // lamps (their shades and tubes glow) and, by day, the window. No lights are added; the shader mixes the three terms by
 // uniforms the system sets from the time of day. Layer 2 (not reflected), no shadows.
 //   const R = createRoomMeshes(rooms)   -> { meshes: { id: Mesh }, material, set(id, day 0..1, lampsOn 0..1), lampColour(id) }
+//   ROOM_DIM.value 0..1   the rooms' light under smoke (1: clear; systems/setpieces.js lowers it while Cella 3 burns, m11)
+//   softDot()             a soft round 32 x 32 texture (white, alpha from the middle out): spray, flames, smoke
+//   const F = fireQuads(tex)   -> { flames, smoke (InstancedMesh: two draws, layer 2, additive flames, dark smoke),
+//       update(R, heater { x, z } room-local, k 0..1 grown, t s, camera) }: billboards round the heater and under the ceiling
 import * as THREE from 'three';
 
 const col = (h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
@@ -177,13 +181,49 @@ function piece(m, k, R) {
   m.done();
 }
 
+export const ROOM_DIM = { value: 1 };
+// ---- the fire in Cella 3 (m11): flames round the heater and smoke under the ceiling, camera-facing quads ----
+export function softDot() {
+  const n = 32, d = new Uint8Array(n * n * 4);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const r = Math.hypot(i + 0.5 - n / 2, j + 0.5 - n / 2) / (n / 2), a = Math.max(0, 1 - r) ** 1.6, o = (j * n + i) * 4; d[o] = d[o + 1] = d[o + 2] = 255; d[o + 3] = Math.round(255 * a); }
+  const t = new THREE.DataTexture(d, n, n); t.needsUpdate = true; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; return t;
+}
+const FLAMES = 12, SMOKE = 16;
+export function fireQuads(tex) {
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const flames = new THREE.InstancedMesh(quad, new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, fog: false, toneMapped: false }), FLAMES);
+  const smoke = new THREE.InstancedMesh(quad, new THREE.MeshBasicMaterial({ map: tex, color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, fog: false }), SMOKE);
+  for (const m of [flames, smoke]) { m.layers.set(2); m.frustumCulled = false; m.renderOrder = m === flames ? 3 : 2; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }   // (the flames over the smoke)
+  const c = new THREE.Color(), M = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3();
+  for (let i = 0; i < FLAMES; i++) { const j = i % 3; flames.setColorAt(i, j === 0 ? c.setRGB(1, 0.82, 0.32) : j === 1 ? c.setRGB(1, 0.5, 0.08) : c.setRGB(0.92, 0.28, 0.04)); }   // a yellow core, orange, red edges
+  for (let i = 0; i < SMOKE; i++) smoke.setColorAt(i, c.setRGB(0.09 + 0.03 * (i % 3), 0.085 + 0.03 * (i % 3), 0.08 + 0.03 * (i % 3)));
+  const at = (R, lx, y, lz) => { const co = Math.cos(R.yaw), si = Math.sin(R.yaw); p.set(R.x + lx * co + lz * si, y, R.z - lx * si + lz * co); };
+  return {
+    flames, smoke,
+    update(R, h, k, t, camera) {
+      const q = camera.quaternion, g = 0.25 + 0.75 * k;   // the fire grows from the can to the wall and the floor beside it
+      for (let i = 0; i < FLAMES; i++) {
+        const j = i % 3, a = i * 2.39996, r = (0.1 + 0.5 * g * ((i * 0.37) % 1)) * (j === 0 ? 0.5 : 1), fl = 0.75 + 0.25 * Math.sin(t * (7 + i) + i * 1.7), up = (t * (1.1 + 0.13 * i) + i * 0.31) % 1;
+        at(R, h.x + Math.cos(a) * r * 1.4, R.y + 0.15 + (0.2 + 0.8 * g) * up * (j === 0 ? 0.6 : 1), h.z + Math.sin(a) * r);
+        const sz = (0.3 + 0.7 * g) * fl * (1 - 0.55 * up) * (j === 0 ? 0.7 : 1); s.set(sz * 0.6, sz * 1.5, 1); M.compose(p, q, s); flames.setMatrixAt(i, M);
+      }
+      for (let i = 0; i < SMOKE; i++) {   // a layer under the ceiling that spreads out from the heater and comes down as it fills
+        const f = (i * 0.618) % 1, sp = Math.min(1, k * 1.6 + 0.08), lx = h.x + (((i * 0.43) % 1) - 0.5 + (h.x > 0 ? -0.5 : 0.5)) * R.w * sp, lz = h.z + (((i * 0.71) % 1) - 0.5 + (h.z > 0 ? -0.5 : 0.5)) * R.d * sp;
+        at(R, lx + 0.25 * Math.sin(t * 0.4 + i), R.y + R.h - 0.3 - (0.15 + 1.4 * k) * f, lz + 0.25 * Math.cos(t * 0.33 + i));
+        const sz = (1.1 + 2.0 * sp) * (0.8 + 0.2 * Math.sin(t * 0.5 + i * 2)); s.set(sz, sz * 0.75, 1); M.compose(p, q, s); smoke.setMatrixAt(i, M);
+      }
+      flames.instanceMatrix.needsUpdate = true; smoke.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
 export function createRoomMeshes(rooms) {
   const U = { uAmb: { value: 1 }, uLamp: { value: 1 }, uWin: { value: 1 }, uAmbC: { value: new THREE.Vector3(1, 1, 1) }, uLampC: { value: new THREE.Vector3(1, 1, 1) }, uWinC: { value: new THREE.Vector3(1, 1, 1) } };
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
   // colour = albedo x (ambient + lamps + window), each term scaled by the time of day (set below)
-  material.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U);
+  material.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U); sh.uniforms.uDim = ROOM_DIM;
     sh.vertexShader = 'attribute vec3 aLight; varying vec3 vLight;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLight = aLight;');
-    sh.fragmentShader = 'uniform float uAmb, uLamp, uWin; uniform vec3 uAmbC, uLampC, uWinC; varying vec3 vLight;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vLight.x * uAmb * uAmbC + vLight.y * uLamp * uLampC + vLight.z * uWin * uWinC;'); };
+    sh.fragmentShader = 'uniform float uAmb, uLamp, uWin, uDim; uniform vec3 uAmbC, uLampC, uWinC; varying vec3 vLight;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= (vLight.x * uAmb * uAmbC + vLight.y * uLamp * uLampC + vLight.z * uWin * uWinC) * uDim;'); };
   material.customProgramCacheKey = () => 'interior-room';
   const meshes = {}, looks = {};
   for (const R of rooms) { const g = buildRoom(R).geometry(), mesh = new THREE.Mesh(g, material); mesh.layers.set(2); mesh.castShadow = false; mesh.receiveShadow = false; mesh.renderOrder = -2; mesh.name = 'room:' + R.id; mesh.matrixAutoUpdate = false; mesh.updateMatrix();

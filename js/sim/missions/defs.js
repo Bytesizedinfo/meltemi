@@ -153,18 +153,18 @@ export const MISSIONS = [
     { do: (S) => ({ flag: S.flags.saved_russo ? 'm11_at_coldstore' : 'm11_at_cliffs' }) },
     { stub: 'storm_roads', kind: 'set', lead: 'lena', at: 'cold_stores', obj: 'Across the harbour in the gale', out: ok, note: 'needs the weather package: wet setts, force 7 gusting 8' },
     { scene: 'm11_coldstore' },
-    { stub: 'fire', kind: 'set', lead: 'lena', at: 'cold_stores', obj: 'Out of the burning cold store', when: (S) => !!S.flags.m11_at_coldstore, out: ok, note: 'a leaking can by the heater; the cold-store interior is not built' },
+    { stub: 'fire', kind: 'set', lead: 'lena', at: 'cold_stores', obj: 'Out of the burning cold store', when: (S) => !!S.flags.m11_at_coldstore, out: { ok: {}, slow: 'retry' }, note: 'a leaking can by the heater; too slow: back to the door inside' },
     { stub: 'gale', kind: 'boat', lead: 'nico', at: 'punta_est_cave', obj: 'Off the point in the gale', when: (S) => !!S.flags.m11_at_cliffs, out: { ok: {}, capsized: 'retry' }, note: 'needs boats in a gale; capsize: back to the harbour mouth' },
     { scene: 'm11_cliffs' },
     { scene: 'm11_valli' },
     { scene: 'm11_decide' },
   ] },
   { id: 'm12', n: 12, title: 'San Michele', date: 'san_michele_sep', beats: [
-    { scene: 'm12_procession', quiet: true },
+    { scene: 'm12_procession', quiet: true, at: 'abbey' },
     { stub: 'procession', kind: 'set', lead: 'lena', at: 'piazza_marina', obj: 'Walk with the saint down to the harbour', quiet: true, out: ok, note: 'no arrests, no deals, no running while the statue is in the street' },
     { scene: 'm12_expose' }, { scene: 'm12_takeover' },
     { scene: 'm12_jetty' }, { scene: 'm12_davide' }, { scene: 'm12_marisa' },
-    { scene: 'm12_epilogue', date: 'christmas' },
+    { scene: 'm12_epilogue', date: 'christmas', at: 'cold_stores' },
   ] },
 ];
 // where the named cast spend the day when no scene needs them (the story clock: game hours; places from FEATURES).

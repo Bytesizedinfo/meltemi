@@ -15,7 +15,10 @@ with ?notraffic&nocrowd: the key-driving bot is not a careful driver and hit ped
 Then m10: ?mission=m10 played to its last scene: for each scene the played lead (Tab) is put a few metres from its
 cast (or at the door of the room they wait in, walked through with W), walks up with W, T, Enter and 1 for the choices,
 and Z when the objective waits for an hour (Teresa's at 17:00, the tellings at 21:00, the bar at 06:00 next morning).
-Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold] [--nodrive] [--noferry] [--nom10]"""
+Then m12: ?mission=m12 past the scene at the abbey square, Lena walks (W, the view turned to her place) behind the
+Archangel's litter and Assunta's chair through the procession's three stretches (the fades and the rest between) to the
+harbour piazza.
+Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold] [--nodrive] [--noferry] [--nom10] [--noproc]"""
 import sys, math, time
 from playwright.sync_api import sync_playwright
 
@@ -165,6 +168,38 @@ def m10_check(b):   # mission 10 to its last scene with real keys: walk up to ea
     res = pg.evaluate("() => { const g = window.__game, S = g.story; return { done: !!S.flag('m10_done'), ends: S.log.filter((e) => e.kind === 'end').map((e) => e.scene), clock: Math.round(g.clock) }; }")
     print("m10          ", played, "Z", zs, res, errs[:3])
     ok = res["done"] and zs >= 2 and all(p[3] for p in played) and "m10_marisa" in res["ends"]
+    pg.close(); return { "ok": ok, "errors": errs }
+def proc_check(b):   # systems/setpieces.js: m12's procession with real keys: Lena keeps her place behind the litter (W, the view turned to it) to the harbour piazza
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&notraffic&mission=m12", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    # the scene at the abbey square is the dialogue check's kind: skipped here; the procession then starts at the square
+    pg.evaluate("() => { const S = window.__game.story, p = S.pending()[0]; if (p && p.beat.scene === 'm12_procession') S.complete(p.ref, 'ok'); }")
+    LOC = """() => { const g = window.__game, P = g.piece, f = g.leads[0].walker.feet(), S = g.story.pending()[0];
+      return { piece: P ? P.name : null, x: f.x, z: f.z, sx: P && P.slot ? P.slot.x : 0, sz: P && P.slot ? P.slot.z : 0, held: P ? !!P.held : false, s: P ? P.s : 0, i: P ? P.i : 0, phase: P ? P.phase : null, next: S ? (S.beat.scene || S.beat.stub) : null }; }"""
+    t0 = time.time(); s = pg.evaluate(LOC)
+    while time.time() - t0 < 15 and s["piece"] != "procession": pg.wait_for_timeout(200); s = pg.evaluate(LOC)
+    pg.wait_for_timeout(1500); start = pg.evaluate(LOC); print("procession   ", {k: start[k] for k in ("piece", "phase", "i")}, round(start["s"], 1))
+    w_down = False; holds = 0; was_held = False; stretches = set(); t1 = time.time(); last = (s["x"], s["z"], time.time()); side = "KeyD"; steps_round = 0
+    while time.time() - t1 < 420 and s["piece"] == "procession":
+        s = pg.evaluate(LOC); stretches.add(s["i"])
+        if s["held"] and not was_held: holds += 1
+        was_held = s["held"]; d = math.hypot(s["sx"] - s["x"], s["sz"] - s["z"])
+        if d > 0.8: pg.evaluate("(a) => window.__game.face(a)", math.atan2(s["sx"] - s["x"], s["sz"] - s["z"]))   # the view turned to her place (the mouse)
+        want = d > 0.8
+        if want != w_down: (pg.keyboard.down if want else pg.keyboard.up)("KeyW"); w_down = want
+        if not w_down or math.hypot(s["x"] - last[0], s["z"] - last[1]) > 0.3: last = (s["x"], s["z"], time.time())
+        elif time.time() - last[2] > 1.0:   # walking into a table or a bollard: a step to the side, as a player would
+            pg.keyboard.down(side); pg.wait_for_timeout(900); pg.keyboard.up(side); steps_round += 1; last = (s["x"], s["z"], time.time())
+            if steps_round % 4 == 0: side = "KeyA" if side == "KeyD" else "KeyD"
+        if "--verbose" in sys.argv and int(time.time() - t1) % 15 == 0: print("  ", round(time.time() - t1), {k: (round(v, 1) if isinstance(v, float) else v) for k, v in s.items()}, round(d, 1), flush=True)
+        pg.wait_for_timeout(120)
+    if w_down: pg.keyboard.up("KeyW")
+    t2 = time.time()
+    while time.time() - t2 < 4 and s["next"] == "procession": pg.wait_for_timeout(200); s = pg.evaluate(LOC)   # the story takes the outcome
+    end = pg.evaluate("() => { const g = window.__game, f = g.leads[0].walker.feet(), P = g.places.get('piazza_marina'); return Math.hypot(f.x - P.x, f.z - P.z); }")
+    print("at the piazza", {"next": s["next"], "piece": s["piece"], "stretches": sorted(stretches), "holds": holds, "sidesteps": steps_round, "toPiazzaM": round(end), "secs": round(time.time() - t1, 1)})
+    ok = s["piece"] is None and s["next"] in ("m12_expose", "m12_takeover") and sorted(stretches) == [0, 1, 2] and end < 40
     pg.close(); return { "ok": ok, "errors": errs }
 def piece_check(b):   # systems/setpieces.js: m01's archive_unseen with real keys, from the archive door to behind the low row
     pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
@@ -321,6 +356,7 @@ with sync_playwright() as p:
     drive = drive_check(b) if "--nodrive" not in sys.argv else {}
     ferry = drive_check(b, "m08", "ferry_race", "ferryWay", "made", "m08_ramp", "chiaia_beach", False) if "--noferry" not in sys.argv else {}
     m10 = m10_check(b) if "--nom10" not in sys.argv else {}
+    proc = proc_check(b) if "--noproc" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -356,6 +392,9 @@ if ferry:
 if m10:
     checks["m10: plays mission 10 to its last scene with real keys (walk, T, a choice, Z)"] = m10["ok"]
     errs += m10["errors"]
+if proc:
+    checks["m12: walks behind the litter with real keys from the abbey square to the harbour piazza"] = proc["ok"]
+    errs += proc["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

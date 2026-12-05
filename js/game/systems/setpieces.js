@@ -32,13 +32,22 @@
 // crowd's festival factor (sagra_crowd_k) runs through the evening; the parade (Giulia and four islanders of the fight
 // system's own on the stage, five more as one merged mesh); the breakwater fight (the lane fight's piece on the cap,
 // Bebe between Nico and the launch; won: he sits against the crown wall; lost: Nico climbs out by the quay steps, no
-// control for bw_soak). m09 and m10 scenes in a room, a boat or backstage have their cast stood there by this module
+// control for bw_soak). m11: storm_roads (Lena from the ticket booths to the cold stores, on foot or by car, in the gale
+// story.js forces: the weather's wind gusts and pushes a walker downwind and a car sideways on the open quay, spray over
+// the quay edges near the camera, a notice of cancelled sailings in a ticket booth's window on the day), the fire (Cella 3
+// after m11_coldstore: flames and smoke as quads, the room darkening, out by the door or the ice hatch on fire_clock, with
+// Tonino behind her if she got him out; too slow: a retry at the door inside), the gale (Nico's Concetta from the old jetty
+// round the point to the Meltemi drifting toward the rocks on a pilot; at her bow: the leads ashore by the cave for
+// m11_cliffs, then back to the old jetty; capsized or aground: a retry from the harbour mouth). m12: the procession (Lena
+// behind the Archangel's litter and Assunta's chair, the carry's route at procession pace; out of her place it waits), the
+// epilogue's date (the calendar jumps to Christmas Eve with a fade), the end (the chip's last line; the player free).
+// m09 to m12 scenes in a room, a boat, a shelter, a terrace or backstage have their cast stood there by this module
 // while pending (STAGED). Starting a mission sets
 // the calendar and the clock to its first hour; a scene that waits for its hour (m02's collision at 19:30) shows a
 // "wait until" objective, and Z skips the clock to it (with a fade).
 // Publishes: ctx.setpieces { has(stub), offer(ref, beat) -> outcome | null, began(mission), holds(beat) -> bool,
 //   running() -> stub | null }
-// Reads: ctx.story, ctx.leads, ctx.active, ctx.places, ctx.interior and ctx.interiors (systems/interiors.js; lampColour
+// Reads: ctx.weather.wind (m11's gusts), ctx.calendar.set (the epilogue's date), ctx.story, ctx.leads, ctx.active, ctx.places, ctx.interior and ctx.interiors (systems/interiors.js; lampColour
 //   when published), ctx.cast (place, hide, release, ready, look), ctx.crowd.alarm (onlookers) and .festival (when
 //   published), ctx.addRide, ctx.pilot, ctx.rides, ctx.mount, ctx.dismount (systems/rides.js), ctx.addCar, ctx.snapCar
 //   (systems/vehicles.js: the van), ctx.fight.spawn, .release and .start (when published; else the debug handle),
@@ -49,13 +58,18 @@
 // &plan=boat|scooter picks m03's escape; ?piecedemo=statue stands the Archangel on the abbey steps. m07: &plan=davide
 // (and channel: Nico's back channel) rides with Davide; ?piecedemo=boat_chase&plan=auto lets the RHIB chase on a pilot
 // (profiles).
+// ?piecedemo=storm_roads|fire|gale|procession with ?mission=m11 or m12 (profiles); __game.face(yaw) turns the view as
+// the mouse does and __game.placeRide(name, x, z, yaw) puts a boat somewhere (tools/play.py and review shots).
 // Saves: setpieces { name, ref } while a piece runs: the load restarts it at its checkpoint.
 // Draws: the float (one merged mesh, layer 1, in the scene only during the carry: a draw and its shadow), the cold
 // store's spot rings (one instanced mesh, only while Lena is in Cella 3 or the search marks its bin), the cool box (one
 // merged mesh in the back of Nico's 4x4 during the delivery: a draw and its shadow), the statue and its bearers (one merged mesh,
 // only while m04_feast plays), Bebè's van (a car of systems/vehicles.js, hidden and its body off when no escape runs),
 // the car ferry (one mesh with vertex colours, reflected, no shadow: 2 draws, in the scene only on m08's day until she
-// has gone; js/render/dressing.js ferryGeometry);
+// has gone; js/render/dressing.js ferryGeometry); m11: the spray (one instanced mesh, a draw, only while storm_roads
+// runs), the notice in the booth's window (a draw near it on m11's day), the fire's flames and smoke (two instanced meshes,
+// two draws, only while the fire runs; js/render/interiors.js fireQuads, ROOM_DIM); m12: the litter with Assunta's chair
+// (one merged mesh as m04's statue: a draw and its shadow, only while the procession's scene and piece run);
 // nothing else of its own (the cast, the crewman, the boats, scooters and their AI riders are the other systems').
 import * as THREE from 'three';
 import { fighterSpec } from '../../sim/fight.js';
@@ -63,11 +77,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath, tailRoute, makePath, lunchOpen, lunchHours, missionHour,
   waitHour, tailHour, createRunner, pathAt, createColdStore, createEscape, boatStations, scooterRoute, boatHit, createChaseDriver, toninoRoute, createTailFoot,
   meetingPlan, meetingTalk, createRecord, createLaneFight, createBreakwaterFight, sagraOn, sagraEvening, sagraCrowdK, paradeRow, sceneWait, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove,
-  caveRoute, createToCave, chaseRoute, chaseStart, meltemiPace, meltemiDies, createBoatChase, ferryLift, createFerryRace, ferryRoute, ferryPlan, ferryAt, createPortCheck, topSpeed, makePath as wayPath } from '../../sim/missions/pieces.js';
+  caveRoute, createToCave, chaseRoute, chaseStart, meltemiPace, meltemiDies, createBoatChase, ferryLift, createFerryRace, ferryRoute, ferryPlan, ferryAt, createPortCheck, topSpeed, makePath as wayPath,
+  createStormRoads, walkDrift, carSideForce, createFire, firePlan, createProcession, procLayout, createGale, galePlan } from '../../sim/missions/pieces.js';
+import { softDot, fireQuads, ROOM_DIM } from '../../render/interiors.js';
 import { ferryGeometry, ferryRamp } from '../../render/dressing.js';
 import { shoalDepth } from '../../sim/world/places.js';
 import { createOcclusion } from '../../sim/police/knowledge.js';
-import { missionDay, CAST_AV } from '../../sim/missions/defs.js';
+import { missionDay, CAST_AV, STORY_DATES } from '../../sim/missions/defs.js';
 import { routePath } from '../../sim/pilot.js';
 import { unpackRide } from '../../phys/ride_body.js';
 import { jimny } from '../../sim/vehicle/specs.js';
@@ -625,7 +641,7 @@ export function create(ctx) {
   };
 
   // ================= m04_feast: the Archangel on his litter on the abbey steps (dress only) =================
-  function buildStatue() {   // one merged mesh: the litter on its poles, the statue, four bearers in white with red sashes
+  function buildStatue(chair) {   // one merged mesh: the litter on its poles, the statue, four bearers in white with red sashes (chair: m12's, with Assunta's chair behind)
     const L = pv('float_len'), W = pv('float_w'), H = pv('statue_h'), sh = pv('shoulder_h'), parts = [], add = (g, hex, x, y, z) => addPart(parts, g, hex, x, y, z);
     for (const sd of [-1, 1]) add(new THREE.BoxGeometry(0.08, 0.08, L + 2.1), 0x5b3e25, sd * (W / 2 - 0.15), sh, 0);
     add(new THREE.BoxGeometry(W, 0.12, L * 0.8), 0xb08a3c, 0, sh + 0.1, 0);                                 // the gilt base
@@ -647,9 +663,24 @@ export function create(ctx) {
       add(new THREE.BoxGeometry(0.36, 0.08, 0.26), 0xa3262b, x, sh * 0.62, z);                            // the sash
       add(new THREE.SphereGeometry(0.11, 9, 7), 0xc99a78, x, sh + 0.16, z);                               // the head beside the pole
     }
+    if (chair) {   // Assunta's chair behind the litter on two poles, her grandsons fore and aft between them (procLayout)
+      const P = procLayout(), zc = -P.chair;
+      for (const sd of [-1, 1]) add(new THREE.BoxGeometry(0.06, 0.06, P.chairB - P.chairF + 0.5), 0x5b3e25, sd * 0.36, 0.8, zc);
+      add(new THREE.BoxGeometry(0.54, 0.07, 0.5), 0x7a5232, 0, 0.44, zc);                  // the seat
+      add(new THREE.BoxGeometry(0.5, 0.3, 0.46), 0x5e3f26, 0, 0.26, zc);                   // the box under it
+      add(new THREE.BoxGeometry(0.54, 0.66, 0.06), 0x7a5232, 0, 0.8, zc - 0.25);           // the back
+      for (const sd of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.22, 0.46), 0x7a5232, sd * 0.29, 0.58, zc);   // the arms, the poles through them
+      for (const z of [-P.chairF, -P.chairB]) {   // the grandsons: dark trousers, white shirts
+        add(new THREE.CylinderGeometry(0.15, 0.17, 0.85, 8), 0x2d3340, 0, 0.43, z);
+        add(new THREE.CylinderGeometry(0.18, 0.16, 0.62, 8), 0xf1efe8, 0, 1.16, z);
+        add(new THREE.SphereGeometry(0.11, 9, 7), 0xc99a78, 0, 1.58, z);
+      }
+    }
     return mergedMesh(parts);
   }
   const statueMesh = buildStatue();
+  const procMesh = buildStatue(true);   // (m12's procession: the same cost as the feast's statue, never both in the scene)
+  procMesh.position.set(0, -1000, 0); scene.add(procMesh);
   statueMesh.position.set(0, -1000, 0); scene.add(statueMesh);   // compiled with everything else at start
   function placeStatue() {
     const pl = ctx.places.get('abbey'); if (!pl) return false;
@@ -795,7 +826,27 @@ export function create(ctx) {
     m10_offer_lena: { ids: ['teresa', 'tonino'], room: 'teresa_kitchen', on() { const R = ctx.places.room('teresa_kitchen'); if (!R) return; const st = R.kit.find((k) => k.k === 'stove'), ch = R.kit.find((k) => k.k === 'chair');
       ctx.places.toWorld(R, st.x, st.z + 0.6, tmpK); castAt('teresa', tmpK, R.yaw); ctx.places.toWorld(R, ch.x, ch.z, tmpK); castAt('tonino', tmpK, R.yaw + ch.yaw, 'sit_idle');
       indoor('teresa', R.id); indoor('tonino', R.id); } },
+    // m11: Valli on the passenger shelter's bench; Tonino on a crate in Cella 3 and Bebè by the heater with the can; the
+    // cliffs' scene, after which the leads go back to the old jetty
+    m11_valli: { ids: ['valli'], on() { const sh = DRESSING.items.find((i) => i.t === 'shelter'); if (!sh) return; let best = null, bd = 5;
+      for (const s of DRESSING.seats) { const d = Math.hypot(s.x - sh.x, s.z - sh.z); if (s.kind === 'bench' && d < bd) { bd = d; best = s; } } if (best) castAt('valli', best, best.yaw, 'sit_idle'); } },
+    m11_coldstore: { ids: ['tonino', 'bebe'], room: 'cella3', on() { const R = ctx.places.room('cella3'); if (!R) return; const pl = firePlan(R);
+      ctx.places.toWorld(R, pl.tonino.x, pl.tonino.z, tmpK); castAt('tonino', tmpK, R.yaw + pl.tonino.yaw, 'sit_idle'); ctx.places.toWorld(R, pl.bebe.x, pl.bebe.z, tmpK); castAt('bebe', tmpK, R.yaw + pl.bebe.yaw);
+      indoor('tonino', R.id); indoor('bebe', R.id); } },
+    m11_cliffs: { ids: [], on() {}, off() { cliffsBack = true; } },
+    // m12: the procession at the top of the abbey square (the litter, the chair, the priest, Teresa and Assunta); Tonino at
+    // a table outside Tano's (expose) or at the terrace's table with Bebè behind him (take over)
+    m12_procession: { ids: ['priest', 'teresa', 'assunta'], on() { if (!route) route = carryRoute(); if (!procMesh.parent) scene.add(procMesh); procPlace(0, false); }, off() { if (H !== proc && procMesh.parent) scene.remove(procMesh); } },
+    m12_expose: { ids: ['tonino'], on() { const T = ctx.places.get('tano_bar'), up = ctx.places.get('tano_terrace'); if (!T) return; let best = null, bd = 14;
+      for (const s of DRESSING.seats) { const d = Math.hypot(s.x - T.stand.x, s.z - T.stand.z); if (s.kind === 'cafe' && d < bd && !(up && Math.abs(s.y - up.stand.y) < 0.3)) { bd = d; best = s; } }
+      if (best) castAt('tonino', best, best.yaw, 'sit_idle'); } },
+    m12_epilogue: { ids: ['vendor'], on() { const F = ctx.places.get('fishmonger'); if (F) castAt('vendor', F.stand, F.stand.yaw); } },   // Christmas Eve at the quay's fish stall
+    m12_takeover: { ids: ['tonino', 'bebe'], on() { const c = terraceChair(); if (!c) return; castAt('tonino', c, c.yaw, c.t === 'chair' ? 'sit_idle' : 'idle');
+      castAt('bebe', { x: c.x - Math.sin(c.yaw) * 1.3, z: c.z - Math.cos(c.yaw) * 1.3 }, c.yaw); } },
   };
+  function terraceChair() { const T = ctx.places.get('tano_terrace'); if (!T) return null; let best = null, bd = 3;
+    for (const it of DRESSING.items) if (it.t === 'chair' && Math.abs(it.y - T.stand.y) < 0.05) { const d = Math.hypot(it.x - T.stand.x, it.z - T.stand.z); if (d < bd) { bd = d; best = it; } }
+    return best || T.stand; }
   let stagedId = null, stageT = 0;
   function stagingStep(dt) {
     if ((stageT -= dt) > 0) return; stageT = 0.5;
@@ -1232,8 +1283,257 @@ export function create(ctx) {
     hud(P) { objective(P.held ? 'Held at the port check' : 'Through the Carabinieri check to the ramp', P.held ? '' : Math.round(P.d) + ' m'); waypoint(DRESSING.ferry); },
   };
 
+  // ================= m11 storm_roads: across the harbour front to the cold stores in the gale =================
+  // Lena on foot or in a car (her choice). The weather system's wind (the storm story.js forces for m11: ctx.weather.wind)
+  // gusts (gustAt) and pushes her downwind on the open quay: on foot she drifts (walkDrift), a car takes the side force
+  // across it (carSideForce) as impulses on its body; a building within gust_lee upwind is a lee. Spray blows over the
+  // quay edges near the camera. No fail: arriving is 'ok'
+  const windU = { x: 1, z: 0 }, J = { x: 0, y: 0, z: 0 }, carF = new THREE.Vector3();
+  let pushU = 0, leeT = 0, inLee = false, canDrift = false;
+  const windNow = () => { const w = ctx.weather && ctx.weather.wind; if (w) { windU.x = Math.cos(w.dir); windU.z = Math.sin(w.dir); } return w; };
+  const groundOk = (x, z) => { const sf = ctx.dressing && ctx.dressing.surfaceAt ? ctx.dressing.surfaceAt(x, z) : null; return (sf !== null && sf !== undefined) || ctx.isl.height(x, z) > 0.3; };
+  const storm = {
+    lead: 0, teleports: false,
+    make() { const C = story.placeOf('cold_stores'); return createStormRoads(C || ctx.places.get('cold_stores')); },
+    ready: () => true,
+    begin() { leeT = 0; inLee = false; pushU = 0; sprayOn(true); },
+    tick(dt, P) {
+      const w = windNow(), mean = w ? w.speed : 0, gust = w ? Math.max(mean, w.gust || mean) : 0, p = ctx.player(), o = P.step(dt, p, mean, gust);
+      if ((leeT -= dt) <= 0) {   // twice a second: in a lee? room downwind to drift into (no wall, still the quay)?
+        leeT = 0.5; const r = pv('gust_lee');
+        inLee = !clearFn(p.x, p.z, p.x - windU.x * r, p.z - windU.z * r);
+        canDrift = groundOk(p.x + windU.x * 1.5, p.z + windU.z * 1.5) && clearFn(p.x, p.z, p.x + windU.x * 1.5, p.z + windU.z * 1.5);
+      }
+      pushU = inLee || ctx.interior(L0) ? 0 : P.U;
+      return o;
+    },
+    end() { pushU = 0; sprayOn(false); },
+    hud(P) {
+      objective(pushU && P.gusting ? 'A gust off the sea wall: hold your line' : inLee ? 'In the lee: on to the cold stores' : 'Across the harbour front to the cold stores in the gale', Math.round(P.d / 10) * 10 + ' m');
+      waypoint(P.goal);
+    },
+  };
+  function windPush(dt) {   // (physics: after every walker and car has decided its move)
+    if (!pushU || ctx.active !== 0) return; const L = L0;
+    if (L.car) {   // the side force across the car, from the wind's component across it
+      const c = L.car; carF.set(1, 0, 0).applyQuaternion(c.cur.q); const rx = -carF.z, rz = carF.x, n = Math.hypot(rx, rz) || 1;
+      const Uc = pushU * (windU.x * rx + windU.z * rz) / n, F = carSideForce(Uc) * dt; J.x = rx / n * F; J.y = 0; J.z = rz / n * F; c.body.applyImpulse(J);
+      return;
+    }
+    if (L.ride || !canDrift || !L.walker.body || !L.walker.body.nextTranslation) return;
+    const v = walkDrift(pushU) * dt; if (!v) return;
+    const t = L.walker.body.nextTranslation(); J.x = t.x + windU.x * v; J.y = t.y; J.z = t.z + windU.z * v; L.walker.body.setNextKinematicTranslation(J);
+  }
+  // spray over the quay edges: one instanced mesh of soft additive quads (a draw, in the scene only while the piece
+  // runs), blown in bursts from the emitters (every 6 m along the harbour's walks, where the deck or the quay meets the
+  // sea) within spray_r of the camera
+  const SOFT = softDot(), SPRAY_N = 56, sp = { x: new Float32Array(SPRAY_N), y: new Float32Array(SPRAY_N), z: new Float32Array(SPRAY_N), vx: new Float32Array(SPRAY_N), vy: new Float32Array(SPRAY_N), vz: new Float32Array(SPRAY_N), age: new Float32Array(SPRAY_N), life: new Float32Array(SPRAY_N), n: 0 };
+  const sprayMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: SOFT, color: 0xdfe7ea, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }), SPRAY_N);
+  sprayMesh.layers.set(2); sprayMesh.frustumCulled = false; sprayMesh.renderOrder = 2; sprayMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const spC = new THREE.Color(), spM = new THREE.Matrix4(), spP = new THREE.Vector3(), spS = new THREE.Vector3();
+  for (let i = 0; i < SPRAY_N; i++) { sprayMesh.setColorAt(i, spC.setRGB(0, 0, 0)); sprayMesh.setMatrixAt(i, spM.identity()); }
+  sprayMesh.position.set(0, -1000, 0); scene.add(sprayMesh);   // compiled with everything else at start
+  const EM = (() => {   // x, y, z, outward nx, nz of each emitter
+    const a = [];
+    for (const p of DRESSING.paths) {
+      if (p.kind === 'steps') continue;
+      for (let i = 0; i < p.pts.length - 1; i++) {
+        const A = p.pts[i], B = p.pts[i + 1], L = Math.hypot(B.x - A.x, B.z - A.z); if (L < 0.5) continue;
+        const ux = (B.x - A.x) / L, uz = (B.z - A.z) / L;
+        for (let s = 0; s < L; s += 6) for (const sd of [-1, 1]) {
+          const nx = -uz * sd, nz = ux * sd, x0 = A.x + ux * s, z0 = A.z + uz * s;
+          for (let e = p.width / 2; e < 30; e += 1) { const x = x0 + nx * e, z = z0 + nz * e; if (!groundOk(x, z)) { if (e > p.width / 2 && ctx.isl.height(x + nx * 3, z + nz * 3) < -0.4) a.push(x - nx * 0.5, (A.y || 1.5) - 0.3, z - nz * 0.5, nx, nz); break; } }
+        }
+      }
+    }
+    return Float32Array.from(a);
+  })();
+  const nearEm = new Int32Array(Math.max(1, EM.length / 5)); let nearN = 0, nearT = 0, sprayT = 0, sprayIs = false;
+  function sprayOn(on) { sprayIs = on; sp.n = 0; sprayMesh.count = 0; if (on) { sprayMesh.position.set(0, 0, 0); if (!sprayMesh.parent) scene.add(sprayMesh); } else if (sprayMesh.parent) scene.remove(sprayMesh); }
+  function sprayStep(dt) {   // (step) bursts at emitters near the camera, more in the gusts
+    if (!sprayIs) return; const c = ctx.camera.position;
+    if ((nearT -= dt) <= 0) { nearT = 0.5; nearN = 0; const r = pv('spray_r'); for (let i = 0; i < EM.length; i += 5) if (Math.abs(EM[i] - c.x) < r && Math.abs(EM[i + 2] - c.z) < r && Math.hypot(EM[i] - c.x, EM[i + 2] - c.z) < r) nearEm[nearN++] = i; }
+    if (!nearN || (sprayT -= dt) > 0) return;
+    const w = ctx.weather && ctx.weather.wind, mean = w ? w.speed : 0, g = w ? Math.max(mean, w.gust || mean) : 1, k = Math.max(0, Math.min(1, (pushU || mean) / g));
+    sprayT = 0.35 - 0.25 * k;
+    const e = nearEm[Math.floor(Math.random() * nearN)];
+    for (let j = 0; j < 4 && sp.n < SPRAY_N; j++) {
+      const i = sp.n++, a = (Math.random() - 0.5) * 3;
+      sp.x[i] = EM[e] - EM[e + 4] * a; sp.z[i] = EM[e + 2] + EM[e + 3] * a; sp.y[i] = EM[e + 1];
+      sp.vx[i] = -EM[e + 3] * (1 + 2 * Math.random()) + windU.x * mean * 0.12; sp.vz[i] = -EM[e + 4] * (1 + 2 * Math.random()) + windU.z * mean * 0.12;
+      sp.vy[i] = 3 + 3.5 * Math.random() * (0.5 + k); sp.age[i] = 0; sp.life[i] = 1.1 + 0.8 * Math.random();
+    }
+  }
+  function sprayFrame(dt) {   // (frame) the quads rise, blow downwind and fall, camera-facing; dead ones swapped out
+    if (!sprayIs) return; const q = ctx.camera.quaternion, w = ctx.weather && ctx.weather.wind, U = w ? w.speed : 0;
+    for (let i = 0; i < sp.n; i++) {
+      sp.age[i] += dt;
+      if (sp.age[i] >= sp.life[i]) { const j = --sp.n; sp.x[i] = sp.x[j]; sp.y[i] = sp.y[j]; sp.z[i] = sp.z[j]; sp.vx[i] = sp.vx[j]; sp.vy[i] = sp.vy[j]; sp.vz[i] = sp.vz[j]; sp.age[i] = sp.age[j]; sp.life[i] = sp.life[j]; i--; continue; }
+      sp.vx[i] += (windU.x * U * 0.3 - sp.vx[i]) * 0.8 * dt; sp.vz[i] += (windU.z * U * 0.3 - sp.vz[i]) * 0.8 * dt; sp.vy[i] -= 6 * dt;
+      sp.x[i] += sp.vx[i] * dt; sp.y[i] += sp.vy[i] * dt; sp.z[i] += sp.vz[i] * dt;
+      const f = sp.age[i] / sp.life[i], s = 0.9 + 3.2 * f, b = Math.sin(Math.PI * Math.min(1, f * 1.3)) * 0.38;
+      spP.set(sp.x[i], sp.y[i], sp.z[i]); spS.set(s, s * 0.8, 1); spM.compose(spP, q, spS); sprayMesh.setMatrixAt(i, spM); sprayMesh.setColorAt(i, spC.setRGB(b, b, b));
+    }
+    sprayMesh.count = sp.n; sprayMesh.instanceMatrix.needsUpdate = true; if (sprayMesh.instanceColor) sprayMesh.instanceColor.needsUpdate = true;
+  }
+  // the ferries' notice in the first ticket booth's window on the storm's day (one mesh, its own canvas: a draw near it)
+  const board = (() => {
+    const bt = DRESSING.items.find((i) => i.t === 'booth'); if (!bt || typeof document === 'undefined') return null;
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
+    g.fillStyle = '#f4f1e8'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#b3261e'; g.fillRect(0, 0, 256, 30);
+    g.fillStyle = '#ffffff'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center'; g.fillText('AVVISO · NOTICE', 128, 22);
+    g.fillStyle = '#1b252c'; g.font = 'bold 22px sans-serif'; g.fillText('CORSE SOPPRESSE', 128, 60); g.font = '16px sans-serif'; g.fillText('All sailings cancelled', 128, 84); g.fillText('mare forza 7-8 · sea force 7-8', 128, 108);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.55), new THREE.MeshBasicMaterial({ map: tex }));
+    const fx = Math.sin(bt.yaw), fz = Math.cos(bt.yaw); m.position.set(bt.x + fx * 0.93, bt.y + 1.5, bt.z + fz * 0.93); m.rotation.y = bt.yaw; m.layers.set(2);
+    m.userData.at = m.position.clone(); m.position.y -= 1000; scene.add(m); return m;
+  })();
+  let boardOn = false;
+  function boardStep() {   // up on mission 11's day; the islanders mostly indoors (the crowd's factor, storm_crowd_k)
+    const S = story.state, want = !!(S && S.m && S.m.id === 'm11');
+    if (want === boardOn) return; boardOn = want;
+    if (ctx.crowd && ctx.crowd.festival) ctx.crowd.festival(want ? pv('storm_crowd_k') : 1);
+    if (!board) return; if (want) { board.position.copy(board.userData.at); scene.add(board); } else scene.remove(board);
+  }
+
+  // ================= m11 fire: Cella 3 burning after m11_coldstore's choice =================
+  // The can by the heater caught in the scene; the room fills with smoke (its light dims through ROOM_DIM, the flames and
+  // the smoke are two instanced meshes of soft quads: two draws, only while the piece runs) on fire_clock. Out by the door
+  // or the ice hatch: 'ok', everyone on the quay (with saved_tonino alone, Tonino walks out behind Lena; Bebè took him
+  // otherwise). Too slow: 'slow', a retry: a fade and the checkpoint at the door inside. No injuries shown
+  const fireFx = fireQuads(SOFT);
+  for (const m of [fireFx.flames, fireFx.smoke]) { m.position.set(0, -1000, 0); scene.add(m); }   // compiled at start
+  const ton = { x: 0, z: 0, yaw: 0, moving: false };
+  const fire = {
+    lead: 0, teleports: true, R: null, hatchOut: null, tonino: false, settle: 0, litT: 0, t: 0,
+    make() { this.R = ctx.places.room('cella3'); const pl = ctx.places.get('cold_stores'); this.hatchOut = pl && pl.entries ? (pl.entries.find((e) => e.hatch) || {}).out : null; return createFire(this.R); },
+    ready() { return !!(ctx.interiors && ctx.places.room('cella3')) && (ctx.interior(L0) === 'cella3' || (onFoot(L0) && near(L0, 'cold_stores'))); },
+    begin(P, resumed) {
+      const S = story.state, tries = S.m && S.m.tries ? S.m.tries[P.ref] || 0 : 0;
+      this.tonino = story.flag('saved_tonino') && !story.flag('saved_ledgers'); this.settle = 0; this.litT = 0; this.t = 0;
+      ctx.cast.hide('bebe'); if (this.tonino) ctx.cast.ready('tonino'); else ctx.cast.hide('tonino');
+      const R = this.R, T = P.plan.tonino; ctx.places.toWorld(R, T.x, T.z, tmpW); ton.x = tmpW.x; ton.z = tmpW.z; ton.yaw = R.yaw + T.yaw;
+      for (const m of [fireFx.flames, fireFx.smoke]) { m.position.set(0, 0, 0); if (!m.parent) scene.add(m); }
+      if (ctx.interior(L0) === 'cella3' && !resumed && !tries) return;   // where the scene left her
+      fadeThen(() => {   // on the quay at the door for a few steps (the colliders streamed), then in at the door inside
+        freeLead(L0, 0); freeLead(L1, 1); stream(R.x, R.z);
+        const o = ctx.places.get('cold_stores').entries[0].out; putLead(L0, o.x, o.y + 0.02, o.z, o.yaw, 0); putLead(L1, o.x + 0.8, o.y + 0.02, o.z, o.yaw, 0);
+        this.settle = 4;
+      });
+    },
+    tick(dt, P) {
+      if (this.settle > 0) { if (--this.settle === 0) { const c = P.checkpoint; ctx.interiors.enter('cella3', 0, 0); ctx.interiors.put(c.x, c.z, c.yaw, 0); ton.x = L0.cur.x; ton.z = L0.cur.z; } return null; }
+      const inside = ctx.interior(L0) === 'cella3', busy = ctx.interiors.busy(); this.t += dt;
+      let exit = null;
+      if (!inside && !busy) { const h = this.hatchOut; exit = h && Math.hypot(L0.cur.x - h.x, L0.cur.z - h.z) < 4 ? 'hatch' : 'door'; }
+      if (this.tonino && inside) {   // Tonino a step behind her and to one side (out of the view behind her), at his pace
+        const y = L0.walker.state.yaw, gx = L0.cur.x - Math.sin(y) * 0.9 + Math.cos(y) * 0.7, gz = L0.cur.z - Math.cos(y) * 0.9 - Math.sin(y) * 0.7, dx = gx - ton.x, dz = gz - ton.z, d = Math.hypot(dx, dz), v = Math.min(d, 1.2 * dt);
+        ton.moving = d > 0.15; if (ton.moving) { ton.x += dx / d * v; ton.z += dz / d * v; ton.yaw = Math.atan2(dx, dz); }
+        ctx.cast.place('tonino', ton.x, ton.z, ton.yaw, ton.moving ? 'walk' : 'idle');
+        if ((this.litT -= dt) <= 0) { this.litT = 1; indoor('tonino', 'cella3'); }
+      }
+      return P.step(dt, busy ? null : exit);
+    },
+    frame(P) { if (!this.R) return; fireFx.update(this.R, P.plan.heater, P.k, this.t, ctx.camera); ROOM_DIM.value = P.dim(); },
+    end(o) {
+      ROOM_DIM.value = 1; for (const m of [fireFx.flames, fireFx.smoke]) if (m.parent) scene.remove(m);
+      indoor('tonino', null); ctx.cast.release('bebe');
+      if (o === 'ok') {   // on the quay: Nico out after her, Tonino beside them
+        const P = runner.piece, h = P && P.exit === 'hatch' ? this.hatchOut : ctx.places.get('cold_stores').entries[0].out;
+        if (ctx.interior(L1) === 'cella3') ctx.interiors.leave(1);
+        if (h) { stream(h.x, h.z); putLead(L1, h.x + 1.2, ctx.isl.height(h.x + 1.2, h.z + 0.8), h.z + 0.8, h.yaw, 0); if (this.tonino) { ctx.cast.place('tonino', h.x - 1.0, h.z + 1.1, h.yaw, 'idle'); toninoOut = ctx.simTime + 30; } }
+        return;
+      }
+      ctx.cast.release('tonino');
+    },
+    hud(P) { objective(P.k < 0.2 ? 'The can has caught: out of Cella 3' : 'Out of the smoke: the door or the ice hatch', time(P.left)); waypoint(ctx.interior(L0) === 'cella3' ? null : this.hatchOut); },
+  };
+  let toninoOut = 0;   // (Tonino stays on the quay after the fire a while, then the cast takes him back)
+
+  // ================= m12 procession: behind the Archangel and Assunta's chair down to the harbour =================
+  // The Archangel on his litter with its four bearers (m04's merged mesh) with Assunta's chair on two poles carried by
+  // her grandsons behind it, one merged mesh (a draw and its shadow, as m04's statue; in the scene only while the
+  // scene and the piece need it); Don Salvatore walks ahead, Teresa beside the chair, Assunta sits in it (the cast).
+  // The carry's route and stretches at procession pace, the fades between them; out of her place by proc_leave the
+  // procession waits for her. ctx.story.quiet() holds the police, fights and sprinting
+  const PROC_CAST = ['priest', 'teresa', 'assunta'], STRETCH_P = ['San Michele: off the abbey square', 'San Michele: down the Salita to the rest', 'San Michele: into the harbour piazza'];
+  const PL = procLayout(), pAt = { x: 0, y: 0, z: 0, yaw: 0 };
+  function procPlace(s, moving) {   // the litter's middle at s along the route, the chair and the cast behind and ahead
+    pathAt(route.path, s, pAt); const fx = Math.sin(pAt.yaw), fz = Math.cos(pAt.yaw), ll = pv('float_len') / 2 + 0.45;
+    const yF = ctx.isl.height(pAt.x + fx * ll, pAt.z + fz * ll), yB = ctx.isl.height(pAt.x - fx * PL.chairB, pAt.z - fz * PL.chairB), y0 = (yF * PL.chairB + yB * ll) / (ll + PL.chairB);
+    procMesh.position.set(pAt.x, y0, pAt.z); procMesh.rotation.set(Math.atan2(yB - yF, ll + PL.chairB), pAt.yaw, 0);
+    const pose = moving ? 'walk_slow' : 'idle';
+    ctx.cast.place('priest', pAt.x + fx * (ll + 1.6), pAt.z + fz * (ll + 1.6), pAt.yaw, pose);
+    ctx.cast.place('assunta', pAt.x - fx * PL.chair, pAt.z - fz * PL.chair, pAt.yaw, 'sit_idle');
+    ctx.cast.place('teresa', pAt.x - fx * PL.chair + fz * 0.95, pAt.z - fz * PL.chair - fx * 0.95, pAt.yaw, pose);
+  }
+  const groundY = (x, z) => { const sf = ctx.dressing && ctx.dressing.surfaceAt ? ctx.dressing.surfaceAt(x, z) : null; return sf !== null && sf !== undefined ? sf : ctx.isl.height(x, z); };
+  const proc = {
+    lead: 0, teleports: true, watchT: 0,
+    make() { if (!route) route = carryRoute(); return createProcession(route); },
+    ready: () => true,
+    put(P) { procPlace(P.s, false); const s = P.slot; stream(s.x, s.z); putLead(L0, s.x, groundY(s.x, s.z), s.z, s.yaw, 0); L0.prev = L0.walker.feet(); L0.cur = { ...L0.prev }; view(s.yaw); },
+    begin(P) { for (const id of PROC_CAST) ctx.cast.ready(id); this.watchT = 0; fadeThen(() => { freeLead(L0, 0); if (!procMesh.parent) scene.add(procMesh); this.put(P); }); },
+    tick(dt, P) {
+      if (P.cut) { fadeThen(() => { P.takeCut(); this.put(P); }); return null; }
+      const o = P.step(dt, L0.cur); procPlace(P.s, P.moving);
+      if (P.moving && (this.watchT -= dt) <= 0 && ctx.crowd && ctx.crowd.alarm) { this.watchT = pv('carry_watch_t'); ctx.crowd.alarm(pAt.x, pAt.z, pv('carry_watch_r'), pv('carry_watch_sev'), 'crash'); }
+      return o;
+    },
+    end() { if (procMesh.parent) scene.remove(procMesh); for (const id of PROC_CAST) ctx.cast.release(id); },
+    hud(P) {
+      if (P.phase === 'rest') objective('The rest at the foot of the Salita', time(P.rest));
+      else objective(P.held ? 'Back to your place behind Nonna Assunta: the procession waits' : STRETCH_P[P.i], `${Math.max(0, Math.round(P.left()))} m`);
+      if (P.held) waypoint(P.slot); else { wp.x = route.path.x[route.path.n - 1]; wp.z = route.path.z[route.path.n - 1]; waypoint(wp); }
+    },
+  };
+
+  // ================= m11 gale: Nico's boat out of the harbour and round the point to the Meltemi =================
+  // Nico at the helm of his Concetta from the old jetty (a retry: from the harbour mouth), Lena aboard (stowed, she talks
+  // 'o Russo in); the Meltemi on a pilot drifting at gale_drift toward the rocks off Punta Est, holding gale_hold off
+  // them; the sea is the storm's (the rides read ctx.weather.sea). At her bow: 'ok', the leads ashore on the rocks by the
+  // cave with both boats in the mouth (m11_cliffs plays there); capsized or aground: 'capsized' (a retry)
+  const bowAt = { x: 0, z: 0 };
+  const gale = {
+    lead: 1, teleports: true, R: null, M: null, plan: null, settle: 0,
+    make() { this.plan = galePlan(DRESSING); return createGale(this.plan); },
+    ready: () => true,
+    begin(P, resumed) {
+      const S = story.state, tries = S.m && S.m.tries ? S.m.tries[P.ref] || 0 : 0, pl = this.plan, a = tries || resumed ? pl.mouth : pl.start;
+      this.R = rideNamed(NICO_BOAT) || rideNamed('San Gennaro'); this.M = rideNamed(MELTEMI); this.settle = 0.6; home(this.R);
+      fadeThen(() => {
+        const R = this.R, M = this.M;
+        offBoat(L0); offBoat(L1); freeLead(L0, 0); freeLead(L1, 1); stream(a.x, a.z);
+        if (M) { unpilot(M); placeRide(M, pl.mel.x, pl.mel.z, pl.melYaw); ctx.pilot(M, { route: [[pl.mel.x, pl.mel.z], [pl.hold.x, pl.hold.z]], speed: pv('gale_drift') }); }
+        if (R) { unpilot(R); placeRide(R, a.x, a.z, a.yaw); }
+        stow(L0, true); L0.walker.place(a.x, 2, a.z, 0);
+        if (R) ctx.mount(L1, { ride: R });
+        view(Math.PI / 2 + a.yaw);
+      });
+    },
+    tick(dt, P) {
+      const R = this.R, M = this.M; if (!R) return 'ok';
+      if (this.settle > 0) { this.settle -= dt; R.event = 0; follow(L0, R); return null; }
+      let hit = onShoal(R); if (R.event) { hit = hit || boatHit(R.event, R.eventSpeed); R.event = 0; }
+      follow(L0, R);
+      if (M) { const h = (M.spec.L || 8) / 2; bowAt.x = M.pos.x + Math.cos(M.sim.yaw) * h; bowAt.z = M.pos.z - Math.sin(M.sim.yaw) * h; } else { bowAt.x = this.plan.hold.x; bowAt.z = this.plan.hold.z; }
+      return P.step(dt, L1.ride === R ? R.pos : L1.cur, bowAt, hit);
+    },
+    end(o) {
+      const R = this.R, C = ctx.places.get('punta_est_cave');
+      if (o === 'ok' && C) {   // both boats in the cave's mouth, the leads ashore on its rocks (as m07's run to the cave)
+        const tx = -C.out.z, tz = C.out.x, sd = (C.stand.x - C.face.x) * tx + (C.stand.z - C.face.z) * tz > 0 ? 1 : -1;
+        fadeThen(() => { meltemiAtMouth(this.M); landAt('punta_est_cave', R, C.x + tx * sd * 12, C.z + tz * sd * 12, Math.atan2(-C.out.z, C.out.x), C); });
+        return;
+      }
+      if (this.M) unpilot(this.M);   // (a retry places her again)
+    },
+    hud(P) { objective(P.d < 150 ? "Alongside the Meltemi's bow" : 'Out of the harbour and round the point to the Meltemi', Math.round(P.d / 10) * 10 + ' m'); waypoint(bowAt.x ? bowAt : this.plan.mel); },
+  };
+  let cliffsBack = false;   // after m11_cliffs: back to the old jetty (a fade), the boats at their moorings
+
   const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail, cold_store: cold, escape, tail_tonino: tailT, record, lane_fight: fightM5, breakwater_fight: fightM9, search, delivery_drive: delivery, grove,
-    to_cave: toCave, boat_chase: chaseB, ferry_race: ferryRace, port_check: portCheck };
+    to_cave: toCave, boat_chase: chaseB, ferry_race: ferryRace, port_check: portCheck, storm_roads: storm, fire, gale, procession: proc };
   const runner = createRunner(Object.fromEntries(Object.entries(HANDLERS).map(([k, h]) => [k, () => h.make()])));
   let H = null, ref = null, done = null, offered = null, offeredT = -1, waitUntil = null, waitNext = false;
   // in the stealth pieces a lead keeping still crouches (leads.js plays lead.piecePose in place of idle)
@@ -1269,7 +1569,7 @@ export function create(ctx) {
   };
   // (review shots and probes) a lead put at x, z facing yaw with the world streamed there first; the running piece ended
   ctx.expose({ goto(x, z, yaw = 0, i = ctx.active) { const L = leads[i]; freeLead(L, i); stream(x, z); const sf = ctx.dressing && ctx.dressing.surfaceAt ? ctx.dressing.surfaceAt(x, z) : null; putLead(L, x, sf !== null && sf !== undefined ? sf : ctx.isl.height(x, z), z, yaw, 0); if (i === ctx.active) view(yaw); },
-    pieceEnd(o) { if (H) finish(o); }, sceneCast: (id) => ({ pov: SCENES[id].pov, cast: SCENES[id].cast, at: story.placeOf(SCENES[id].where && SCENES[id].where.feature) }), get sagra() { return { day: sagraDay, fest: sagraFest, parade: paradeOn, own: paradeOwn.length, staged: stagedId }; } });
+    pieceEnd(o) { if (H) finish(o); }, face(yaw) { ctx.cam.yaw = yaw; }, placeRide(name, x, z, yaw) { const R = rideNamed(name); if (R) placeRide(R, x, z, yaw); return !!R; }, sceneCast: (id) => ({ pov: SCENES[id].pov, cast: SCENES[id].cast, at: story.placeOf(SCENES[id].where && SCENES[id].where.feature) }), get spray() { return { on: sprayIs, n: sp.n, near: nearN, em: EM.length / 5, board: boardOn }; }, get sagra() { return { day: sagraDay, fest: sagraFest, parade: paradeOn, own: paradeOwn.length, staged: stagedId }; } });
   ctx.expose({ setpieces: ctx.setpieces, get piece() { return runner.piece; }, get floatMesh() { return floatMesh; }, get statueMesh() { return statueMesh; },
     // (probes) the escape's way: the scooters' route, or the boat's start, the harbour mouth and the RHIB
     get escapeFell() { return escape.fell || null; },
@@ -1294,8 +1594,23 @@ export function create(ctx) {
     if (demo === 'search') h = SCENES.m05_hideout.when.hours[0];
     if (demo === 'ferry_race') h = SCENES.m08_call.when.hours[1];
     if (h !== null) ctx.clock = h * 60;
+    if (demo === 'storm_roads') { const B = ctx.places.get('ticket_booths'), C = ctx.places.get('cold_stores'), st = B.stand; freeLead(L0, 0); stream(st.x, st.z); putLead(L0, st.x, groundY(st.x, st.z), st.z, Math.atan2(C.x - st.x, C.z - st.z), 0); view(Math.atan2(C.x - st.x, C.z - st.z)); }   // (at the booths, where it begins)
     if (HANDLERS[demo].teleports && !H) start(demo, p.ref);   // straight to its checkpoint (the tail waits for Nico on a scooter)
     demo = null;
+  }
+
+  // a scene beat on another date (m12's epilogue on Christmas Eve): the calendar jumps there with a fade, the clock to the
+  // scene's first hour
+  let dateT = 0;
+  function dateStep(dt) {
+    if ((dateT -= dt) > 0 || H || fading() || !ctx.calendar || !ctx.calendar.set) return; dateT = 0.5;
+    if (ctx.dialogue && ctx.dialogue.active && ctx.dialogue.active()) return;
+    for (const p of story.pending()) {
+      const b = p.beat, d = b.date && STORY_DATES[b.date]; if (!d) continue;
+      const c = ctx.calendar; if (c.y === d[0] && c.m === d[1] && c.d === d[2]) return;
+      const s = b.scene && SCENES[b.scene], h = s && s.when && s.when.hours ? s.when.hours[0] : null;
+      fadeThen(() => { c.set(d[0], d[1], d[2]); if (h !== null) ctx.clock = h * 60; }); return;
+    }
   }
 
   // Z: skip the clock to what the objective waits for (a fade, then the time)
@@ -1307,10 +1622,13 @@ export function create(ctx) {
 
   return {
     step(dt) {
-      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); scene.remove(coolBox); if (!ferryOn) scene.remove(ferryMesh); if (!paradeOn) scene.remove(finMesh); statueOn = false; } }
+      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); scene.remove(coolBox); if (!ferryOn) scene.remove(ferryMesh); if (!paradeOn) scene.remove(finMesh); statueOn = false;
+        if (!sprayIs) scene.remove(sprayMesh); if (H !== fire) { scene.remove(fireFx.flames); scene.remove(fireFx.smoke); } if (H !== proc && stagedId !== 'm12_procession') scene.remove(procMesh); if (board && !boardOn) scene.remove(board); } }
       if (cutLead >= 0 && !H && fadeT <= 0) { const k = cutLead; cutLead = -1; fadeThen(() => { ctx.active = k; ctx.cam.init = false; }); }
       if (demo && ctx.frames > 30) runDemo();
-      statueStep(); meltemiStep(dt); ferryStep(dt); sagraStep(); stagingStep(dt);
+      statueStep(); meltemiStep(dt); ferryStep(dt); sagraStep(); stagingStep(dt); boardStep(); sprayStep(dt); dateStep(dt);
+      if (toninoOut && ctx.simTime > toninoOut) { toninoOut = 0; ctx.cast.release('tonino'); }
+      if (cliffsBack && !H && !fading()) { cliffsBack = false; const C = ctx.places.get('punta_est_cave'), p = ctx.player(); if (C && Math.hypot(p.x - C.x, p.z - C.z) < 400) fadeThen(() => { const R = rideNamed(NICO_BOAT); if (R) { unpilot(R); sendHome(R); } const M = rideNamed(MELTEMI); if (M) unpilot(M); landAt('old_jetty', null); }); }
       if (fadeOff && !H && vanCar) { const p = vanCar.cur.p, c = ctx.camera.position; if (Math.hypot(p.x - c.x, p.z - c.z) > 150) { fadeOff = false; vanPlace(vanCar, escape.vanAt.x, escape.vanAt.z, Math.atan2(-escape.vanDir.z, escape.vanDir.x), false); } }
       if (!H && !fading()) return;   // nothing per step when no piece runs (the statue's and the van's checks aside)
       fadeStep(dt);
@@ -1323,6 +1641,7 @@ export function create(ctx) {
     hud() {
       if (!ctx.ui) return;
       if (H) { waitUntil = null; H.hud(runner.piece); return; }
+      if (story.state && !story.state.m && story.flag('m12_done')) { waitUntil = null; objective('The story is told. The island is yours.', ''); waypoint(null); return; }   // the end: free in the world
       waitUntil = null;
       if (offered && ctx.simTime - offeredT < 0.6) { const h = HANDLERS[offered.stub]; if (h && h.wait && h.wait()) return; }
       // a scene beat that waits for its hour (m02's collision)
@@ -1337,6 +1656,8 @@ export function create(ctx) {
         return;
       }
     },
+    physics(dt) { windPush(dt); },
+    frame(dt) { sprayFrame(dt); if (H && H.frame && runner.piece) H.frame(runner.piece); },
     stats: () => ({ piece: H && runner.piece ? runner.piece.name : '-' }),
     save: () => ({ setpieces: runner.save() }),
     load(data) { if (H) finish('abort'); runner.load(data.setpieces || null); },

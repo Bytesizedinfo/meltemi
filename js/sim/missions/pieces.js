@@ -1,4 +1,4 @@
-// Set pieces of missions 1 to 9 (docs/story-bible.md section 4): the pure rules that the game's runner
+// Set pieces of missions 1 to 12 (docs/story-bible.md section 4): the pure rules that the game's runner
 // (js/game/systems/setpieces.js) drives with the real world and the Node bot (js/test/tests_pieces.js) with scripted
 // players. No DOM, no three.js; nothing is allocated per step once a piece is made.
 //   PIECES                       stub name -> kind: the stubs that have a set piece (the other missions' stubs are still skipped)
@@ -47,12 +47,20 @@
 //   sagraOn(mission), sagraEvening(mission, clockMin), sagraCrowdK()   m09: the Sagra dressing's day, the crowd's festival evening
 //   createBreakwaterFight()      m09 breakwater_fight: the lane fight's rule; lost: phase 'soak' (the climb out of the
 //                                harbour, bw_soak) before 'lost'. paradeRow(stage, n): the finalists' spots on the stage
+//   createStormRoads(goal)       m11 storm_roads: step(dt, at, mean, gust) -> 'ok' | null (no fail); gustAt(t, mean, gust),
+//                                walkDrift(U) (a walker's drift downwind), carSideForce(Ucross) (N across a car)
+//   createFire(room)             m11 fire: Cella 3 on fire_clock, out by the door or the hatch. step(dt, exit) -> 'ok' |
+//                                'slow' | null; firePlan(room) (the heater, Tonino's crate, Bebe)
+//   createGale(plan)             m11 gale: step(dt, at, bow, hit) -> 'ok' | 'capsized' | null; galePlan(D) (the way from the
+//                                old jetty, the harbour mouth, the Meltemi's drift toward the rocks)
+//   createProcession(route)      m12 procession: the carry's stretches with Lena behind the litter and the chair; out of her
+//                                place by proc_leave it waits. step(dt, lena) -> 'ok' | null; procLayout()
 //   carryRoute(), chasePath(steps), tailRoute(stop)   routes from the island's roads and the dressing's cliff stair
 //   makePath(pts), pathAt(path, s, out)               a polyline by distance along it (out: x, y, z, yaw)
 //   lunchOpen(clockMin), lunchHours(), missionHour(M), waitHour(beat), sceneWait(beat, clockMin), tailHour(y, m, d)
 //   createRunner(makers)         one piece at a time: start(name, ref, arg), step(dt, ...), stop(), save(), load(d), resume
 // Room-local frames are js/sim/world/places.js's: x across, z toward the front wall, yaw a turn from +z.
-import { register, S, C, pv } from '../params.js';
+import { register, S, C, K, pv } from '../params.js';
 import { distShare } from '../police/knowledge.js';
 import { sunTimes, dayOfYear, utcOffset } from '../sun.js';
 import { ISLAND } from '../../../data/island.js';
@@ -60,6 +68,7 @@ import { SCENES } from '../../../data/dialogue/index.js';
 import { FEATURES } from '../../../data/dialogue/state.js';
 import '../world/dressing.js';   // ferry_size, dr_fauno (the car ferry of m08)
 import { Boat } from '../boat.js';   // (and yamaha_f40, morace_park)
+import '../weather.js';            // wx_bft, metoffice_beaufort (the storm's wind, m11)
 
 register({
   wiki_fov: { t: 'Wikipedia, Field of view: the human visual field is a little over 210 degrees across, of which binocular vision covers 114 degrees', u: 'https://en.wikipedia.org/wiki/Field_of_view' },
@@ -899,6 +908,145 @@ export function paradeRow(stage, n = 10) {
   return out;
 }
 
+// ---- m11 and m12: the storm roads, the fire in Cella 3, the gale off Punta Est, the September procession ----
+register({
+  wiki_air: { t: 'Wikipedia, Density of air: 1.225 kg/m3 for dry air at sea level and 15 C (the International Standard Atmosphere)', u: 'https://en.wikipedia.org/wiki/Density_of_air' },
+  wiki_gust: { t: 'Wikipedia, Wind gust: a brief increase in the speed of the wind, usually lasting less than 20 seconds', u: 'https://en.wikipedia.org/wiki/Wind_gust' },
+  wiki_cd: { t: 'Wikipedia, Drag coefficient: typical coefficients of bluff bodies (a person upright about 1.0-1.3, a flat plate across the flow about 1.2)', u: 'https://en.wikipedia.org/wiki/Drag_coefficient' },
+}, {
+  air_rho: K(1.225, 'kg/m3', 'wiki_air', 'dry air at sea level and 15 C'),
+  gust_len: C(4, 's', 'wiki_gust', 'ESTIMATE: how long one gust on the open quay lasts (its rise and fall), well under the source\'s 20 s', [2, 10]),
+  gust_gap: C(11, 's', 'wiki_gust', 'ESTIMATE: from one gust to the next (each one shifted by up to two thirds of the lull so they do not beat)', [5, 30]),
+  gust_walk_u0: C(13.9, 'm/s', 'metoffice_beaufort', 'ESTIMATE: the wind at which a walker starts to be pushed off her line: force 7, whose signs on land are "inconvenience felt when walking against the wind"', [10, 15]),
+  gust_walk_v: C(0.45, 'm/s', 'metoffice_beaufort', 'ESTIMATE: a walker\'s sideways drift at the top of force 8 (20.8 m/s, "generally impedes progress"); above gust_walk_u0 it grows with the dynamic pressure', [0.2, 1.0]),
+  gust_car_cda: C(5, 'm2', 'wiki_cd', 'ESTIMATE: the side drag area of a small car: a bluff side (a coefficient about 1) of 4-6 m2', [3, 7]),
+  gust_lee: C(30, 'm', 'meltemi_bible', 'ESTIMATE (design): a building within this upwind keeps the gusts off a walker or a car (the lee); the open quay has none', [15, 60]),
+  storm_crowd_k: C(0.3, '', 'metoffice_beaufort', 'ESTIMATE: the share of islanders still out on the day of the gale, on top of the share the rain keeps in (wx_walk): force 8 "generally impedes progress", the ferries are off and the shops half shut', [0.1, 0.6]),
+  spray_r: C(70, 'm', 'meltemi_bible', 'ESTIMATE (design): spray is drawn over the quay edges within this of the camera', [40, 120]),
+  fire_clock: C(30, 's', 'meltemi_bible', 'ESTIMATE (design, the story bible: the threat is fire): from the can catching to the heat and smoke filling Cella 3, a small insulated store', [15, 60]),
+  fire_dim: C(0.35, '', 'meltemi_bible', 'ESTIMATE (design): the share of the room\'s light left when the smoke is thickest (it hides the tubes under the ceiling)', [0.2, 0.6]),
+  proc_gap: C(2.0, 'm', 'hall1966', 'ESTIMATE: Lena walks this far behind Assunta\'s chair (social distance, people walking together)', [1.2, 3.6]),
+  proc_leave: C(6, 'm', 'meltemi_bible', 'ESTIMATE (design): farther than this from her place behind the chair (run ahead, off the route or fallen back) the procession waits for her', [3, 12]),
+  chair_gap: C(1.0, 'm', 'meltemi_bible', 'ESTIMATE (design): Assunta\'s chair, carried on two poles, follows the litter\'s back bearers at this gap', [0.6, 2]),
+  gale_off: C(260, 'm', 'meltemi_bible', 'ESTIMATE (design): the Meltemi is this far off the rocks of Punta Est when Nico sets out', [150, 400]),
+  gale_drift: C(0.4, 'm/s', 'meltemi_bible', 'ESTIMATE: her drift toward the rocks in the gale, her engine barely holding her (about 0.8 kn, under 3 % of the wind)', [0.2, 0.8]),
+  gale_hold: C(70, 'm', 'meltemi_bible', 'ESTIMATE (design): she holds this far off the rocks (her anchor bites)', [40, 120]),
+  gale_reach: C(18, 'm', 'meltemi_bible', 'ESTIMATE (design): at her bow: the hold-off a helmsman keeps from a boat in a big sea (a chase pilot\'s gap), within a hail and outside a collision', [10, 30]),
+});
+const frac01 = (k) => { const s = Math.sin(k * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+// the wind on the open quay t seconds into the piece: the weather's mean with a gust of gust_len about every gust_gap,
+// rising and falling as a sine squared to the weather's gust speed (m/s)
+export function gustAt(t, mean, gust) {
+  const g = pv('gust_gap'), L = pv('gust_len'), k = Math.floor(t / g), t0 = k * g + frac01(k) * Math.max(0, g - L) * 0.67, u = (t - t0) / L;
+  return mean + Math.max(0, gust - mean) * (u > 0 && u < 1 ? Math.sin(Math.PI * u) ** 2 : 0);
+}
+// a walker's drift downwind in a wind U (m/s): nothing to gust_walk_u0, gust_walk_v at the top of force 8, in between
+// with the dynamic pressure (U squared)
+export function walkDrift(U) { const u0 = pv('gust_walk_u0'), top = pv('wx_bft')[2]; return pv('gust_walk_v') * Math.max(0, U * U - u0 * u0) / (top * top - u0 * u0); }
+// the wind's push across a car (N) from the wind's component across it (m/s): 1/2 rho CdA U^2
+export const carSideForce = (Ucross) => 0.5 * pv('air_rho') * pv('gust_car_cda') * Ucross * Math.abs(Ucross);
+
+// ---- m11 storm_roads: Lena from the ticket booths to the cold stores in the gale, on foot or by car; no fail.
+// step(dt, at { x, z }, mean, gust) -> 'ok' (at the cold stores) | null; U the wind of this moment, gusting while above
+// the middle of mean and gust ----
+export function createStormRoads(goal) {
+  const st = {
+    goal, checkpoint: null, t: 0, d: Infinity, U: 0, gusting: false,
+    step(dt, at, mean, gust) {
+      st.t += dt; st.U = gustAt(st.t, mean, gust); st.gusting = st.U > (mean + gust) / 2;
+      st.d = Math.hypot(at.x - goal.x, at.z - goal.z);
+      return st.d < pv('story_arrive') ? 'ok' : null;
+    },
+  };
+  return st;
+}
+
+// ---- m11 fire: Cella 3 burning from the heater by the front door after m11_coldstore; out by the door or the ice hatch
+// within fire_clock; too slow: 'slow' (a retry: the checkpoint is the door inside). Room-local frames (places.js) ----
+export function firePlan(R) {
+  const p = coldPlan(R), front = R.doors.find((d) => !d.hatch) || R.doors[0], inw = front.z < 0 ? 1 : -1;
+  const shelf = R.kit.find((k) => k.k === 'shelf') || { x: 1 }, side = shelf.x > 0 ? -1 : 1;
+  const crate = R.kit.filter((k) => k.k === 'crate' && k.col).sort((a, b) => Math.abs(a.z - p.hatch.z) - Math.abs(b.z - p.hatch.z)).pop() || { x: -side * 1.9, z: 0, w: 0.6 };
+  return {
+    door: p.door, hatch: p.hatch, heater: { x: side * (R.w / 2 - 0.45), z: front.z + inw * 0.75 },
+    tonino: { x: crate.x - Math.sign(crate.x || 1) * (crate.w / 2 + 0.35), z: crate.z, yaw: inw > 0 ? Math.PI : 0 },     // on a crate by the stacks, facing the door
+    bebe: { x: side * (R.w / 2 - 1.1), z: front.z + inw * 1.25, yaw: Math.atan2(side, 0) },                              // by the heater, the can
+  };
+}
+// step(dt real s, exit 'door' | 'hatch' | null) -> 'ok' | 'slow' | null; k 0..1: how far the fire has grown
+export function createFire(R) {
+  const plan = firePlan(R);
+  const st = {
+    plan, checkpoint: plan.door, t: 0, left: pv('fire_clock'), k: 0, exit: null,
+    step(dt, exit) {
+      if (exit) { st.exit = exit; return 'ok'; }
+      st.t += dt; st.left = Math.max(0, pv('fire_clock') - st.t); st.k = Math.min(1, st.t / pv('fire_clock'));
+      return st.left <= 0 ? 'slow' : null;
+    },
+    dim: () => 1 - (1 - pv('fire_dim')) * st.k,   // the room's light under the smoke
+  };
+  return st;
+}
+
+// ---- m12 procession: Lena behind the Archangel's litter and Assunta's chair from the abbey square down to the harbour
+// piazza at procession pace (the carry's route, stretches, rest and fades); farther than proc_leave from her place the
+// procession waits for her. step(dt, lena { x, z }) -> 'ok' | null; slot: her place; held: waiting for her ----
+// the procession's order along the way behind the litter's middle (m): the chair's front bearer, the chair, its back
+// bearer, Lena
+export function procLayout() {
+  const f = pv('float_len') / 2 + 0.45 + pv('chair_gap');
+  return { chairF: f, chair: f + 0.8, chairB: f + 1.6, lena: f + 1.6 + pv('proc_gap') };
+}
+export function createProcession(route) {
+  const C = createCarry(route), at = { x: 0, y: 0, z: 0, yaw: 0 }, back = procLayout().lena;
+  const st = {
+    path: route.path, carry: C, at, slot: { x: 0, z: 0, yaw: 0 }, held: false, off: 0, cut: false, phase: 'walk', moving: false, checkpoint: { s: 0 },
+    get s() { return C.s; }, get i() { return C.i; }, get rest() { return C.rest; }, left: () => C.left(),
+    place() {   // her place: back along the way from the litter's middle (before the way's start, straight back from it)
+      const sl = st.slot, b = C.s - back;
+      if (b >= 0) { pathAt(route.path, b, at); sl.x = at.x; sl.z = at.z; sl.yaw = at.yaw; }
+      else { pathAt(route.path, 0, at); sl.x = at.x + Math.sin(at.yaw) * b; sl.z = at.z + Math.cos(at.yaw) * b; sl.yaw = at.yaw; }
+      pathAt(route.path, C.s, at); return sl;
+    },
+    step(dt, L) {
+      st.place(); st.off = Math.hypot(L.x - st.slot.x, L.z - st.slot.z);
+      st.held = C.phase === 'walk' && !C.cut && st.off > pv('proc_leave');
+      const o = C.step(dt, !st.held); st.cut = C.cut; st.phase = C.phase; st.moving = C.moving;
+      return o;
+    },
+    takeCut() { C.takeCut(); st.cut = C.cut; st.phase = C.phase; st.place(); },
+  };
+  st.place();
+  return st;
+}
+
+// ---- m11 gale: Nico's boat from the old jetty out through the harbour mouth and round the north-east coast to the
+// Meltemi drifting toward the rocks off Punta Est (on a pilot at gale_drift, holding gale_hold off them). At her bow
+// (gale_reach): 'ok'; capsized or aground: 'capsized', and the retry starts at the harbour mouth ----
+export function galePlan(D) {
+  const S = boatStations(D), j = D.decks.find((d) => d.kind === 'jetty'), c = D.places.punta_est_cave, f = c.face, o = c.out;
+  const ex = j.x + j.ux * j.L, ez = j.z + j.uz * j.L, nx = -j.uz, nz = j.ux, s = j.W / 2 + 3;
+  const start = { x: ex + nx * s - j.ux * 6, z: ez + nz * s - j.uz * 6 }, out = { x: ex + nx * s + j.ux * 18, z: ez + nz * s + j.uz * 18 };
+  const mel = { x: f.x + o.x * pv('gale_off'), z: f.z + o.z * pv('gale_off') }, hold = { x: f.x + o.x * pv('gale_hold'), z: f.z + o.z * pv('gale_hold') };
+  const sea = CAVE_WAY.slice(1, CAVE_WAY.length - 1);   // (round the north-east coast; the cave's own last leg is not the way)
+  const way = [[start.x, start.z], [out.x, out.z], [S.mouth.x, S.mouth.z], ...sea, [mel.x, mel.z]];
+  const yaw = (a, b) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);   // (a boat heads along (cos, -sin))
+  return { way, start: { ...start, yaw: yaw(way[0], way[1]) }, mouth: { x: S.mouth.x, z: S.mouth.z, yaw: yaw(way[2], way[3]) }, mel, hold, melYaw: yaw([mel.x, mel.z], [hold.x, hold.z]) };
+}
+// step(dt, at { x, z } (Nico's boat), bow { x, z } (the Meltemi's), hit) -> 'ok' | 'capsized' | null
+export function createGale(plan) {
+  const st = {
+    plan, checkpoint: plan.mouth, t: 0, d: Infinity, why: null,
+    step(dt, at, bow, hit) {
+      st.t += dt; if (hit) { st.why = 'capsized'; return 'capsized'; }
+      st.d = Math.hypot(at.x - bow.x, at.z - bow.z);
+      return st.d < pv('gale_reach') ? 'ok' : null;
+    },
+  };
+  return st;
+}
+Object.assign(PIECES, { storm_roads: 'storm', fire: 'fire', gale: 'gale', procession: 'procession' });
+
 // ---- the mission clock ----
 // a mission's first hour: the earliest start of its scenes on its own date (an hour earlier than its first scene's is
 // the next morning's: m09 runs from 20:00 past midnight, m10 ends at 06:00 the next day)
@@ -914,8 +1062,11 @@ export function missionHour(M) {
   return Number.isFinite(h) ? h : null;
 }
 // scenes that wait for their hour (m02: the collision fires at 19:30 when both halves are done; m09: the parade at 21:30,
-// the back step after the crown; m10: the offer at Teresa's at five, the tellings at nine, the bar at six next morning)
-export const WAIT_SCENES = new Set(['m02_collide', 'm09_parade', 'm09_marisa_kiss', 'm10_offer_lena', 'm10_tell_nico', 'm10_tell_lena', 'm10_marisa']);
+// the back step after the crown; m10: the offer at Teresa's at five, the tellings at nine, the bar at six next morning;
+// m11: Valli in the shelter at two, the jetty at dawn; m12: Tano's at half past twelve, the jetty at seven, the mole at
+// eight, the bar at six next morning, the epilogue on Christmas Eve after its date's jump)
+export const WAIT_SCENES = new Set(['m02_collide', 'm09_parade', 'm09_marisa_kiss', 'm10_offer_lena', 'm10_tell_nico', 'm10_tell_lena', 'm10_marisa',
+  'm11_valli', 'm11_decide', 'm12_expose', 'm12_takeover', 'm12_jetty', 'm12_davide', 'm12_marisa', 'm12_epilogue']);
 export function waitHour(beat) {
   if (!beat || !beat.scene || !WAIT_SCENES.has(beat.scene)) return null;
   const s = SCENES[beat.scene]; return s && s.when && s.when.hours ? s.when.hours[0] : null;

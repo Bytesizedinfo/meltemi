@@ -331,7 +331,7 @@ export async function create(ctx) {
     if (L.car || L.ride) return;
     const me = LEAD_ID[ctx.active], list = S.pending();
     for (let i = 0; i < list.length; i++) {
-      const p = list[i], b = p.beat; if (!b.scene) continue; const s = sceneOf(b.scene); if (s.pov !== me) continue;
+      const p = list[i], b = p.beat; if (!b.scene || (ctx.setpieces && ctx.setpieces.holds(b))) continue; const s = sceneOf(b.scene); if (s.pov !== me) continue;
       let people = 0; for (const w of s.cast) if (w !== me && AV[w] && LEAD_IX[w] === undefined) people++;
       if (people && !s.walk) continue;   // someone to talk to: T
       const f = b.at || (s.where && s.where.feature), at = f && S.placeOf(f);

@@ -1,4 +1,4 @@
-// Set-piece tests (js/sim/missions/pieces.js): each rule (the view cone, the line of sight past shelves and desks, the
+// Set-piece tests (js/sim/missions/pieces.js, missions 1 to 12): each rule (the view cone, the line of sight past shelves and desks, the
 // fill time, the chase's catch and restart, the tail's band, the carry's pace; m05/m06: the lane fight with the real fight
 // model, the search with the real police model, the delivery's deadline, the grove's blockers and looks), a Node bot that plays m01 and m02
 // through the engine with the real piece rules to both outcomes of each piece, and save and load in the middle of a
@@ -17,7 +17,9 @@ import { PIECES, boxesOf, inCone, clearLine, sees, fillStep, createArchive, crea
   tailRoute, makePath, pathAt, lunchOpen, missionHour, waitHour, tailHour, createRunner, createColdStore, createEscape, boatStations, scooterRoute, boatHit,
   toninoRoute, createTailFoot, meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove,
   caveRoute, createToCave, chaseRoute, chaseStart, meltemiPace, meltemiDies, createBoatChase, ferryLift, createFerryRace, ferryRoute, ferryPlan, ferryAt, createPortCheck, topSpeed,
-  sagraOn, sagraEvening, sagraCrowdK, createBreakwaterFight, paradeRow, sceneWait } from '../sim/missions/pieces.js';
+  sagraOn, sagraEvening, sagraCrowdK, createBreakwaterFight, paradeRow, sceneWait, createStormRoads, gustAt, walkDrift, carSideForce, createFire, firePlan, createProcession, procLayout,
+  createGale, galePlan } from '../sim/missions/pieces.js';
+import { PRESETS, windDir } from '../sim/weather.js';
 import { surfaceAt } from '../sim/world/dressing.js';
 import '../sim/dialogue.js';            // talk_reach
 import { Boat, boatSpec } from '../sim/boat.js';
@@ -343,6 +345,10 @@ function stubHook(want, seen, choose = null) {
     else if (k === 'boat_chase') r = playBoatChase(w === 'bad' ? 'crash' : w === 'lost' ? 'slow' : 'good', S.flags.m07_with_davide ? 'rhib' : 'gozzo');
     else if (k === 'ferry_race') r = playFerry(w === 'missed' ? 2.5 : 9, !!S.flags.m08_ramp_delayed);
     else if (k === 'port_check') r = playPortCheck(w);
+    else if (k === 'storm_roads') r = playStorm();
+    else if (k === 'fire') r = playFire(w === 'slow' ? 'slow' : S.flags.saved_ledgers ? 'hatch' : 'door');
+    else if (k === 'gale') r = w === 'bad' ? playGale('capsize') : playGale('good', tries > 0);
+    else if (k === 'procession') r = playProcession(w === 'leave' ? 'leave' : 'good');
     else return Object.keys(b.out).find((x) => b.out[x] !== 'retry');
     (seen[k] = seen[k] || []).push(r.o);
     return r.o;
@@ -419,7 +425,79 @@ function m0708Chooser(pick) {
   return (e, r, S) => { for (const k of pick) { const o = e.options.find((x) => RE[k].test(x.text)); if (o) return o.pos; } return base(e, r, S); };
 }
 
-const ALL_PARAMS = ['sp_cone', 'sp_eye_h', 'sp_body_h', 'sp_low_h', 'sp_fill', 'sp_drain', 'archive_wait', 'archive_look', 'lunch_hours', 'lunch_first', 'lunch_gap', 'lunch_look', 'lunch_cue',
+// ---- missions 11 and 12: the storm's wind, the fire in Cella 3, the gale off Punta Est, the procession ----
+const STORM = PRESETS.storm(), WIND = windDir(STORM.from), WU = { x: Math.cos(WIND), z: Math.sin(WIND) };
+const BOOTHS = DRESSING.places.ticket_booths, COLDS = DRESSING.places.cold_stores;
+// storm_roads on foot from the ticket booths to the cold stores at the women's walking speed along the promenade, pushed
+// downwind by the gusts and walking back to her line
+function playStorm() {
+  const prom = DRESSING.paths.find((p) => p.kind === 'promenade').pts, P = createStormRoads(COLDS), L = { x: BOOTHS.x, z: BOOTHS.z };
+  const way = [[BOOTHS.x, BOOTHS.z], ...prom.filter((q) => q.x > BOOTHS.x && q.x < COLDS.x).map((q) => [q.x, q.z]), [COLDS.x, COLDS.z]], path = makePath(way), at = { x: 0, y: 0, z: 0, yaw: 0 };
+  let s = 0, worst = 0, drift = 0;
+  for (let t = 0; t < 600; t += DT) {
+    s = Math.min(path.L, s + pv('walk_speed_f') * DT); pathAt(path, s, at);
+    drift += walkDrift(P.U) * DT; drift *= Math.exp(-DT / 2);   // pushed off, and back to her line within a couple of seconds
+    L.x = at.x + WU.x * drift; L.z = at.z + WU.z * drift; worst = Math.max(worst, drift);
+    const o = P.step(DT, L, STORM.wind, STORM.gust); if (o) return { o, t: +t.toFixed(1), wayM: Math.round(path.L), worstDrift: +worst.toFixed(2) };
+  }
+  return { o: null };
+}
+// the fire from where the scene left Lena (by Tonino's crate) at the women's walking speed: out by the door, out by the
+// ice hatch, or standing still (too slow)
+function playFire(how) {
+  const P = createFire(CELLA), pl = P.plan, L = { x: pl.tonino.x - 0.5, z: pl.tonino.z + 0.5 }, goal = how === 'hatch' ? pl.hatch : pl.door;
+  for (let t = 0; t < 120; t += DT) {
+    let exit = null;
+    if (how !== 'slow') { if (moveTo(L, goal, pv('walk_speed_f'), DT)) exit = how === 'hatch' ? 'hatch' : 'door'; }
+    const o = P.step(DT, exit); if (o) return { o, t: +t.toFixed(1), left: +P.left.toFixed(1), k: +P.k.toFixed(2), dim: +P.dim().toFixed(2), exit: P.exit };
+  }
+  return { o: null };
+}
+// the gale: Nico's gozzo on a route pilot at its top speed along the way (from the old jetty, or from the harbour mouth on
+// a retry), then a chase pilot onto the Meltemi's bow; the Meltemi on her route pilot at gale_drift toward the rocks;
+// the storm's sea. capsize: the gozzo driven at the cold stores' quay until it grounds at speed
+function playGale(how, fromMouth = false) {
+  const pl = galePlan(DRESSING), sea = { depth: SEABED, solid: () => false, sea: { hs: STORM.hs, dir: WIND, period: 8 }, t: 0 };
+  const a = fromMouth ? pl.mouth : pl.start, sp = boatSpec('gozzo'), b = new Boat(sp, a.x, a.z, a.yaw), way = fromMouth ? pl.way.slice(2) : pl.way;
+  const M = new Boat(boatSpec('meltemi'), pl.mel.x, pl.mel.z, pl.melYaw), mp = createPilot('boat', { route: [[pl.mel.x, pl.mel.z], [pl.hold.x, pl.hold.z]], speed: pv('gale_drift') }, { depth: SEABED, draft: M.spec.draft });
+  const T = { x: 0, z: 0, vx: 0, vz: 0 }, route = createPilot('boat', { route: way, speed: pv('gozzo_top_kn') * KNOTS }, { depth: SEABED, draft: sp.draft }), chase = createPilot('boat', { chase: T, gap: pv('gale_reach') * 0.5 }, { depth: SEABED, draft: sp.draft });
+  const P = createGale(pl), inp = { throttle: 0, steer: 0 }, minp = { throttle: 0, steer: 0 }, bow = { x: 0, z: 0 }; let near = false;
+  for (let t = 0; t < 900; t += DT) {
+    mp.control(boatMe(M), minp); M.input = minp; sea.t = t; M.step(DT, sea);
+    const h = M.spec.L / 2; bow.x = M.x + Math.cos(M.yaw) * h; bow.z = M.z - Math.sin(M.yaw) * h; T.x = bow.x; T.z = bow.z; T.vx = Math.cos(M.yaw) * M.u; T.vz = -Math.sin(M.yaw) * M.u;
+    if (how === 'capsize' && t > 2) { const w = Math.atan2(-(-770 - b.z), 300 - b.x); inp.throttle = 1; inp.steer = Math.max(-1, Math.min(1, wrapA(b.yaw - w) * 2)); }
+    else { near = near || Math.hypot(b.x - bow.x, b.z - bow.z) < 250; (near ? chase : route).control(boatMe(b), inp); }
+    b.input = inp; b.step(DT, sea);
+    const o = P.step(DT, b, bow, b.event > 0 && b.eventSpeed > pv('esc_hit_v'));
+    if (o) return { o, t: +t.toFixed(1), d: +P.d.toFixed(1), at: [Math.round(b.x), Math.round(b.z)], melDrift: +Math.hypot(M.x - pl.mel.x, M.z - pl.mel.z).toFixed(1), melOffRocks: Math.round(Math.hypot(M.x - DRESSING.places.punta_est_cave.face.x, M.z - DRESSING.places.punta_est_cave.face.z)), checkpoint: P.checkpoint === pl.mouth };
+  }
+  return { o: null, at: [Math.round(b.x), Math.round(b.z)] };
+}
+// the procession: Lena keeps to her place behind the chair at a walk (good); or at 20 s she walks 12 m off the route and
+// stands there 15 s before coming back (leave); or she runs on ahead of the litter for 10 s (ahead). The fades between the
+// stretches put her at her place (the game's cut)
+function playProcession(how) {
+  const P = createProcession(carryRoute()), L = { x: P.slot.x, z: P.slot.z }; let heldT = 0, sAtHold = null, sMovedHeld = 0, cuts = 0;
+  for (let t = 0; t < 900; t += DT) {
+    if (P.cut) { P.takeCut(); cuts++; L.x = P.slot.x; L.z = P.slot.z; }
+    const away = how === 'leave' && t > 20 && t < 35, ahead = how === 'ahead' && t > 20 && t < 30;
+    if (away) moveTo(L, { x: P.slot.x + Math.cos(P.slot.yaw) * 12, z: P.slot.z - Math.sin(P.slot.yaw) * 12 }, pv('walk_speed_f'), DT);
+    else if (ahead) moveTo(L, { x: P.slot.x + Math.sin(P.slot.yaw) * 30, z: P.slot.z + Math.cos(P.slot.yaw) * 30 }, pv('run_speed'), DT);
+    else moveTo(L, P.slot, pv('walk_speed_f'), DT);
+    const s0 = P.s, o = P.step(DT, L);
+    if (P.held) { heldT += DT; if (sAtHold === null) sAtHold = s0; sMovedHeld = Math.max(sMovedHeld, Math.abs(P.s - sAtHold)); } else sAtHold = null;
+    if (o) return { o, t: +t.toFixed(1), heldS: +heldT.toFixed(1), movedWhileHeld: +sMovedHeld.toFixed(2), cuts, end: [Math.round(L.x), Math.round(L.z)] };
+  }
+  return { o: null };
+}
+function m1112Chooser(pick) {   // m11's choice in the fire, at the cliffs and at dawn; m12's at the jetty (and for the rest the warm player)
+  const base = chooser('warm'), RE = { tonino: /^Get Tonino out/, ledgers: /^Save the ledgers/, both: /^Bebè, take him/, talk: /^Let Lena talk/, shoulder: /^Put your bow/,
+    expose: /^Give it to Davide/, takeover: /^Take Tonino's chair/, kiss: /^Kiss him/, accept: /^Accept it/ };
+  return (e, r, S) => { for (const k of pick) { const o = e.options.find((x) => RE[k].test(x.text)); if (o) return o.pos; } return base(e, r, S); };
+}
+
+const ALL_PARAMS = ['storm_crowd_k', 'air_rho', 'gust_len', 'gust_gap', 'gust_walk_u0', 'gust_walk_v', 'gust_car_cda', 'gust_lee', 'spray_r', 'fire_clock', 'fire_dim', 'proc_gap', 'proc_leave', 'chair_gap',
+  'gale_off', 'gale_drift', 'gale_hold', 'gale_reach', 'sp_cone', 'sp_eye_h', 'sp_body_h', 'sp_low_h', 'sp_fill', 'sp_drain', 'archive_wait', 'archive_look', 'lunch_hours', 'lunch_first', 'lunch_gap', 'lunch_look', 'lunch_cue',
   'registry_hold', 'cabinet_reach', 'lunch_fine', 'carry_pace', 'carry_stretch', 'carry_rest', 'float_len', 'float_w', 'shoulder_h', 'carry_watch_r', 'carry_watch_t', 'carry_watch_sev',
   'chase_time', 'chase_unseen', 'chase_margin', 'chase_lead', 'chase_reach', 'tail_near', 'tail_far', 'tail_grace', 'tail_dusk',
   'cold_clock', 'cold_rate', 'cold_hold', 'cold_take', 'cold_tip', 'cold_fight_t', 'esc_wait', 'esc_catch_r', 'esc_catch_t', 'esc_hit_v', 'esc_end_r', 'esc_gap', 'esc_van_v',
@@ -537,7 +615,7 @@ export const TESTS_PIECES = [
       const m1 = missionHour(missionById('m01')), m2 = missionHour(missionById('m02'));
       const collide = missionById('m02').beats.find((b) => b.scene === 'm02_collide'), wh = waitHour(collide), other = waitHour({ scene: 'm02_townhall' });
       const res = { m1, m2, wh, other, pieces: Object.keys(PIECES) };
-      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 18, info: res };
+      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 22, info: res };
     },
   },
   {
@@ -1013,6 +1091,135 @@ export const TESTS_PIECES = [
         res[k] = { before, resumed: p.resumed, after: { t: p.t, phase: p.phase } };
       }
       const pass = res.fight.resumed && res.fight.before.phase === 'fight' && res.fight.before.t > 2.9 && res.fight.after.t === 0 && res.soak.before.phase === 'soak' && res.soak.after.phase === 'fight' && res.soak.resumed;
+      return { pass, info: res };
+    },
+  },
+  {
+    name: 'pieces_storm_gust', tag: 'V', covers: ['air_rho', 'gust_len', 'gust_gap', 'gust_walk_u0', 'gust_walk_v', 'gust_car_cda', 'gust_lee', 'spray_r', 'storm_crowd_k'],
+    run() {
+      // the forced storm (force 7 gusting 8): the quay wind between the mean and the gust, gusting a share of the time; a
+      // walker drifts nothing below force 7, gust_walk_v at the top of force 8, a few tenths of a metre a second in the
+      // storm's gusts and a little in its mean; the side force on a small car in a full gust is 1/2 rho CdA U^2 and its
+      // sideways pull stays well under the grip of wet tyres (it is pushed, it does not slide); storm_roads arrives with
+      // no fail on foot along the promenade; most of that walk is the open quay (no building within gust_lee upwind)
+      let lo = Infinity, hi = 0, gusting = 0; const n = 3600;
+      for (let i = 0; i < n; i++) { const u = gustAt(i * 0.1, STORM.wind, STORM.gust); lo = Math.min(lo, u); hi = Math.max(hi, u); if (u > (STORM.wind + STORM.gust) / 2) gusting++; }
+      const bft = pv('wx_bft'), d0 = walkDrift(bft[0] - 0.01), dTop = walkDrift(bft[2]), dMean = walkDrift(STORM.wind), dGust = walkDrift(STORM.gust);
+      const F = carSideForce(STORM.gust), m = 1094, aSide = F / m, F0 = 0.5 * 1.225 * pv('gust_car_cda') * STORM.gust ** 2;
+      const walk = playStorm(), prom = DRESSING.paths.find((p) => p.kind === 'promenade').pts.filter((q) => q.x > BOOTHS.x && q.x < COLDS.x), r = pv('gust_lee');
+      const open = prom.filter((q) => OCC.clear(q.x, q.z, q.x - WU.x * r, q.z - WU.z * r)).length / prom.length;
+      const pass = near(lo, STORM.wind, 1e-9) && near(hi, STORM.gust, 0.05) && gusting / n > 0.08 && gusting / n < 0.4 && d0 === 0 && near(dTop, pv('gust_walk_v'), 1e-9)
+        && dGust > 0.2 && dGust < 0.45 && dMean > 0.03 && dMean < dGust && near(F, F0, 1e-6) && aSide > 0.5 && aSide < 0.3 * 9.81 && walk.o === 'ok' && walk.worstDrift > 0.1 && walk.worstDrift < 2 && open > 0.5 && pv('spray_r') > r && pv('storm_crowd_k') * pv('wx_walk') < 0.5;
+      return { pass, info: { storm: STORM, lo: +lo.toFixed(2), hi: +hi.toFixed(2), gustShare: +(gusting / n).toFixed(2), drift: { mean: +dMean.toFixed(3), gust: +dGust.toFixed(3), top: dTop }, carN: Math.round(F), carSideG: +(aSide / 9.81).toFixed(3), walk, openShare: +open.toFixed(2), promPts: prom.length } };
+    },
+  },
+  {
+    name: 'pieces_fire_clock', tag: 'F', covers: ['fire_clock', 'fire_dim'],
+    run() {
+      // the heater, Tonino's crate and Bebè's spot inside Cella 3's walls and clear of its furniture; out by the door or the
+      // ice hatch in time ('ok', a few seconds' walk), standing still: 'slow' at fire_clock, the room's light down to fire_dim
+      const pl = firePlan(CELLA), boxes = boxesOf(CELLA.kit), inside = (p) => Math.abs(p.x) < CELLA.w / 2 - 0.2 && Math.abs(p.z) < CELLA.d / 2 - 0.2;
+      const free = (p) => !boxes.some((b) => Math.abs(p.x - b.x) < b.hw + 0.25 && Math.abs(p.z - b.z) < b.hd + 0.25);
+      const door = playFire('door'), hatch = playFire('hatch'), slow = playFire('slow');
+      const pass = [pl.heater, pl.tonino, pl.bebe].every(inside) && free(pl.tonino) && free(pl.bebe) && door.o === 'ok' && door.exit === 'door' && hatch.o === 'ok' && hatch.exit === 'hatch'
+        && door.t < pv('fire_clock') / 2 && hatch.t < pv('fire_clock') / 2 && slow.o === 'slow' && near(slow.t, pv('fire_clock'), 0.05) && near(slow.dim, pv('fire_dim'), 0.01) && door.dim > slow.dim;
+      return { pass, info: { plan: pl, door, hatch, slow } };
+    },
+  },
+  {
+    name: 'pieces_gale', tag: 'F', covers: ['gale_off', 'gale_drift', 'gale_hold', 'gale_reach'],
+    run() {
+      // the way from the old jetty through the harbour mouth round the north-east coast to the Meltemi is open water (every
+      // 2 m of every leg at least 2 m deep); her start and hold are off the cave's rocks in deep water; in the storm's sea
+      // Nico's gozzo reaches her bow from the jetty and from the mouth (a retry, sooner) while she drifts toward the rocks
+      // at about gale_drift and stops gale_hold off them; driven at the shore it grounds: 'capsized', the checkpoint the mouth
+      const pl = galePlan(DRESSING); let shallow = Infinity, L = 0;
+      for (let i = 0; i < pl.way.length - 1; i++) { const [ax, az] = pl.way[i], [bx, bz] = pl.way[i + 1], l = Math.hypot(bx - ax, bz - az); L += l; for (let k = 0; k <= l; k += 2) shallow = Math.min(shallow, SEABED(ax + (bx - ax) * k / l, az + (bz - az) * k / l)); }
+      let melLeg = Infinity; for (let k = 0; k <= 1; k += 0.01) melLeg = Math.min(melLeg, SEABED(pl.mel.x + (pl.hold.x - pl.mel.x) * k, pl.mel.z + (pl.hold.z - pl.mel.z) * k));
+      const jetty = playGale('good'), mouth = playGale('good', true), cap = playGale('capsize');
+      const drifted = pv('gale_off') - pv('gale_hold');
+      const pass = shallow >= 2 && melLeg >= 3 && jetty.o === 'ok' && mouth.o === 'ok' && mouth.t < jetty.t && jetty.t < 600 && cap.o === 'capsized' && cap.checkpoint
+        && jetty.melDrift > 0.5 * Math.min(drifted, pv('gale_drift') * jetty.t) && jetty.melDrift < drifted + 25 && jetty.melOffRocks > pv('gale_hold') - 25;
+      return { pass, info: { wayM: Math.round(L), shallowM: +shallow.toFixed(2), melLegM: +melLeg.toFixed(1), jetty, mouth, capsize: cap } };
+    },
+  },
+  {
+    name: 'pieces_procession', tag: 'F', covers: ['proc_gap', 'proc_leave', 'chair_gap'],
+    run() {
+      // Lena in her place behind the chair: the litter goes at carry_pace and the procession arrives ('ok', through the
+      // fades and the rest); 12 m off the route, or running on ahead of the litter, it waits (held, the litter still) and
+      // goes on when she is back; her place is behind the chair's back bearer by proc_gap
+      const good = playProcession('good'), leave = playProcession('leave'), ahead = playProcession('ahead'), lay = procLayout();
+      const pass = good.o === 'ok' && good.heldS < 1 && good.cuts === 2 && leave.o === 'ok' && leave.heldS > 10 && leave.movedWhileHeld < 1e-6 && leave.t > good.t + 10
+        && ahead.o === 'ok' && ahead.heldS > 3 && ahead.movedWhileHeld < 1e-6 && near(lay.lena - lay.chairB, pv('proc_gap'), 1e-9) && lay.chairF > pv('float_len') / 2;
+      return { pass, info: { good, leave, ahead, layout: lay } };
+    },
+  },
+  {
+    name: 'pieces_scene_wait_m11_m12', tag: 'F',
+    run() {
+      // m11: Valli in the shelter at 14:00, the jetty at dawn the next day; m12: Tano's at 12:30 after the procession, the
+      // jetty at 19:00, the mole at 20:00, Marisa's bar at 06:00 the next morning; the epilogue on Christmas Eve at 13:30
+      const w = (scene, h) => { const r = sceneWait({ scene }, h * 60); return r ? `${r.at / 60}${r.next ? '+' : ''}` : '-'; };
+      const got = [w('m11_valli', 11.8), w('m11_decide', 14.6), w('m11_decide', 6.6), w('m12_expose', 10.7), w('m12_takeover', 12.6), w('m12_jetty', 13.1), w('m12_davide', 19.8), w('m12_marisa', 20.9), w('m12_epilogue', 6.4), w('m11_port', 7)];
+      const ep = missionById('m12').beats.find((b) => b.scene === 'm12_epilogue'), h11 = missionHour(missionById('m11')), h12 = missionHour(missionById('m12'));
+      const pass = got.join() === '14,6.5+,-,12.5,-,19,20,6+,13.5,-' && ep.date === 'christmas' && h11 === 7 && h12 === 10;
+      return { pass, info: { got, epilogue: ep.date, h11, h12 } };
+    },
+  },
+  {
+    name: 'pieces_bot_m11_m12', tag: 'F',
+    run() {
+      // m11 through the real rules: the cold store branch ('o Russo saved in July) with each choice in the fire (Tonino out,
+      // the ledgers, both when Bebè was spared), the first fire too slow (a retry from the door inside); the cliffs branch
+      // with Lena talking him in or Nico's bow on his, the first gale capsized (a retry from the harbour mouth); each with
+      // either ending at dawn. Then m12: the procession (once left and waited for), expose or take over, each romance ending
+      // that has a scene (together: the jetty and Christmas Eve; Davide at the mole; Marisa at the bar; friends at the
+      // jetty), to the end of the story (no mission left, the date Christmas Eve)
+      const runs = {}, sc = (S, id) => S.log.some((e) => e.scene === id && e.kind === 'end'), MIS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10'];
+      const setRel = (S, a, b, t, w, c) => { const r = rel(S, a, b); r.t = t; r.w = w; r.c = c; };
+      const cases = [
+        ['tonino_expose_together', true, false, 'tonino', 'expose', 'together'], ['ledgers_takeover_davide', true, false, 'ledgers', 'takeover', 'davide'],
+        ['both_expose_marisa', true, true, 'both', 'expose', 'marisa'], ['talk_takeover_friends', false, false, 'talk', 'takeover', 'friends'], ['shoulder_expose_together', false, false, 'shoulder', 'expose', 'together'],
+      ];
+      for (const [k, russo, spared, how, end, love] of cases) {
+        const S = createState(), seen = {}; for (const m of MIS) S.flags[m + '_done'] = 1;
+        if (russo) S.flags.saved_russo = 1; if (spared) S.flags.nico_spared_bebe = 1;
+        const choose = m1112Chooser([how, end, 'kiss', 'accept']), stub = stubHook({ fire: ['slow', 'good'], gale: ['bad', 'good'], procession: 'leave' }, seen, choose);
+        playMission(S, 'm11', { choose, stub });
+        const m11 = { done: !!S.flags.m11_done, branch: S.flags.m11_at_coldstore ? 'coldstore' : 'cliffs', tonino: !!S.flags.saved_tonino, ledgers: !!S.evidence.ledgers_saved, statement: !!S.evidence.russo_statement, ending: S.flags.ending_expose ? 'expose' : S.flags.ending_takeover ? 'takeover' : '-', valli: sc(S, 'm11_valli'), decide: sc(S, 'm11_decide') };
+        if (love === 'together') { S.flags.lena_nico_kissed = 1; setRel(S, 'lena', 'nico', 0.8, 0.85, 0.5); setRel(S, 'nico', 'lena', 0.8, 0.85, 0.5); }
+        if (love === 'davide') { S.flags.chose_davide = 1; setRel(S, 'lena', 'davide', 0.75, 0.8, 0.4); setRel(S, 'davide', 'lena', 0.75, 0.8, 0.4); }
+        if (love === 'marisa') { S.flags.chose_marisa = 1; setRel(S, 'nico', 'marisa', 0.75, 0.8, 0.4); setRel(S, 'marisa', 'nico', 0.75, 0.8, 0.4); }
+        playMission(S, 'm12', { choose, stub });
+        const next = begin(S);
+        runs[k] = { m11, seen, m12: { done: !!S.flags.m12_done, procession: sc(S, 'm12_procession'), expose: sc(S, 'm12_expose'), takeover: sc(S, 'm12_takeover'), jetty: sc(S, 'm12_jetty'), davide: sc(S, 'm12_davide'), marisa: sc(S, 'm12_marisa'), epilogue: sc(S, 'm12_epilogue'), together: !!S.flags.lena_nico_together }, over: next === null && S.m === null, date: S.date };
+      }
+      const r = runs, m11ok = (x, branch, tonino, ledgers, ending) => x.done && x.branch === branch && x.tonino === tonino && x.ledgers === ledgers && x.ending === ending && x.valli && x.decide;
+      const m12ok = (x, end, love) => x.done && x.procession && x[end] && !x[end === 'expose' ? 'takeover' : 'expose'] && x.jetty && x.epilogue === (love === 'together') && x.together === (love === 'together') && x.davide === (love === 'davide') && x.marisa === (love === 'marisa');
+      const pass = m11ok(r.tonino_expose_together.m11, 'coldstore', true, false, 'expose') && m11ok(r.ledgers_takeover_davide.m11, 'coldstore', false, true, 'takeover') && m11ok(r.both_expose_marisa.m11, 'coldstore', true, true, 'expose')
+        && m11ok(r.talk_takeover_friends.m11, 'cliffs', false, true, 'takeover') && r.talk_takeover_friends.m11.statement && m11ok(r.shoulder_expose_together.m11, 'cliffs', false, true, 'expose') && !r.shoulder_expose_together.m11.statement
+        && ['tonino_expose_together', 'ledgers_takeover_davide', 'both_expose_marisa'].every((k) => (r[k].seen.fire || []).join() === 'slow,ok' && (r[k].seen.storm_roads || []).join() === 'ok' && !r[k].seen.gale)
+        && ['talk_takeover_friends', 'shoulder_expose_together'].every((k) => (r[k].seen.gale || []).join() === 'capsized,ok' && !r[k].seen.fire)
+        && cases.every(([k, , , , end, love]) => m12ok(r[k].m12, end, love) && (r[k].seen.procession || []).join() === 'ok' && r[k].over && r[k].date === 'christmas');
+      return { pass, info: runs };
+    },
+  },
+  {
+    name: 'pieces_save_load_m11_m12', tag: 'F',
+    run() {
+      // a save in the middle of each piece (the storm's walk, the fire, the gale, the procession): the load restarts it at its
+      // checkpoint (the fire's clock full, the gale from the harbour mouth, the procession at the abbey square)
+      const pl = galePlan(DRESSING), makers = { storm_roads: () => createStormRoads(COLDS), fire: () => createFire(CELLA), gale: () => createGale(pl), procession: () => createProcession(carryRoute()) }, res = {};
+      const args = { storm_roads: [{ x: BOOTHS.x, z: BOOTHS.z }, STORM.wind, STORM.gust], fire: [null], gale: [{ x: pl.start.x, z: pl.start.z }, { x: pl.mel.x, z: pl.mel.z }, false], procession: [null] };
+      for (const k of Object.keys(makers)) {
+        const r = createRunner(makers); r.start(k, '1'); const p0 = r.piece;
+        for (let i = 0; i < 300; i++) r.step(DT, ...(k === 'procession' ? [p0.slot] : args[k]));
+        const before = { t: +(p0.t || 0).toFixed(1), s: +(p0.s || 0).toFixed(1) }, saved = JSON.parse(JSON.stringify(r.save())), r2 = createRunner(makers); r2.load(saved); const p = r2.start(saved.name, saved.ref);
+        res[k] = { saved, resumed: p.resumed, before, after: { t: p.t || 0, s: p.s || 0, left: p.left !== undefined ? (typeof p.left === 'function' ? +p.left().toFixed(1) : p.left) : null }, cp: p.checkpoint || null };
+      }
+      const pass = Object.values(res).every((x) => x.resumed && x.after.t === 0 && x.after.s === 0) && res.fire.before.t > 9 && res.fire.after.left === pv('fire_clock') && res.procession.before.s > 5
+        && res.gale.cp === pl.mouth && res.storm_roads.before.t > 9 && res.fire.cp && Number.isFinite(res.fire.cp.x);
       return { pass, info: res };
     },
   },
