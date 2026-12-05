@@ -115,7 +115,7 @@ export const MISSIONS = [
     { scene: 'm07_rhib' },
     { stub: 'to_cave', kind: 'boat', lead: 'lena', at: 'punta_est_cave', obj: 'Round the north-east coast to the Punta Est cave', out: { ok: {}, capsized: 'retry' } },
     { scene: 'm07_cave' },
-    { stub: 'boat_chase', kind: 'boat', lead: 'lena', at: 'corricella_landing', obj: 'Chase the Meltemi round Punta Est', out: { caught: {}, lost: {} }, note: 'over 300 m for 30 s: she escapes (soft, no seizure)' },
+    { stub: 'boat_chase', kind: 'boat', lead: 'lena', at: 'corricella_landing', obj: 'Chase the Meltemi round Punta Est', out: { caught: {}, lost: {}, crashed: 'retry' }, note: 'over 300 m for 30 s: she escapes (soft, no seizure); own boat capsized or aground: back to the chase start' },
     { scene: 'm07_rocks', when: (S, out) => out.boat_chase !== 'lost' },
     { do: { flag: 'm07_meltemi_wrecked' }, when: (S, out) => !!out.m07_rocks && !S.flags.saved_russo && !S.flags.m07_with_davide },
     { scene: 'm07_after' },

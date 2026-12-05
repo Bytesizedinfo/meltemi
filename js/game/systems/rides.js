@@ -29,6 +29,7 @@ import { loadCharacter } from '../../render/characters.js';
 import { createWalker } from '../foot.js';
 import { DRESSING } from '../../../data/dressing.js';
 import { surfaceAt } from '../../sim/world/dressing.js';
+import { shoalDepth } from '../../sim/world/places.js';
 
 const SEA0 = { hs: 0.3, dir: 0, period: 4 };
 const FAR = 260, DRAW = 900, DRAW_S = 350;   // rides idle beyond FAR m (city-block distance) of the player sleep; none drawn beyond DRAW m of the camera
@@ -49,7 +50,7 @@ export async function create(ctx) {
   const RV = createRidesView(scene), kit = RV.kit;
   // the hire berths' dressing boats are already gone from the bake; nothing else is skipped
   const solids = createRideSolids(D), zones = seaZones(isl);
-  const depth = (x, z) => -isl.height(x, z);
+  const depth = (x, z) => Math.min(-isl.height(x, z), shoalDepth(D, x, z));   // the island's seabed, or a shoal's rocks above it
   const rides = [];
   // the ground a rider stands on or a scooter stands at: the island, or the set dressing's deck or steps above it
   const standY = (x, z) => { const h = isl.height(x, z), s = q.has('nodress') ? null : surfaceAt(D, x, z); return s !== null && s > h ? s : h; };
@@ -81,7 +82,7 @@ export async function create(ctx) {
   if (lee) { const sp = boatSpec('rhib'), a = Math.min(lee.L - 8, 26), cand = [-1, 1].map((sd) => ({ x: lee.x + lee.ux * a - lee.uz * sd * (lee.W / 2 + sp.B / 2 + 0.5), z: lee.z + lee.uz * a + lee.ux * sd * (lee.W / 2 + sp.B / 2 + 0.5) }));
     const p = cand.sort((u, v) => Math.hypot(u.x - 238, u.z + 782) - Math.hypot(v.x - 238, v.z + 782))[0];
     addRide('rhib', p.x, p.z, Math.atan2(-lee.uz, lee.ux), { name: 'coast guard RHIB', moored: true }); }   // bow toward the mole's head
-  { const p = seaSpot(296, -828, 2.5, 4.5); addRide('fast', p.x, p.z, Math.PI / 2, { name: 'Meltemi', moored: true }); }   // off the cold stores, bow to the harbour mouth
+  { const p = seaSpot(296, -828, 2.5, 4.5); addRide('meltemi', p.x, p.z, Math.PI / 2, { name: 'Meltemi', moored: true }); }   // off the cold stores, bow to the harbour mouth
   for (const R of rides) if (R.kind === 'boat') { R.sim.step(1 / 60, { sea: SEA0, t: 0 }); R.body.place(R.sim.x, R.sim.heave, R.sim.z, R.sim.yaw); }
 
   // ---- AI riders and helmsmen (our own characters, with a walker for when they fall) ----

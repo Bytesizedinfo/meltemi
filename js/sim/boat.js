@@ -15,7 +15,8 @@
 //   - grounding: where the seabed (depth(x, z), metres below the surface) is shallower than the draft under the bow
 //     (ahead) or the stern (astern), the boat stops with a scrape; solids (quays, moles, breakwater, moored boats)
 //     push it out and take the speed into them (a bump)
-//   const sp = boatSpec('gozzo' | 'sangennaro' | 'rhib' | 'fast'); const b = new Boat(sp, x, z, yaw)
+//   const sp = boatSpec('gozzo' | 'sangennaro' | 'rhib' | 'fast' | 'meltemi'); const b = new Boat(sp, x, z, yaw)
+//   ('meltemi': the Meltemi's own planing hull, m07; 'fast': the generic poachers' boat of the earlier missions)
 //   b.input = { throttle -1..1, steer -1..1 }; b.step(dt, env)  env: { depth(x, z), solid(x, z, r, out) -> bool,
 //     sea { hs, dir, period }, t (seconds, the sea's clock) }
 //   b.u (m/s ahead), b.knots, b.heave, b.pitch (+ bow up), b.roll (+ to starboard), b.planing 0..1, b.spray 0..1,
@@ -36,6 +37,7 @@ register({
   cagliari_98: { t: 'Ordinance 98/2025 on bathing safety (Maracalagonis, Cagliari coast): 3 knots in the waters reserved for bathing and when crossing them', u: 'https://www.comune.maracalagonis.ca.it/uploads/allegati/ORDINANZA_SICUREZZA_BALNEARE(R)_0000098_05-05-2025.pdf' },
   morace_park: { t: 'Morace legal memo on personal watercraft: in the marine park round Procida, 5 knots within 300 m of the coast and 10 knots beyond', u: 'https://morace.com/images/legal-memo-moto-acqua.pdf' },
   ittc_sw: { t: 'ITTC Recommended Procedures 7.5-02-01-03, Fresh Water and Seawater Properties: seawater density about 1025 kg/m3 at 15-20 C', u: 'https://www.ittc.info/media/4048/75-02-01-03.pdf' },
+  wiki_rib: { t: 'Wikipedia, Rigid-hulled inflatable boat: 4-9 m long with 5-300 hp; a 6 m RIB with 110 hp and six aboard is very likely to make about 30 knots in Beaufort 2', u: 'https://en.wikipedia.org/wiki/Rigid-hulled_inflatable_boat' },
   dnv_wave: { t: 'Wikipedia, Significant wave height: Hs is four times the standard deviation of the surface elevation; deep-water dispersion omega2 = g k', u: 'https://en.wikipedia.org/wiki/Significant_wave_height' },
 }, {
   rho_sea: K(1025, 'kg/m3', 'ittc_sw', 'seawater density'),
@@ -59,6 +61,14 @@ register({
   fast_hp: C(115, 'hp', 'yamaha_f40', 'ESTIMATE: the poachers\' fast boat, a 6 m open boat with a big outboard (labelled estimate above the RHIB)', [90, 150]),
   fast_dims: C(6.0, 'm', 'yamaha_f40', 'ESTIMATE: its length', [5.5, 6.5]),
   fast_mass: C(1050, 'kg', 'yamaha_f40', 'ESTIMATE: its loaded mass (hull, engine, fuel, two divers and their gear)', [850, 1300]),
+  // the Meltemi (m07): the old blue boat of the smuggling years, re-engined and repainted (docs/story-bible.md 2.3)
+  rib_ref: S([6, 110, 30], 'm, hp, kn', 'wiki_rib', 'a 6 m RIB with 110 hp and six aboard makes about 30 knots'),
+  rib_ref_mass: C(1400, 'kg', 'wiki_rib', 'ESTIMATE: that RIB with six aboard (hull, engine, fuel and about 450 kg of people)', [1200, 1700]),
+  meltemi_len: C(7.0, 'm', 'wiki_rib', "ESTIMATE: the Meltemi's length, a 7 m open launch (RIBs and open boats of 4-9 m)", [6.5, 8.0]),
+  meltemi_beam: C(2.5, 'm', 'wiki_rib', 'ESTIMATE: her beam', [2.2, 2.8]),
+  meltemi_hp: C(175, 'hp', 'wiki_rib', 'ESTIMATE: re-engined with one big outboard (boats of this size carry up to 300 hp)', [150, 250]),
+  meltemi_mass: C(1500, 'kg', 'wiki_rib', "ESTIMATE: loaded: hull, engine and fuel, 'o Russo, two divers, their gear and 60 kg of catch", [1200, 1800]),
+  meltemi_draft: C(0.5, 'm', 'yamaha_f40', 'ESTIMATE: her draft with the outboard down', [0.4, 0.6]),
   boat_eta: C(0.55, '', 'yamaha_f40', 'ESTIMATE: propulsive efficiency (shaft power to thrust times speed) of a small prop', [0.45, 0.65]),
   boat_bollard_v: C(3.0, 'm/s', 'boat24_elbano', 'ESTIMATE: the prop of a displacement boat: thrust is held at eta P / v below this speed (bollard pull)', [2, 5]),
   plane_bollard_v: C(9.0, 'm/s', 'yamaha_f40', 'ESTIMATE: the high-pitch outboard prop of a planing boat: thrust is held at eta P / v below this speed; sets the time to plane', [6, 10]),
@@ -102,6 +112,7 @@ export function boatSpec(id) {
   if (id === 'rhib') return { ...pl, id, kind: 'rhib', name: 'coast guard RHIB', L: sL, B: 2.0, LWL: sL * 0.88, draft: pv('rhib_draft'), mass: pv('rhib_mass'), power: pv('skiff_hp') * HP, planing: true, outboard: true, freeboard: 0.6, trimMax: 0.07, heel: 0.12, helm: 'console' };
   if (id === 'skiff') return { ...pl, id, kind: 'rhib', name: 'reference skiff', L: sL, B: 1.8, LWL: sL * 0.88, draft: pv('rhib_draft'), mass: sM, power: pv('skiff_hp') * HP, planing: true, outboard: true, freeboard: 0.6, trimMax: 0.07, heel: 0.12, helm: 'console' };
   if (id === 'fast') { const L = pv('fast_dims'); return { ...pl, id, kind: 'fast', name: 'Meltemi', L, B: 2.3, LWL: L * 0.88, draft: 0.45, mass: pv('fast_mass'), power: pv('fast_hp') * HP, planing: true, outboard: true, freeboard: 0.7, trimMax: 0.07, heel: 0.12, helm: 'console' }; }
+  if (id === 'meltemi') { const L = pv('meltemi_len'); return { ...pl, id, kind: 'fast', name: 'Meltemi', L, B: pv('meltemi_beam'), LWL: L * 0.88, draft: pv('meltemi_draft'), mass: pv('meltemi_mass'), power: pv('meltemi_hp') * HP, planing: true, outboard: true, freeboard: 0.75, trimMax: 0.07, heel: 0.12, helm: 'console' }; }
   throw new Error('unknown boat ' + id);
 }
 export const hullSpeed = (spec) => pv('hull_speed_k') * Math.sqrt(spec.LWL) * KN;   // m/s

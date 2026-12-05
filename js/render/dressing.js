@@ -12,6 +12,7 @@
 //   dr.update(camera, darkness, dt)    every frame: shows the chunks near the camera, advances the animation
 //   dr.stats()                         { dressChunks, dressPlants, dressVerts }
 //   dr.warmed()                        after the shell's compileAsync: hides the night-only stand-ins
+//   ferryGeometry(L, B) -> { geometry, ramp }, ferryRamp(geometry, ramp, up 0..1)   the car ferry of m08 (systems/setpieces.js)
 import * as THREE from 'three';
 import { polyHaven } from './world.js';
 import { applyLampLight } from './lampmap.js';   // street lamps, quay lanterns and shopfronts light the harbour works after dark
@@ -179,6 +180,15 @@ export function boatGeometry(bt, hi) {
     for (let i = 0; i < NU; i++) for (let j = 0; j < nv; j++) { const a = base + i * (nv + 1) + j, b = a + nv + 1; if (flip) m.I.push(a, b + 1, b, a, a + 1, b + 1); else m.I.push(a, b, b + 1, a, b + 1, a + 1); } };
   grid(out, true, (u, v, p) => (Math.abs(v) > 0.86 ? acc : p[1] < 0.06 ? mul(hull, 0.55) : hull), NV);
   grid(inn, false, (u, v, p) => (p[1] <= floorY + 1e-3 ? deck : inside), hi ? 10 : 4);
+  // the Meltemi (m07): two white waves painted on each bow and a darker patch where her number was painted over
+  // (bt.waves, or the fast boat's blue hull as js/game/systems/rides.js gives it)
+  if (bt.waves || bt.hull === '#1f4f7a') { const W2 = col('#f4f1e8'), PATCH = mul(hull, 0.72), N = hi ? 10 : 5;
+    for (const sd of [-1, 1]) {
+      for (const [ua, ub, v0] of [[0.7, 0.8, 0.8], [0.79, 0.89, 0.8]]) for (let i = 0; i < N; i++) { const a = i / N, b2 = (i + 1) / N, va = v0 - 0.07 * Math.sin(a * Math.PI * 1.6), vb = v0 - 0.07 * Math.sin(b2 * Math.PI * 1.6), u0 = ua + (ub - ua) * a, u1 = ua + (ub - ua) * b2;
+        const P = (u, v) => { const o = out(u, sd * v); return [o[0] + sd * 0.012, o[1], o[2]]; };
+        m.qf(P(u0, va - 0.025), P(u1, vb - 0.025), P(u1, vb + 0.025), P(u0, va + 0.025), W2, [sd, 0, 0], false); }
+      const P = (u, v) => { const o = out(u, sd * v); return [o[0] + sd * 0.01, o[1], o[2]]; };
+      m.qf(P(0.5, 0.74), P(0.64, 0.74), P(0.64, 0.84), P(0.5, 0.84), PATCH, [sd, 0, 0], false); } }
   // gunwale: the strip from the outer edge to the inner edge, both sides; transom at the stern
   for (const sd of [-1, 1]) for (let i = 0; i < NU; i++) { const u0 = i / NU, u1 = (i + 1) / NU, o0 = out(u0, sd), o1 = out(u1, sd), i0 = inn(u0, sd), i1 = inn(u1, sd);
     if (sd > 0) m.quad(o0, i0, i1, o1, open ? acc : WOOD); else m.quad(i0, o0, o1, i1, open ? acc : WOOD);
@@ -256,6 +266,89 @@ function doorway(m, w, h, y0, leaf, opts = {}) {
     m.box(x + (i === leaves - 1 && leaves > 1 ? -1 : 1) * (lw / 2 - 0.1), y0 + 1.0, z0 + 0.09, 0.025, 0.025, 0.02, BRASS); }
   if (y0 > 0.02 && !opts.noStep) m.box(0, y0 / 2, z0 + 0.22, w / 2 + jw + 0.1, y0 / 2, 0.22 + 0.045, mul(st, 0.92), 0, 1 | 4 | 8 | 16);   // the step up to the sill
 }
+// ---- the sea cave (m07): a rock at the water with a dark arch in its sea face (local +z: out to sea, x along the shore,
+// the face at z = 0 leaning back as it rises, the top sloping down to hb at the back), the dark going in ain ----
+const TUFF = col('#7d6f5c'), TUFFD = col('#4f4c3f'), CAVEIN = col('#2e2924'), CAVEBK = col('#060505'), CAVEW = col('#0a151b');
+function caveRock(m, it) {
+  const { w, d, h, hb, aw, ah, ain } = it, y0 = -3, a0 = ah * 0.45, lean = 0.1, rnd = (x, y) => hash(x * 1.7 + it.x, y * 2.3 + it.z) - 0.5;
+  const top = (x) => a0 + (ah - a0) * Math.sqrt(Math.max(0, 1 - (2 * x / aw) ** 2)), inside = (x, y) => Math.abs(x) < aw / 2 && y < top(x);
+  const xEdge = (y) => (y <= a0 ? aw / 2 : aw / 2 * Math.sqrt(Math.max(0, 1 - ((y - a0) / (ah - a0)) ** 2)));
+  const tone = (y, k) => mul(y < 0.7 ? TUFFD : TUFF, 0.82 + 0.3 * (k + 0.5));
+  // the face: a grid whose vertices inside the opening are pushed to its edge (the nearer of up and sideways)
+  // (the outline is rough: the skyline a low dome with jagged steps, the sides narrowing as they rise)
+  const NX = 10, NY = 8, F = [];
+  for (let j = 0; j <= NY; j++) { F.push([]); for (let i = 0; i <= NX; i++) {
+    const u = i / NX - 0.5, hy = h * (0.72 + 0.28 * Math.cos(Math.PI * u)) + (i % NX ? rnd(i, 7) * 2.6 : 0);
+    let x = w * u * (1 - 0.22 * Math.max(0, j / NY - 0.3)) + (i % NX && j % NY ? rnd(i, j) * 0.9 : 0), y = y0 + (hy - y0) * j / NY, edge = false;
+    if (inside(x, y)) { const up = top(x) - y, sx = Math.sign(x) || 1, side = Math.abs(xEdge(y) * sx - x); if (up < side) y = top(x); else x = xEdge(y) * sx; edge = true; }
+    const k = rnd(x, y), z = (edge ? 0.15 : 1.4) * k - lean * Math.max(0, y) + (i % NX ? 0 : -0.6);
+    F[j].push([x, y, z, k]); } }
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = F[j][i], b = F[j][i + 1], c = F[j + 1][i + 1], e = F[j + 1][i];
+    if (inside((a[0] + c[0]) / 2, (a[1] + c[1]) / 2) || Math.hypot(a[0] - c[0], a[1] - c[1]) < 0.05) continue;
+    m.qf([a[0], a[1], a[2]], [b[0], b[1], b[2]], [c[0], c[1], c[2]], [e[0], e[1], e[2]], [tone(a[1], a[3]), tone(b[1], b[3]), tone(c[1], c[3]), tone(e[1], e[3])], [0, 0, 1], false); }
+  // the top, from the face's top row back to the slope, and the two ends
+  const T = F[NY], NZ = 3;
+  for (let i = 0; i < NX; i++) for (let k = 0; k < NZ; k++) { const p = (q, kk) => { const f = kk / NZ, y = q[1] + (hb - q[1]) * f + (kk && kk < NZ ? rnd(q[0], kk) * 1.2 : 0); return [q[0] * (1 - 0.08 * f), y, q[2] * (1 - f) - d * f]; };
+    const A = p(T[i], k), B = p(T[i + 1], k), C = p(T[i + 1], k + 1), E = p(T[i], k + 1); m.qf(A, B, C, E, [tone(9, T[i][3]), tone(9, T[i + 1][3]), mul(TUFF, 0.9), mul(TUFF, 0.9)], [0, 1, 0], false); }
+  for (const sd of [-1, 1]) { const col0 = F.map((row) => row[sd > 0 ? NX : 0]);
+    for (let j = 0; j < NY; j++) { const a = col0[j], b = col0[j + 1], yb = (q) => Math.min(q[1], hb + (h - hb) * 0.2);
+      m.qf([a[0], a[1], a[2]], [b[0], b[1], b[2]], [b[0] * 0.92, yb(b), -d], [a[0] * 0.92, yb(a), -d], mul(TUFF, 0.8), [sd, 0, 0], false); }
+    const tq = T[sd > 0 ? NX : 0]; m.qf([tq[0], tq[1], tq[2]], [tq[0] * 0.92, hb, -d], [tq[0] * 0.92, y0, -d], [tq[0] * 0.92, Math.min(tq[1], hb + (h - hb) * 0.2), -d], mul(TUFF, 0.78), [sd, 0, 0], false); }
+  // the dark going in: the opening's edge narrowing to the back, a black back wall, dark water on the floor
+  const B = [], NA = 10; B.push([-aw / 2, y0]); for (let k = 0; k <= NA; k++) { const th = Math.PI - Math.PI * k / NA; B.push([Math.cos(th) * aw / 2, a0 + (ah - a0) * Math.sin(th)]); } B.push([aw / 2, y0]);
+  const inn = (q) => [q[0] * 0.72, y0 + (q[1] - y0) * 0.8, -ain];
+  for (let k = 0; k < B.length - 1; k++) { const p = B[k], q = B[k + 1], P2 = inn(p), Q2 = inn(q), mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    m.qf([p[0], p[1], 0.02], [q[0], q[1], 0.02], [Q2[0], Q2[1], Q2[2]], [P2[0], P2[1], P2[2]], [CAVEIN, CAVEIN, CAVEBK, CAVEBK], [-mx, -(my - a0 * 0.5), 0], false); }
+  for (let k = 1; k < B.length - 2; k++) { const p = inn(B[0]), q = inn(B[k]), r = inn(B[k + 1]); m.qf(p, q, r, r, CAVEBK, [0, 0, 1], false); }
+  m.qf([-aw / 2, 0.04, 0.3], [aw / 2, 0.04, 0.3], [aw * 0.36, 0.04, -ain], [-aw * 0.36, 0.04, -ain], [mul(CAVEW, 1.6), mul(CAVEW, 1.6), CAVEW, CAVEW], [0, 1, 0], false);
+}
+// a rock (the cave's foot, the shoal's rocks awash): a jittered icosahedron from the seabed to `top` above the water
+const ICO = (() => { const g = new THREE.IcosahedronGeometry(1, 0), p = g.attributes.position.array, out = []; for (let i = 0; i < p.length; i += 9) out.push([[p[i], p[i + 1], p[i + 2]], [p[i + 3], p[i + 4], p[i + 5]], [p[i + 6], p[i + 7], p[i + 8]]]); g.dispose(); return out; })();
+function rock(m, s, y, top, water, seed) {   // (heights in the item's frame; water: the sea's level in it)
+  const H = Math.max(0.6, top - y), cy = (y + top) / 2, R = s / 2, J = (q) => { const k = hash(q[0] * 3.1 + seed, q[1] * 5.7 + q[2] * 2.3) * 0.35 + 0.82; return [q[0] * R * k, cy + q[1] * H / 2 * (q[1] > 0 ? 1 : 1.05), q[2] * R * k * 0.9]; };
+  for (const [a, b, c] of ICO) { const A = J(a), B2 = J(b), C2 = J(c), my = (A[1] + B2[1] + C2[1]) / 3, cl = mul(my < water + 0.25 ? TUFFD : TUFF, 0.75 + 0.3 * hash(A[0] + seed, C2[2])); m.tri(A, B2, C2, cl); }
+}
+// ---- the car ferry (m08): one merged geometry, bow along local +x, waterline at y = 0, plain livery (white over a blue
+// band and a red bottom, no name); the stern ramp is the last vertices (ramp.start, ramp.count), stored in its own frame
+// (along it, through it, across) so the game turns it about the hinge (ferryRamp) ----
+export function ferryGeometry(L, B) {
+  const m = new MB({}, 0).frame(), WH = col('#f1f0ea'), BL = col('#24406b'), RED = col('#8a2e24'), DK = col('#1b2228'), GL = col('#22313b'), GREY = col('#9aa0a3');
+  const hl = L / 2, hb = B / 2, yD = 7.3, x1 = hl - 13, plan = [[-hl, -hb], [x1, -hb], [hl - 4, -hb * 0.55], [hl, 0], [hl - 4, hb * 0.55], [x1, hb], [-hl, hb]];
+  const bands = [[-3, 0.3, RED], [0.3, 2.2, BL], [2.2, yD, WH], [yD, yD + 1.1, WH]];
+  for (let i = 0; i < plan.length - 1; i++) { const [ax, az] = plan[i], [bx, bz] = plan[i + 1], nx = bz - az, nz = -(bx - ax);
+    for (const [y0, y1, c] of bands) m.qf([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], c, [nx, 0, nz], false); }
+  // the stern: white with the car deck's opening; the decks over the hull
+  m.qf([-hl, -3, -hb], [-hl, -3, hb], [-hl, 2.8, hb], [-hl, 2.8, -hb], RED, [-1, 0, 0], false);
+  m.qf([-hl, 2.8, -hb], [-hl, 2.8, -hb + 2], [-hl, yD + 1.1, -hb + 2], [-hl, yD + 1.1, -hb], WH, [-1, 0, 0], false); m.qf([-hl, 2.8, hb - 2], [-hl, 2.8, hb], [-hl, yD + 1.1, hb], [-hl, yD + 1.1, hb - 2], WH, [-1, 0, 0], false);
+  m.qf([-hl, 7.0, -hb + 2], [-hl, 7.0, hb - 2], [-hl, yD + 1.1, hb - 2], [-hl, yD + 1.1, -hb + 2], WH, [-1, 0, 0], false);
+  m.qf([-hl + 0.6, 2.8, -hb + 2], [-hl + 0.6, 2.8, hb - 2], [-hl + 0.6, 7.0, hb - 2], [-hl + 0.6, 7.0, -hb + 2], DK, [-1, 0, 0], false);
+  for (const sd of [-1, 1]) m.qf([-hl, 2.8, sd * (hb - 2)], [-hl + 0.6, 2.8, sd * (hb - 2)], [-hl + 0.6, 7.0, sd * (hb - 2)], [-hl, 7.0, sd * (hb - 2)], DK, [0, 0, -sd], false);
+  for (let i = 1; i < plan.length - 2; i++) m.qf([plan[0][0], yD + 1.1, plan[0][1]], [plan[i][0], yD + 1.1, plan[i][1]], [plan[i + 1][0], yD + 1.1, plan[i + 1][1]], [plan[i + 1][0], yD + 1.1, plan[i + 1][1]], col('#8d8f86'), [0, 1, 0], false);
+  // the superstructure: two decks of saloons with window bands, the bridge and its wings, a funnel aft, a mast
+  const sx0 = -hl + 16, sx1 = hl - 16, hw = hb - 1.2, y1 = yD + 1.1;
+  m.box((sx0 + sx1) / 2, y1 + 1.4, 0, (sx1 - sx0) / 2, 1.4, hw, WH); m.box((sx0 + sx1) / 2 + 0.01, y1 + 1.55, 0, (sx1 - sx0) / 2 - 0.6, 0.45, hw + 0.02, GL, 0, 1 | 2 | 4);
+  m.box((sx0 + sx1) / 2 + 4, y1 + 4.0, 0, (sx1 - sx0) / 2 - 6, 1.2, hw - 1, WH); m.box((sx0 + sx1) / 2 + 4.01, y1 + 4.15, 0, (sx1 - sx0) / 2 - 6.5, 0.38, hw - 0.98, GL, 0, 1 | 2 | 4);
+  m.box(sx1 - 6, y1 + 6.3, 0, 3.2, 1.1, hb + 0.4, WH); m.box(sx1 - 2.79, y1 + 6.45, 0, 0.02, 0.5, hb + 0.1, GL, 0, 4); m.box(sx1 - 6, y1 + 7.45, 0, 3.4, 0.08, hb + 0.5, GREY, 0, 16);
+  m.box(sx0 + 7, y1 + 6.2, 0, 2.2, 3.4, 1.6, WH); m.box(sx0 + 7, y1 + 8.6, 0, 2.21, 0.5, 1.61, BL); m.box(sx0 + 7, y1 + 9.65, 0, 2.0, 0.08, 1.4, DK, 0, 16);
+  m.cyl(sx1 - 8, y1 + 7.5, 0, 0.12, 0.08, 4.5, GREY, 5, false);
+  for (const sd of [-1, 1]) for (let k = 0; k < 5; k++) m.box(sx0 + 4 + k * 6.5, y1 + 3.0, sd * (hw - 0.3), 0.9, 0.35, 0.3, col('#d86a2a'), 0, 63);   // the lifeboat canisters along the boat deck
+  const ship = m.P.length / 3;
+  // the stern ramp in its own frame: x along it (0 at the hinge .. 5 m), y through it (its deck at 0, the slab under it
+  // to +0.35, the rails over it to -0.6: the frame is turned so that +y points down when the ramp lies on the mole), z across
+  const r = new MB({}, 0).frame(), RL = 5, RW = hb - 2.3;
+  r.box(RL / 2, 0.175, 0, RL / 2, 0.175, RW, col('#5f6467')); for (let k = 0; k < 9; k++) r.box(0.3 + k * 0.55, -0.015, 0, 0.04, 0.015, RW - 0.1, col('#3f4447'), 0, 32);
+  r.box(RL / 2, -0.3, -RW + 0.1, RL / 2, 0.3, 0.06, col('#c9cbc9'), 0, 63 - 16); r.box(RL / 2, -0.3, RW - 0.1, RL / 2, 0.3, 0.06, col('#c9cbc9'), 0, 63 - 16);
+  const base = m.P.length / 3; for (const a of ['P', 'N', 'K']) m[a].push(...r[a]); for (const i of r.I) m.I.push(base + i);
+  return { geometry: m.geometry(), ramp: { start: ship, count: r.P.length / 3, P: Float32Array.from(r.P), N: Float32Array.from(r.N), hinge: [-hl, 2.8], len: RL } };
+}
+// turn the ramp: angle 0 lying out from the stern onto the mole (slightly down), 1 raised against the stern
+export function ferryRamp(geo, ramp, up) {
+  const phi = Math.PI + 0.04 - (Math.PI / 2 + 0.04) * up, c = Math.cos(phi), sn = Math.sin(phi), [hx, hy] = ramp.hinge, P = geo.attributes.position, N = geo.attributes.normal, pa = P.array, na = N.array;
+  for (let i = 0; i < ramp.count; i++) { const a = ramp.P[i * 3], t = ramp.P[i * 3 + 1], zz = ramp.P[i * 3 + 2], o = (ramp.start + i) * 3, nx = ramp.N[i * 3], ny = ramp.N[i * 3 + 1];
+    pa[o] = hx + a * c - t * sn; pa[o + 1] = hy + a * sn + t * c; pa[o + 2] = zz; na[o] = nx * c - ny * sn; na[o + 1] = nx * sn + ny * c; na[o + 2] = ramp.N[i * 3 + 2]; }
+  P.clearUpdateRanges(); P.addUpdateRange(ramp.start * 3, ramp.count * 3); P.needsUpdate = true; N.clearUpdateRanges(); N.addUpdateRange(ramp.start * 3, ramp.count * 3); N.needsUpdate = true;
+}
+
 function placeItem(m, it) {
   switch (it.t) {
     case 'pdoor': { const f0 = Math.max(0, it.f0);
@@ -420,6 +513,8 @@ function placeItem(m, it) {
         m.qf([x0, yb, zb], [x1, yb, zb], [x1, yf, zf], [x0, yf, zf], c, [0, 1, 0.3], false); m.qf([x0, yf, zf], [x1, yf, zf], [x1, yf - 0.18, zf + 0.01], [x0, yf - 0.18, zf + 0.01], c, [0, 0, 1], false); }
       m.box(0, 1.55, zb + 0.02, W * 0.36, 0.13, 0.015, WH, 0, 1); letters(m, it.name, 0, 1.55, zb + 0.037, Math.min(0.03, (W * 0.72 - 0.1) / (it.name.length * 4 - 1)), BLUE);
       break; }
+    case 'pcave': { m.frame(it.x, 0, it.z, it.yaw); caveRock(m, it); break; }   // (drawn from sea level; it.y is the seabed at its face)
+    case 'prock': { rock(m, it.s, Math.max(0, -it.y - it.s * 0.7), it.top - it.y, -it.y, it.x * 7.1 + it.z * 3.3); break; }   // (the frame is at the seabed, it.y: a boulder round the waterline)
     case 'plemon': { const h = it.h; m.cyl(0, -0.02, 0, 0.08, 0.05, h * 0.55, BARK, 6, false); m.cyl(0, -0.02, 0, 0.45, 0.45, 0.04, SOIL, 9);
       for (let k = 0; k < 16; k++) { const a = k * 2.399, r = 0.35 + 0.3 * ((k * 7) % 5) / 5, yy = h * 0.5 + 0.15 + 0.6 * ((k * 3) % 7) / 7; m.box(Math.cos(a) * r, yy, Math.sin(a) * r, 0.045, 0.05, 0.045, k % 5 ? col('#f2d33b') : col('#e7c22a'), a, 63); }
       break; }

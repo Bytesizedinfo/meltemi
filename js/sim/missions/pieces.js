@@ -1,4 +1,4 @@
-// Set pieces of missions 1 to 6 (docs/story-bible.md section 4): the pure rules that the game's runner
+// Set pieces of missions 1 to 8 (docs/story-bible.md section 4): the pure rules that the game's runner
 // (js/game/systems/setpieces.js) drives with the real world and the Node bot (js/test/tests_pieces.js) with scripted
 // players. No DOM, no three.js; nothing is allocated per step once a piece is made.
 //   PIECES                       stub name -> kind: the stubs that have a set piece (the other missions' stubs are still skipped)
@@ -30,13 +30,20 @@
 //   createSearch(plan)           m05 search: E held at the marked bin drops the aprons (drop: once, the runner tells the
 //                                police); at Teresa's door with no unit in sight: escaped. step(dt, L { x, z }, holdE,
 //                                inSight, arrested) -> 'escaped' | 'arrested' | null; searchPlan(lets, home)
-//   createDelivery()             m06 delivery_drive: step(dt, clockMin, arrived) -> 'ok' (by dlv_late) | 'late' | null;
+//   createDelivery(due?, late?)  m06 delivery_drive: step(dt, clockMin, arrived) -> 'ok' (by dlv_late) | 'late' | null;
 //                                deliveryRoute(from, park): the cold stores to the villa's stop by Via Roma and Via Chiaia
 //   createGrove(plan)            m06 grove: Lena in the villa's lemon grove at night; Valli and Aldo on the terrace look up
 //                                at registered moments (cued); E held, standing, within reach and in clear line of the
 //                                table while the envelope crosses it photographs it. step(dt, L { x, y, z, moving },
 //                                holdE) -> 'ok' | 'seen' | null; the handover missed: cut (takeCut(): from the top again);
 //                                grovePlan(D, villa), groveBoxes(D, villa) (the trees and walls, tops above sea level)
+//   createToCave(goal)           m07 to_cave: step(dt, boat, hit) -> 'ok' (at the mouth) | 'capsized' | null; caveRoute(D)
+//   createBoatChase()            m07 boat_chase: step(dt, lead, meltemi, stopped, hit) -> 'caught' | 'lost' | 'crashed' | null;
+//                                chaseRoute(D), chaseStart(D), meltemiPace(topV), meltemiDies(D, x, z), topSpeed(spec)
+//   createFerryRace()            m08 ferry_race: the delivery's rule against the ramp's lift: step(dt, clockMin, arrived,
+//                                delayed) -> 'made' | 'missed' | null; ferryLift(delayed), ferryRoute(from, D),
+//                                ferryPlan(D), ferryAt(P, t, out) (the ferry at the ramp and leaving)
+//   createPortCheck(ramp)        m08 port_check: step(dt, lead, held, released) -> 'ok' | null
 //   carryRoute(), chasePath(steps), tailRoute(stop)   routes from the island's roads and the dressing's cliff stair
 //   makePath(pts), pathAt(path, s, out)               a polyline by distance along it (out: x, y, z, yaw)
 //   lunchOpen(clockMin), lunchHours(), missionHour(M), waitHour(beat), tailHour(y, m, d)
@@ -48,6 +55,8 @@ import { sunTimes, dayOfYear, utcOffset } from '../sun.js';
 import { ISLAND } from '../../../data/island.js';
 import { SCENES } from '../../../data/dialogue/index.js';
 import { FEATURES } from '../../../data/dialogue/state.js';
+import '../world/dressing.js';   // ferry_size, dr_fauno (the car ferry of m08)
+import { Boat } from '../boat.js';   // (and yamaha_f40, morace_park)
 
 register({
   wiki_fov: { t: 'Wikipedia, Field of view: the human visual field is a little over 210 degrees across, of which binocular vision covers 114 degrees', u: 'https://en.wikipedia.org/wiki/Field_of_view' },
@@ -632,9 +641,9 @@ export function createSearch(plan) {
 }
 
 // ---- m06 delivery_drive: the cool box from the cold stores to the villa on Poggio Chiaia by 21:00 ----
-export function createDelivery() {
+export function createDelivery(due = pv('dlv_due') * 60, late = pv('dlv_late') * 60) {   // (game minutes; m08's ferry race moves them)
   const st = {
-    t: 0, due: pv('dlv_due') * 60, late: pv('dlv_late') * 60, checkpoint: null,
+    t: 0, due, late, checkpoint: null,
     step(dt, clockMin, arrived) { st.t += dt; if (!arrived) return null; return clockMin <= st.late ? 'ok' : 'late'; },
   };
   return st;
@@ -696,6 +705,152 @@ export function createGrove(plan) {
       return null;
     },
     takeCut() { st.cut = false; st.t = 0; st.meter = 0; st.photo = 0; st.look = -1; st.cue = -1; st.hand = false; for (const w of W) { w.on = false; w.yaw = w.sit; } },
+  };
+  return st;
+}
+
+// ================= missions 7 and 8 =================
+register({}, {
+  // m07 to_cave
+  cave_cruise: C(10, 'm/s', 'yamaha_f40', 'ESTIMATE: Davide\'s RHIB on the run round the coast, about 19 kn (under the 21-26 kn she makes flat out)', [8, 12]),
+  cave_r: C(20, 'm', 'meltemi_bible', 'ESTIMATE (design): at the cave within this of its mouth', [10, 30]),
+  cave_channel: C(300, 'm', 'meltemi_bible', 'ESTIMATE (design): the back channel, the last stretch to the mouth, where Nico takes the helm (nico_shared_channel) and the player may take it from him', [150, 500]),
+  // m07 boat_chase
+  bc_wait: C(5, 's', 'meltemi_bible', 'ESTIMATE (design): from the chase start to the Meltemi under way', [2, 10]),
+  bc_gap: C(70, 'm', 'meltemi_bible', 'ESTIMATE (design): the pursuer starts this far out from the cave mouth, where they filmed from', [40, 120]),
+  bc_lost: C(300, 'm', 'meltemi_bible', 'ESTIMATE (design, from the story bible): over 300 m behind her for 30 s and she escapes (soft)', [300, 300]),
+  bc_lost_t: C(30, 's', 'meltemi_bible', 'ESTIMATE (design, from the story bible): over 300 m behind her for 30 s and she escapes', [30, 30]),
+  bc_reach: C(40, 'm', 'meltemi_bible', 'ESTIMATE (design): within reach of her when she stops on the shoal (a hail, a line thrown from close in)', [20, 60]),
+  bc_pace: C(0.9, '', 'meltemi_bible', 'ESTIMATE (design): her pace as a share of the pursuer\'s top speed: loaded with two divers and the bags, her engine overheating (it dies on the shoal)', [0.8, 0.97]),
+  bc_dies: C(14, 'm', 'meltemi_bible', 'ESTIMATE (design): her engine dies this far off the shoal\'s edge and she runs on onto it', [5, 25]),
+  // m08 ferry_race (the deadline rule of m06's delivery)
+  ferry_lift: C(14 + 10 / 60, 'h', 'meltemi_bible', 'ESTIMATE (design, from the story bible): the ramp lifts at 14:10', [14.16, 14.17]),
+  ferry_delay: C(5, 'min', 'meltemi_bible', 'ESTIMATE (design, from the story bible): about five minutes later when Peppe\'s ramp chain is twisted (m08_ramp_delayed)', [4, 6]),
+  ferry_rate: C(10, 's/s', 'meltemi_bible', 'ESTIMATE (design): game seconds per real second while the race runs (as dlv_rate): the 45 minutes from the call to the ramp are four and a half real minutes', [5, 15]),
+  ferry_ramp_s: C(45, 's', 'dr_fauno', 'ESTIMATE: the stern ramp lifting to its stowed stand (no ramp data in the source)', [20, 90]),
+  ferry_out_v: C(2.5, 'm/s', 'morace_park', 'ESTIMATE: the ferry leaving the harbour at about 5 knots, the coastal band\'s limit for small craft', [1.5, 3.1]),
+  ferry_acc_s: C(40, 's', 'dr_fauno', 'ESTIMATE: the time constant of a 70 m ferry getting under way', [20, 90]),
+  ferry_gone: C(350, 'm', 'dr_fauno', 'ESTIMATE (design): this far out past the harbour mouth she has left the scene', [200, 600]),
+  // m08 port_check
+  port_through: C(6, 'm', 'meltemi_bible', 'ESTIMATE (design): through the check, within this of the ramp area\'s middle', [3, 10]),
+});
+Object.assign(PIECES, { to_cave: 'boat', boat_chase: 'boatchase', ferry_race: 'drive', port_check: 'portcheck' });
+
+// ---- m07 to_cave: from the lee mole round the north-east coast to the Punta Est cave ----
+// The way: open water 100-200 m off the coast (tests_pieces checks every leg for depth): from the lee mole's seaward
+// face north past its head, east along the north coast, down the east coast past the Corricella, round the north-east
+// shelf and south to the cave's mouth. step(dt, boat { x, z }, hit (capsized or aground)) -> 'ok' | 'capsized' | null;
+// channel: in the last cave_channel metres
+const CAVE_WAY = [[366, -935], [450, -990], [700, -975], [900, -900], [1080, -760], [1130, -520], [1350, -440], [1560, -330], [1610, -80], [1590, 120]];
+export function caveRoute(D) {
+  const lee = D.decks.find((d) => d.kind === 'leemole'), a = Math.min(lee.L - 8, 26), o = lee.W / 2 + 3, c = D.places.punta_est_cave;
+  return [[lee.x + lee.ux * a - lee.uz * o, lee.z + lee.uz * a + lee.ux * o], ...CAVE_WAY, [c.x, c.z]];
+}
+export function createToCave(goal) {
+  const st = {
+    goal, t: 0, d: Infinity, channel: false, why: null,
+    step(dt, at, hit) {
+      st.t += dt; if (hit) { st.why = 'capsized'; return 'capsized'; }
+      st.d = Math.hypot(at.x - goal.x, at.z - goal.z); st.channel = st.d < pv('cave_channel');
+      return st.d < pv('cave_r') ? 'ok' : null;
+    },
+  };
+  return st;
+}
+
+// ---- m07 boat_chase: the Meltemi from the cave round Punta Est and south-west under the cliffs to the shoal ----
+// She runs her way on a route pilot at bc_pace of the pursuer's top speed; her engine dies bc_dies off the shoal.
+// step(dt, lead { x, z }, meltemi { x, z }, stopped (her engine dead), hit (the pursuer capsized or aground))
+//   -> 'caught' (within bc_reach once she has stopped) | 'lost' (over bc_lost for bc_lost_t) | 'crashed' | null
+const CHASE_WAY = [[1575, 100], [1595, -80], [1520, -310], [1300, -440], [1100, -500]];
+export function chaseRoute(D) { const c = D.places.punta_est_cave, s = D.shoals[0]; return [[c.x, c.z], ...CHASE_WAY, [s.x, s.z]]; }
+export function chaseStart(D) {   // the pursuer: out to sea from the mouth, bow to it
+  const c = D.places.punta_est_cave, g = pv('bc_gap'), x = c.x + c.out.x * g, z = c.z + c.out.z * g;
+  return { x, z, yaw: Math.atan2(c.out.z, -c.out.x) };
+}
+export const meltemiPace = (topV) => topV * pv('bc_pace');
+// a hull's top speed (m/s) on the hull model, flat out in calm water for a minute (the chase sets her pace from it)
+const CALM = { depth: () => 50, solid: () => false, sea: { hs: 0, dir: 0, period: 4 }, t: 0 };
+export function topSpeed(spec) { const b = new Boat(spec); b.input = { throttle: 1, steer: 0 }; for (let i = 0; i < 1800; i++) b.step(1 / 30, CALM); return b.u; }
+export const meltemiDies = (D, x, z) => { const s = D.shoals[0]; return Math.hypot(x - s.x, z - s.z) < s.r + pv('bc_dies'); };
+export function createBoatChase() {
+  const st = {
+    t: 0, go: false, gap: 0, far: 0, stopped: false, why: null,
+    step(dt, lead, mel, stopped, hit) {
+      st.t += dt; st.go = st.t >= pv('bc_wait');
+      if (hit) { st.why = 'crash'; return 'crashed'; }
+      st.gap = Math.hypot(lead.x - mel.x, lead.z - mel.z); st.stopped = !!stopped;
+      if (st.stopped && st.gap <= pv('bc_reach')) return 'caught';
+      st.far = st.gap > pv('bc_lost') ? st.far + dt : 0;
+      if (st.far >= pv('bc_lost_t')) { st.why = 'lost'; return 'lost'; }
+      return null;
+    },
+  };
+  return st;
+}
+
+// ---- m08 ferry_race: Nico by car from Chiaia to the ferry ramp before it lifts ----
+// The ramp lifts at ferry_lift, ferry_delay later with m08_ramp_delayed (read every step). The rule is the delivery's
+// (an outcome only on arrival): by the lift 'made', after it 'missed'. ferryRoute(from, D): up Via Chiaia to Centro, down
+// Via Roma, west along Via Marina to the point nearest the ferry mole's root (arrived there, or on foot at the ramp)
+export const ferryLift = (delayed) => pv('ferry_lift') * 60 + (delayed ? pv('ferry_delay') : 0);   // game minutes
+export function createFerryRace() {
+  const R = createDelivery(ferryLift(false), ferryLift(false));
+  const st = {
+    t: 0, lift: R.due, checkpoint: null,
+    step(dt, clockMin, arrived, delayed) {
+      st.lift = R.due = R.late = ferryLift(delayed);
+      const o = R.step(dt, clockMin, arrived); st.t = R.t;
+      return o === 'ok' ? 'made' : o === 'late' ? 'missed' : null;
+    },
+  };
+  return st;
+}
+export function ferryRoute(from, D) {
+  const vc = road('via_chiaia'), vr = road('via_roma'), vm = road('via_marina'), a = nearestOn(vc, from.x, from.z), pts = [[a.x, a.z]];
+  for (let i = a.k; i >= 0; i--) pts.push(vc[i]);
+  for (let i = vr.length - 2; i >= 0; i--) pts.push(vr[i]);
+  const mole = D.decks.find((d) => d.kind === 'mole'), iRoma = vm.findIndex((p) => p[0] === vr[0][0] && p[1] === vr[0][1]), b = nearestOn(vm, mole.x, mole.z);
+  for (let i = iRoma - 1; i > b.k; i--) pts.push(vm[i]);
+  pts.push([b.x, b.z]);   // the car stops on Via Marina by the mole's root (the piazza's tables are between): the last 40 m on foot
+  return pts;
+}
+// the car ferry at the ramp: stern to the mole's basin face across the ramp area, her axis square to the mole, bow into
+// the basin; at the lift she raises her stern ramp (ferry_ramp_s), pulls off ahead, turns for the harbour mouth and
+// goes out to sea; ferry_gone past the mouth she has left the scene. ferryPlan(D) -> { L, B, berth { x, z, yaw }, stern,
+// path }; ferryAt(P, t (seconds since the lift; < 0 before it), out) -> out { x, z, yaw, ramp 0 (down) .. 1 (up), gone }
+// (boat frame: forward is (cos yaw, -sin yaw))
+export function ferryPlan(D) {
+  const [L, B] = pv('ferry_size'), F = D.ferry, m = D.decks.find((d) => d.kind === 'mole'), nx = -m.uz * F.side, nz = m.ux * F.side;
+  const a = (F.x - m.x) * m.ux + (F.z - m.z) * m.uz, sx = m.x + m.ux * a + nx * m.W / 2, sz = m.z + m.uz * a + nz * m.W / 2, cx = sx + nx * L / 2, cz = sz + nz * L / 2;
+  const st = boatStations(D), bw = D.bw, mo = st.mouth, ox = bw.sx, oz = bw.sz, G = pv('ferry_gone');
+  let pts = [[cx, cz], [cx + nx * 40, cz + nz * 40], [mo.x - ox * 70, mo.z - oz * 70], [mo.x, mo.z], [mo.x + ox * G, mo.z + oz * G]];
+  for (let it = 0; it < 4; it++) { const q = [pts[0]]; for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1]; if (i) q.push([ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25]); if (i < pts.length - 2) q.push([ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75]); } q.push(pts[pts.length - 1]); pts = q; }
+  return { L, B, berth: { x: cx, z: cz, yaw: Math.atan2(-nz, nx) }, stern: { x: sx, z: sz }, path: makePath(pts), out: { x: ox, z: oz } };
+}
+const fTmp = { x: 0, y: 0, z: 0, yaw: 0 };
+export function ferryAt(P, t, out) {
+  out.ramp = t <= 0 ? 0 : Math.min(1, t / pv('ferry_ramp_s')); out.gone = false;
+  const tm = t - pv('ferry_ramp_s'), T = pv('ferry_acc_s');
+  let s = tm > 0 ? pv('ferry_out_v') * (tm - T * (1 - Math.exp(-tm / T))) : 0;
+  if (s >= P.path.L) { s = P.path.L; out.gone = true; }
+  pathAt(P.path, s, fTmp); out.x = fTmp.x; out.z = fTmp.z; out.yaw = s > 0.5 ? Math.atan2(-Math.cos(fTmp.yaw), Math.sin(fTmp.yaw)) : P.berth.yaw;
+  return out;
+}
+
+// ---- m08 port_check: Lena on foot through the Carabinieri's check at the ferry mole to the ramp ----
+// The police model runs the check itself (systems/police.js: whoever boards while the port is watched); the piece only
+// waits: through to the ramp area (within port_through) while not held, or released after being held: 'ok'.
+// step(dt, lead { x, z }, held (chased or in an arrest), released (let go since the piece began)) -> 'ok' | null
+export function createPortCheck(ramp) {
+  const st = {
+    ramp, t: 0, d: Infinity, held: false, wasHeld: false,
+    step(dt, L, held, released) {
+      st.t += dt; st.held = !!held; if (held) { st.wasHeld = true; return null; }
+      if (st.wasHeld && released) return 'ok';
+      st.d = Math.hypot(L.x - ramp.x, L.z - ramp.z);
+      return st.d < pv('port_through') ? 'ok' : null;
+    },
   };
   return st;
 }

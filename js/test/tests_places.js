@@ -10,7 +10,8 @@ import { TOWN } from '../../data/town.js';
 import { unpackTown } from '../sim/world/town.js';
 import { footprintIndex } from '../sim/world/flora.js';
 import { surfaceAt } from '../sim/world/dressing.js';
-import { placeIndex } from '../sim/world/places.js';
+import { placeIndex, shoalDepth } from '../sim/world/places.js';
+import { Boat, boatSpec } from '../sim/boat.js';
 import { DRESSING as D } from '../../data/dressing.js';
 import { FEATURES } from '../../data/dialogue/state.js';
 import { SCENES } from '../../data/dialogue/index.js';
@@ -112,6 +113,27 @@ export const TESTS_PLACES = [
       }
       const st = it('pstall'), stallOk = st.length === 1 && st[0].w === pv('pl_stall_w') && st[0].d === pv('pl_stall_d') && Math.hypot(st[0].x - D.places.cold_stores.x, st[0].z - D.places.cold_stores.z) < 25;
       return { pass: !bad.length && letsOk && binOk && assuntaOk && villaOk && stallOk, info: { places: rows, problems: bad.slice(0, 5), letsOk, gaps: pairs.map((d) => +d.toFixed(1)), binOk, assuntaOk, villa, stallOk } };
+    },
+  },
+  {
+    name: 'places_missions_7_8', tag: 'F', covers: ['pl_cave_near', 'pl_cave_w', 'pl_cave_d', 'pl_cave_h', 'pl_arch_w', 'pl_arch_h', 'pl_arch_in', 'pl_shoal_r', 'pl_shoal_off', 'pl_shoal_top'],
+    run() {
+      // the cave: its mouth at sea (water over 2 m deep) within 60 m of the bible's point, the rock with its arch at the
+      // waterline facing the sea, its stand ashore, the Meltemi's mooring at sea far out of sight of the harbour; the shoal
+      // at sea within 60 m of the landing, shallower than a gozzo's draft at its top, and a gozzo motoring at it grounds
+      const isl = island(), C = D.places.punta_est_cave, f = FEATURES.punta_est_cave, cave = D.items.find((i) => i.t === 'pcave'), sh = D.shoals[0], L = FEATURES.corricella_landing;
+      const seabed = (x, z) => Math.min(-isl.height(x, z), shoalDepth(D, x, z)), face = Math.abs(isl.height(cave.x, cave.z)), outward = Math.sin(cave.yaw) * C.out.x + Math.cos(cave.yaw) * C.out.z;
+      const harbour = Math.hypot(C.mooring.x - D.places.lee_mole.x, C.mooring.z - D.places.lee_mole.z);
+      const sp = boatSpec('gozzo'), dx = sh.x - L.x, dz = sh.z - L.z, dl = Math.hypot(dx, dz), sx = sh.x + dx / dl * 70, sz = sh.z + dz / dl * 70, b = new Boat(sp, sx, sz, Math.atan2(dz, -dx));
+      b.input = { throttle: 0.6, steer: 0 }; const env = { depth: seabed, solid: () => false, sea: { hs: 0, dir: 0, period: 4 }, t: 0 }; let grounded = null;
+      for (let t = 0; t < 60 && !grounded; t += 1 / 30) { b.step(1 / 30, env); if (b.event === 1 || b.aground) grounded = { t: +t.toFixed(1), x: +b.x.toFixed(1), z: +b.z.toFixed(1), d: +Math.hypot(b.x - sh.x, b.z - sh.z).toFixed(1) }; }
+      const rocks = D.items.filter((i) => i.t === 'prock'), awash = rocks.filter((r) => Math.hypot(r.x - sh.x, r.z - sh.z) < sh.r).length;
+      const res = { cave: { x: C.x, z: C.z, fromBible: +Math.hypot(C.x - f.x, C.z - f.z).toFixed(1), depth: +seabed(C.x, C.z).toFixed(2), faceH: +face.toFixed(2), standH: C.stand.y, outward: +outward.toFixed(2), mooring: C.mooring, mooringDepth: +seabed(C.mooring.x, C.mooring.z).toFixed(2), harbourM: Math.round(harbour) },
+        shoal: { x: sh.x, z: sh.z, fromLanding: +Math.hypot(sh.x - L.x, sh.z - L.z).toFixed(1), islandDepth: +(-isl.height(sh.x, sh.z)).toFixed(2), top: seabed(sh.x, sh.z), rocks: awash, grounded } };
+      const pass = res.cave.fromBible <= 60 && res.cave.depth > 2 && face < 2 && outward > 0.99 && cave.w === pv('pl_cave_w') && cave.d === pv('pl_cave_d') && cave.h === pv('pl_cave_h') && cave.aw === pv('pl_arch_w') && cave.ah === pv('pl_arch_h') && cave.ain === pv('pl_arch_in')
+        && C.stand.y > 0.3 && res.cave.mooringDepth > 2.5 && harbour > 1200 && C.built && res.shoal.fromLanding <= 60 && Math.abs(res.shoal.fromLanding - pv('pl_shoal_off')) < 1 && res.shoal.islandDepth > 1
+        && res.shoal.top === pv('pl_shoal_top') && pv('pl_shoal_top') < sp.draft && sh.r === pv('pl_shoal_r') && awash >= 5 && grounded && grounded.d < sh.r && Math.hypot(sx - sh.x, sz - sh.z) > 60;
+      return { pass, info: res };
     },
   },
   {

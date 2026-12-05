@@ -812,6 +812,8 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
       // elsewhere the ground
       p.onWalk = false; let y0 = NaN;
       if (p.ri >= NRI) { walkY(p.ri, p.x, p.z); if (WY.d < roads[p.ri].width / 2 + 0.6) { p.onWalk = true; y0 = WY.y; p.gx = WY.gx; p.gz = WY.gz; } }
+      // a walkway laid over a deck (the ferry mole's ramp) whose line runs under the deck's surface: the deck wins
+      if (p.onWalk && roads[p.ri].name !== 'steps') { const yd = deckY(p.x, p.z); if (yd > y0 + 0.05) { y0 = yd; const ya = deckY(p.x + 0.5, p.z), yb = deckY(p.x, p.z + 0.5); p.gx = ya === ya ? (ya - yd) * 2 : 0; p.gz = yb === yb ? (yb - yd) * 2 : 0; } }
       if (!p.onWalk) { const yd = deckY(p.x, p.z); if (yd === yd) { y0 = yd; const ya = deckY(p.x + 0.5, p.z), yb = deckY(p.x, p.z + 0.5); p.gx = ya === ya ? (ya - yd) * 2 : 0; p.gz = yb === yb ? (yb - yd) * 2 : 0; } }
       if (y0 !== y0) { y0 = isl.height(p.x, p.z); p.gx = (isl.height(p.x + 0.5, p.z) - y0) * 2; p.gz = (isl.height(p.x, p.z + 0.5) - y0) * 2; }
       p.hy = y0;

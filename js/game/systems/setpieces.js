@@ -19,7 +19,15 @@
 // bin drops the aprons through ctx.police.setOutfit; Teresa's door with no unit in sight, or the police model's arrest).
 // m06: the delivery (Nico's 4x4 with the cool box from the cold stores to the villa's stop, the clock at dlv_rate, by
 // 21:00 in the chip; after 21:30 late), the grove (the stealth rule outdoors on the slope: Valli and Aldo look up at
-// registered moments; E held standing while the envelope crosses the table). Starting a mission sets
+// registered moments; E held standing while the envelope crosses the table). m07: the run to the cave (Davide's RHIB on
+// a route pilot, Z on to the back channel, Nico at the helm there with nico_shared_channel and H for the player; alone,
+// Lena at the helm of Nico's Concetta; aground or capsized: back to the mole), the chase (the Meltemi on a route pilot
+// at bc_pace of the pursuer's top speed round Punta Est to the Corricella shoal, where her engine dies; lost, caught,
+// aground: back to the chase start); the Meltemi lies out of sight at her mooring by the cave except in m07's pieces and
+// m03's escape. m08: the car ferry at the ramp on the day (one mesh: its stern ramp lifts at 14:10, or 14:15 with
+// m08_ramp_delayed, then she pulls off and leaves), the race (the delivery's drive from Chiaia to the ferry mole against
+// the lift), the port check (Lena on foot past an officer at the mole's root to the ramp; the police model checks her
+// if she is wanted, and the piece waits until she is through or let go). Starting a mission sets
 // the calendar and the clock to its first hour; a scene that waits for its hour (m02's collision at 19:30) shows a
 // "wait until" objective, and Z skips the clock to it (with a fade).
 // Publishes: ctx.setpieces { has(stub), offer(ref, beat) -> outcome | null, began(mission), holds(beat) -> bool,
@@ -32,18 +40,25 @@
 //   ctx.timeScale (held at cold_rate in the cold store), ctx.DATE, ctx.isl, ctx.buildings, ctx.down, ctx.onKey, ctx.player().
 // ?piecedemo=<stub> (with ?mission=m02 for m02's) plays the beats before it, switches lead, sets the clock to the hour of
 // the scene after it and starts it (the carry then walks itself, the recording holds E): review shots and profiles;
-// &plan=boat|scooter picks m03's escape; ?piecedemo=statue stands the Archangel on the abbey steps.
+// &plan=boat|scooter picks m03's escape; ?piecedemo=statue stands the Archangel on the abbey steps. m07: &plan=davide
+// (and channel: Nico's back channel) rides with Davide; ?piecedemo=boat_chase&plan=auto lets the RHIB chase on a pilot
+// (profiles).
 // Saves: setpieces { name, ref } while a piece runs: the load restarts it at its checkpoint.
 // Draws: the float (one merged mesh, layer 1, in the scene only during the carry: a draw and its shadow), the cold
 // store's spot rings (one instanced mesh, only while Lena is in Cella 3 or the search marks its bin), the cool box (one
 // merged mesh in the back of Nico's 4x4 during the delivery: a draw and its shadow), the statue and its bearers (one merged mesh,
-// only while m04_feast plays), Bebè's van (a car of systems/vehicles.js, hidden and its body off when no escape runs);
+// only while m04_feast plays), Bebè's van (a car of systems/vehicles.js, hidden and its body off when no escape runs),
+// the car ferry (one mesh with vertex colours, reflected, no shadow: 2 draws, in the scene only on m08's day until she
+// has gone; js/render/dressing.js ferryGeometry);
 // nothing else of its own (the cast, the crewman, the boats, scooters and their AI riders are the other systems').
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath, tailRoute, makePath, lunchOpen, lunchHours, missionHour,
   waitHour, tailHour, createRunner, pathAt, createColdStore, createEscape, boatStations, scooterRoute, boatHit, createChaseDriver, toninoRoute, createTailFoot,
-  meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove } from '../../sim/missions/pieces.js';
+  meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove,
+  caveRoute, createToCave, chaseRoute, chaseStart, meltemiPace, meltemiDies, createBoatChase, ferryLift, createFerryRace, ferryRoute, ferryPlan, ferryAt, createPortCheck, topSpeed, makePath as wayPath } from '../../sim/missions/pieces.js';
+import { ferryGeometry, ferryRamp } from '../../render/dressing.js';
+import { shoalDepth } from '../../sim/world/places.js';
 import { createOcclusion } from '../../sim/police/knowledge.js';
 import { missionDay, CAST_AV } from '../../sim/missions/defs.js';
 import { routePath } from '../../sim/pilot.js';
@@ -441,7 +456,7 @@ export function create(ctx) {
       return createEscape(this.kind, this.goal);
     },
     ready: () => true,
-    home(R) { if (R && !this.homes.has(R)) this.homes.set(R, { x: R.sim.x, z: R.sim.z, yaw: R.sim.yaw }); },
+    home(R) { if (R && !this.homes.has(R)) this.homes.set(R, R.name === MELTEMI && melHarbour ? melHarbour : { x: R.sim.x, z: R.sim.z, yaw: R.sim.yaw }); },   // (the Meltemi: off the cold stores, not her mooring out of sight)
     begin(P) {
       this.rolling = false; this.drv = null; this.lenaDown = 0;
       if (this.kind === 'boat') {
@@ -822,7 +837,259 @@ export function create(ctx) {
   };
 
   // ================= the runner =================
-  const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail, cold_store: cold, escape, tail_tonino: tailT, record, lane_fight: fightM5, search, delivery_drive: delivery, grove };
+  // ================= m07: the Meltemi (out of sight but in m07's pieces and m03's escape) =================
+  // On the first step she goes from where the rides put her (off the cold stores: m03's escape brings her back there) to
+  // her mooring round the cave's rock; after a piece she goes back there once the camera is 250 m away
+  const MELTEMI = 'Meltemi', NICO_BOAT = 'Concetta', RHIB = 'coast guard RHIB';
+  let melHarbour = null, melT = 0;
+  function meltemiStep(dt) {
+    if ((melT -= dt) > 0) return; melT = 1;
+    const M = rideNamed(MELTEMI), C = ctx.places.get('punta_est_cave'), mo = C && C.mooring; if (!M || !mo) return;
+    let first = false; if (!melHarbour) { first = true; melHarbour = Math.hypot(M.sim.x - mo.x, M.sim.z - mo.z) > 50 ? { x: M.sim.x, z: M.sim.z, yaw: M.sim.yaw } : { x: 296, z: -828, yaw: Math.PI / 2 }; }
+    if ((H && (H === escape || H === toCave || H === chaseB)) || M.rider || M.pilot || Math.hypot(M.sim.x - mo.x, M.sim.z - mo.z) < 3) return;
+    const S = story.state, m7 = S && S.m && S.m.id === 'm07', c = ctx.camera.position;
+    if (!first && (m7 || Math.hypot(M.pos.x - c.x, M.pos.z - c.z) < 250)) return;
+    placeRide(M, mo.x, mo.z, mo.yaw);
+  }
+  const homes = new Map(), home = (R) => { if (R && !homes.has(R)) homes.set(R, { x: R.sim.x, z: R.sim.z, yaw: R.sim.yaw }); };
+  const sendHome = (R) => { const h = R && homes.get(R); if (h) placeRide(R, h.x, h.z, h.yaw); };
+  // a lead off a boat at sea (rides' dismount wants a landing within a stride), stowed aboard or freed
+  const offBoat = (L) => { const R = L.ride; if (R) { R.rider = null; L.ride = null; } };
+  const unstow = (L, x, z, yaw) => { if (L.stowed || !L.walker.enabled) { stream(x, z); putLead(L, x, ctx.isl.height(x, z) + 0.05, z, yaw, 0); L.prev = L.walker.feet(); L.cur = { ...L.prev }; } stow(L, false); };
+  const follow = (L, R) => { const p = R.pos; L.walker.place(p.x, 1.2, p.z, L.walker.state.yaw || 0); };   // a stowed lead's view and streaming follow the boat
+  const yawTo = (a, b) => Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+  // over the shoal faster than a bump at speed: aground (the rides' seabed is the island's alone; this is the shoal's share)
+  const onShoal = (R) => shoalDepth(DRESSING, R.pos.x, R.pos.z) < R.spec.draft && Math.abs(R.sim.u) > pv('esc_hit_v');
+  function meltemiAtMouth(M) { const C = ctx.places.get('punta_est_cave'); if (!M || !C) return; unpilot(M); placeRide(M, C.face.x + C.out.x * 6, C.face.z + C.out.z * 6, Math.atan2(-C.out.z, C.out.x)); }
+  // the stand ashore beside a place, its boat moored alongside the stand's water
+  function landAt(id, R, Rx, Rz, Ryaw, look) {   // (look: the point the leads and the view turn to)
+    const P = ctx.places.get(id); if (!P) return; const st = { ...P.stand }; if (look) st.yaw = Math.atan2(look.x - st.x, look.z - st.z);
+    offBoat(L0); offBoat(L1); stream(st.x, st.z);
+    if (R) { unpilot(R); placeRide(R, Rx, Rz, Ryaw); }
+    unstow(L0, st.x, st.z, st.yaw); unstow(L1, st.x + 1.4, st.z + 0.6, st.yaw);
+    putLead(L0, st.x, st.y, st.z, st.yaw, 0); L0.prev = L0.walker.feet(); L0.cur = { ...L0.prev }; putLead(L1, st.x + 1.4, st.y, st.z + 0.6, st.yaw, 0); L1.prev = L1.walker.feet(); L1.cur = { ...L1.prev };
+    L0.walker.setEnabled(true); L1.walker.setEnabled(true); L0.look.root.visible = L1.look.root.visible = true;
+    if (look) view(st.yaw);
+  }
+
+  // ================= m07 to_cave: round the north-east coast to the Punta Est cave at dawn =================
+  // With Davide (m07_with_davide): his RHIB from beside the lee mole on a route pilot at cave_cruise, the leads aboard
+  // (stowed; Lena's view follows the boat), Z skips ahead to the back channel; with nico_shared_channel Nico takes the
+  // helm there (piloted) and H gives it to the player. Alone (m07_alone): Lena at the helm of Nico's Concetta, Nico
+  // aboard. Capsized or aground at speed: 'capsized' (back to the mole). Arrived: the leads ashore on the rocks beside the
+  // cave (m07_cave's stand), their boat moored off the mouth; the Meltemi lies in the mouth from the start (loading)
+  const toCave = {
+    lead: 0, teleports: true, R: null, way: null, path: null, davide: false, helm: 'ai', settle: 0, skipAt: null, zWas: false, hWas: false,
+    make() {
+      this.way = caveRoute(DRESSING); this.path = wayPath(this.way);
+      const sp = { x: 0, y: 0, z: 0, yaw: 0 }; pathAt(this.path, this.path.L - pv('cave_channel') - 60, sp); this.skipAt = { x: sp.x, z: sp.z, k: this.path.k };
+      return createToCave(ctx.places.get('punta_est_cave'));
+    },
+    ready: () => true,
+    begin() {
+      if ((demoPlan === 'davide' || demoPlan === 'channel') && !story.flag('m07_with_davide')) story.setFlag('m07_with_davide');
+      if (demoPlan === 'channel' && !story.flag('nico_shared_channel')) story.setFlag('nico_shared_channel');
+      this.davide = story.flag('m07_with_davide'); this.R = rideNamed(this.davide ? RHIB : NICO_BOAT) || rideNamed('San Gennaro'); this.helm = 'ai'; this.settle = 0.6;
+      const w = this.way, R = this.R, yaw = yawTo(w[0], w[1]); home(R);
+      fadeThen(() => {
+        offBoat(L0); offBoat(L1); freeLead(L0, 0); freeLead(L1, 1); stream(w[0][0], w[0][1]);
+        meltemiAtMouth(rideNamed(MELTEMI));
+        if (R) { unpilot(R); placeRide(R, w[0][0], w[0][1], yaw); }
+        stow(L1, true); L1.walker.place(w[0][0], 2, w[0][1], 0);
+        if (this.davide) { stow(L0, true); if (R) { follow(L0, R); ctx.pilot(R, { route: w, speed: pv('cave_cruise') }); } }
+        else if (R) ctx.mount(L0, { ride: R });
+        view(Math.PI / 2 + yaw);
+      });
+    },
+    // the way from the nearest of its points on (the pilot looks a few metres ahead of where it starts)
+    rest(x, z) { const w = this.way; let k = 0, bd = Infinity; for (let i = 0; i < w.length; i++) { const d = Math.hypot(w[i][0] - x, w[i][1] - z); if (d < bd) { bd = d; k = i; } } return [[x, z], ...w.slice(Math.min(k + 1, w.length - 1))]; },
+    tick(dt, P) {
+      const R = this.R; if (!R) return 'ok';
+      if (this.settle > 0) { this.settle -= dt; R.event = 0; if (L0.stowed) follow(L0, R); return null; }
+      let hit = onShoal(R); if (R.event) { hit = hit || boatHit(R.event, R.eventSpeed); R.event = 0; }
+      if (L0.stowed) follow(L0, R);
+      const z = ctx.down('KeyZ'), h = ctx.down('KeyH');
+      // Z: on to the back channel (a passenger's run round the coast is long)
+      if (this.davide && this.helm === 'ai' && z && !this.zWas && !P.channel && fadeT <= 0) {
+        const s = this.skipAt, w = this.way, nx = w[Math.min(s.k + 1, w.length - 1)];
+        fadeThen(() => { stream(s.x, s.z); placeRide(R, s.x, s.z, yawTo([s.x, s.z], nx)); ctx.pilot(R, { route: [[s.x, s.z], ...w.slice(s.k + 1)], speed: pv('cave_cruise') }); follow(L0, R); this.settle = 0.6; });
+      }
+      this.zWas = z;
+      if (this.davide && P.channel && this.helm === 'ai' && story.flag('nico_shared_channel')) {   // Nico takes the helm through the back channel
+        this.helm = 'nico'; const rest = this.rest(R.pos.x, R.pos.z); unpilot(R); stow(L1, false); ctx.mount(L1, { ride: R }); if (L1.ride === R) ctx.pilot(R, { route: rest, speed: pv('cave_cruise') * 0.6 });
+      }
+      if (this.helm === 'nico' && h && !this.hWas) {   // H: the player takes it from him
+        this.helm = 'lena'; ctx.pilot(R, null); offBoat(L1); stow(L1, true); stow(L0, false); ctx.mount(L0, { ride: R });
+      }
+      this.hWas = h;
+      return P.step(dt, L0.ride === R || L0.stowed ? R.pos : L0.cur, hit);   // (stepped ashore on the rocks by the mouth: there too)
+    },
+    end(o) {
+      const R = this.R, C = ctx.places.get('punta_est_cave');
+      if (o === 'ok' && C) {   // the boat moored a length along the shore from the mouth, the leads ashore on the rocks
+        const tx = -C.out.z, tz = C.out.x, sd = (C.stand.x - C.face.x) * tx + (C.stand.z - C.face.z) * tz > 0 ? 1 : -1;
+        fadeThen(() => landAt('punta_est_cave', R, C.x + tx * sd * 12, C.z + tz * sd * 12, Math.atan2(-C.out.z, C.out.x), C));
+        return;
+      }
+      fadeThen(() => { if (R) { unpilot(R); offBoat(L0); offBoat(L1); sendHome(R); } const lee = ctx.places.get('lee_mole'); landAt('lee_mole', null); if (!lee) stow(L0, false); });
+    },
+    hud(P) {
+      const far = Math.round(P.d / 10) * 10;
+      if (this.helm === 'nico') objective("Nico has the helm through the back channel", 'H: take the helm · ' + far + ' m');
+      else if (this.davide && this.helm === 'ai') objective(P.channel ? "Davide's RHIB: into the cave's mouth" : "Davide's RHIB round the north-east coast to Punta Est", P.channel ? far + ' m' : 'Z: on to Punta Est · ' + far + ' m');
+      else objective("Round the north-east coast to the Punta Est cave", far + ' m');
+      waypoint(P.goal);
+    },
+  };
+
+  // ================= m07 boat_chase: the Meltemi round Punta Est to the Corricella shoal =================
+  // Lena at the helm of their boat (the RHIB with Davide, the Concetta alone; Nico aboard) bc_gap out from the mouth; the
+  // Meltemi casts off after bc_wait on a route pilot at bc_pace of the pursuer's top speed; bc_dies off the shoal her engine
+  // dies (her pilot off, the helmsman aboard: she runs on onto it). Caught: ashore at the Corricella landing (m07_rocks),
+  // the boat alongside it, the Meltemi on the shoal. Lost: she goes home, the leads to the lee mole. Grounded or capsized:
+  // back to the chase start
+  const tops = new Map(), topOf = (sp) => { if (!tops.has(sp.id)) tops.set(sp.id, topSpeed(sp)); return tops.get(sp.id); };
+  const chaseB = {
+    lead: 0, teleports: true, R: null, M: null, way: null, davide: false, dead: false, rolling: false, settle: 0, plan: null,
+    make() { this.way = chaseRoute(DRESSING); return createBoatChase(); },
+    ready: () => true,
+    begin() {
+      if ((demoPlan === 'davide' || demoPlan === 'channel' || demoPlan === 'auto') && !story.flag('m07_with_davide')) story.setFlag('m07_with_davide');
+      this.davide = story.flag('m07_with_davide'); this.R = rideNamed(this.davide ? RHIB : NICO_BOAT) || rideNamed('San Gennaro'); this.M = rideNamed(MELTEMI);
+      this.dead = false; this.rolling = false; this.settle = 0.6; home(this.R); this.auto = demoPlan === 'auto';   // (&plan=auto: the RHIB chases on a pilot, profiles)
+      const s = chaseStart(DRESSING), w = this.way, R = this.R, M = this.M;
+      this.plan = { route: w, speed: R ? meltemiPace(topOf(R.spec)) : 10 };
+      fadeThen(() => {
+        offBoat(L0); offBoat(L1); freeLead(L0, 0); freeLead(L1, 1); stream(s.x, s.z);
+        if (M) { unpilot(M); placeRide(M, w[0][0], w[0][1], yawTo(w[0], w[1])); }
+        if (R) { unpilot(R); placeRide(R, s.x, s.z, s.yaw); if (this.auto) { stow(L0, true); follow(L0, R); } else ctx.mount(L0, { ride: R }); }
+        stow(L1, true); L1.walker.place(s.x, 2, s.z, 0);
+        view(Math.PI / 2 + s.yaw);
+      });
+    },
+    tick(dt, P) {
+      const R = this.R, M = this.M; if (!R || !M) return 'caught';
+      if (this.settle > 0) { this.settle -= dt; R.event = 0; return null; }
+      let hit = (!this.auto && L0.ride !== R) || onShoal(R);   // (a bump alongside her is the chase, not a crash)
+      if (R.event) { hit = hit || (boatHit(R.event, R.eventSpeed) && !(R.event === 2 && Math.hypot(R.pos.x - M.pos.x, R.pos.z - M.pos.z) < 14)); R.event = 0; }
+      if (this.auto) follow(L0, R);
+      if (P.go && !this.rolling) { ctx.pilot(M, this.plan); this.rolling = true; if (this.auto) ctx.pilot(R, { chase: M, hurry: true }); }
+      if (this.rolling && !this.dead && meltemiDies(DRESSING, M.pos.x, M.pos.z)) { this.dead = true; ctx.pilot(M, null); }
+      return P.step(dt, R.pos, M.pos, this.dead, hit);
+    },
+    end(o) {
+      const R = this.R, M = this.M;
+      if (o === 'caught') {   // ashore on the landing, the boat alongside it
+        const Lc = ctx.places.get('corricella_landing'), d = DRESSING.decks.find((q) => q.kind === 'landing');
+        const sh = DRESSING.shoals[0];
+        fadeThen(() => {   // she lies on the shoal (her engine dead, her crew ashore for m07_rocks)
+          if (M) { const dx = M.pos.x - sh.x, dz = M.pos.z - sh.z, dd = Math.hypot(dx, dz) || 1, k = Math.min(1, sh.r * 0.5 / dd); unpilot(M); placeRide(M, sh.x + dx * k, sh.z + dz * k, M.sim.yaw); }
+          landAt('corricella_landing', R, d ? d.x + d.ux * (d.L + 4) : Lc.x + 6, d ? d.z + d.uz * (d.L + 4) : Lc.z, d ? Math.atan2(-d.uz, d.ux) : 0, sh);
+        });
+        return;
+      }
+      if (o === 'lost') { fadeThen(() => { if (M) { unpilot(M); const mo = ctx.places.get('punta_est_cave').mooring; placeRide(M, mo.x, mo.z, mo.yaw); } if (R) { offBoat(L0); unpilot(R); sendHome(R); } landAt('lee_mole', null); }); return; }
+      fadeThen(() => { if (M) unpilot(M); offBoat(L0); if (R) unpilot(R); landAt('punta_est_cave', null); });   // crashed (the retry puts them back at the start) or switched away
+    },
+    hud(P) {
+      if (!P.go || !this.rolling) objective('The Meltemi is casting off: after her', 'W: full ahead');
+      else if (this.dead) objective('Her engine has died: she is on the shoal', Math.round(P.gap) + ' m');
+      else if (P.far > 0) objective('The Meltemi is getting away!', `${Math.round(P.gap)} m · ${time(pv('bc_lost_t') - P.far)}`);
+      else objective('After the Meltemi round Punta Est', Math.round(P.gap) + ' m');
+      waypoint(this.M ? this.M.pos : null);
+    },
+  };
+
+  // ================= m08: the car ferry at the ramp (one mesh, reflected, no shadow: 2 draws while she is there) =================
+  // On the mission 8 day she lies stern-to at the ramp until the ramp lifts (14:10, or ferry_delay later with
+  // m08_ramp_delayed), then raises it, pulls off and leaves through the harbour mouth (ferryAt, in real seconds from the lift)
+  const FP = ferryPlan(DRESSING), FG = ferryGeometry(FP.L, FP.B);
+  FG.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage); FG.geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage);
+  const ferryMesh = new THREE.Mesh(FG.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
+  ferryMesh.castShadow = false; ferryMesh.receiveShadow = true; ferryMesh.layers.set(0); ferryMesh.position.set(0, -1000, 0); scene.add(ferryMesh);   // compiled at start, then out of the scene
+  ferryRamp(FG.geometry, FG.ramp, 0);
+  const fAt = { x: 0, z: 0, yaw: 0, ramp: 0, gone: false };
+  let ferryT = -1, ferryOn = false, rampShown = 0;
+  function ferryStep(dt) {
+    const S = story.state, m8 = !!(S && S.m && S.m.id === 'm08') && !q.has('noferry');
+    if (!m8) { if (ferryOn) { scene.remove(ferryMesh); ferryOn = false; } ferryT = -1; return; }
+    const lift = ferryLift(story.flag('m08_ramp_delayed'));
+    if (ferryT === -1) { if (ctx.clock < lift) { ferryAt(FP, -1, fAt); } else ferryT = ctx.clock - lift > 3 ? Infinity : 0; }
+    else if (ferryT !== Infinity) { ferryT += dt; ferryAt(FP, ferryT, fAt); if (fAt.gone) ferryT = Infinity; }
+    if (ferryT === -1 && ctx.clock >= lift) ferryT = 0;
+    const show = ferryT !== Infinity;
+    if (show !== ferryOn) { if (show) scene.add(ferryMesh); else scene.remove(ferryMesh); ferryOn = show; }
+    if (!show) return;
+    ferryMesh.position.set(fAt.x, 0, fAt.z); ferryMesh.rotation.y = fAt.yaw;
+    if (fAt.ramp !== rampShown) { rampShown = fAt.ramp; ferryRamp(FG.geometry, FG.ramp, rampShown); }
+  }
+
+  // ================= m08 ferry_race: Nico by car from Chiaia to the ferry ramp before it lifts =================
+  // The delivery's drive: his 4x4 at the start of the way, the clock at ferry_rate while it runs, Lena aboard (stowed);
+  // arrived on Via Marina by the mole's root (or on foot at the ramp): the deadline rule. Then both on foot at the mole
+  let frScale = null;
+  const ferryRace = {
+    lead: 1, teleports: true, route: null, park: null, car: null,
+    make() { this.route = ferryRoute(ctx.places.get('chiaia_beach'), DRESSING); const e = this.route[this.route.length - 1]; this.park = { x: e[0], z: e[1] }; return createFerryRace(); },
+    ready: () => true,
+    begin() {
+      this.car = nicoCar(); if (frScale === null) { frScale = ctx.timeScale; ctx.timeScale = pv('ferry_rate'); }
+      fadeThen(() => {
+        freeLead(L1, 1); if (L0.car === this.car) freeLead(L0, 0);
+        const r = this.route, c = this.car, dx = r[1][0] - r[0][0], dz = r[1][1] - r[0][1], yaw = Math.atan2(-dz, dx), x = r[0][0] + Math.sin(yaw) * 1.9, z = r[0][1] + Math.cos(yaw) * 1.9;
+        stream(x, z); stow(L0, true); L0.walker.place(x, ctx.isl.height(x, z) + 1, z, 0);
+        if (c) { vanPlace(c, x, z, yaw, true); L1.car = c; L1.walker.setEnabled(false); L1.look.root.visible = false; }
+        view(Math.atan2(dx, dz));
+      });
+    },
+    tick(dt, P) {
+      const p = L1.car ? L1.car.cur.p : L1.cur, a = pv('story_arrive'), F = DRESSING.ferry;
+      const arrived = Math.hypot(p.x - this.park.x, p.z - this.park.z) < a || Math.hypot(p.x - F.x, p.z - F.z) < a;
+      return P.step(dt, ctx.clock, arrived, story.flag('m08_ramp_delayed'));
+    },
+    end(o) {
+      if (frScale !== null) { ctx.timeScale = frScale; frScale = null; }
+      const m = DRESSING.decks.find((d) => d.kind === 'mole'), F = DRESSING.ferry;
+      fadeThen(() => {   // out of the car and along the mole: Lena by the ramp, Nico at the mole's root
+        const c = L1.car; if (c) { freeLead(L1, 1); vanPlace(c, this.park.x, this.park.z, Math.atan2(-(m.z - this.park.z), m.x - this.park.x), true); }
+        const lx = F.x - m.ux * 10, lz = F.z - m.uz * 10, nx = m.x + m.ux * 12, nz = m.z + m.uz * 12; stream(lx, lz);
+        stow(L0, false); putLead(L0, lx, m.y + 0.05, lz, Math.atan2(m.ux, m.uz), 0); L0.prev = L0.walker.feet(); L0.cur = { ...L0.prev };
+        const look = o === 'missed' && ferryOn ? Math.atan2(fAt.x - nx, fAt.z - nz) : Math.atan2(m.ux, m.uz);   // missed: they watch her go
+        putLead(L1, nx, m.y + 0.05, nz, look, 0); L1.prev = L1.walker.feet(); L1.cur = { ...L1.prev }; if (o === 'missed') view(look);
+      });
+    },
+    hud(P) {
+      const left = P.lift - ctx.clock;
+      if (left > 0) objective(`To the ferry ramp before it lifts at ${hhmm(P.lift)}`, `${hhmm(ctx.clock)} · ${Math.ceil(left)} min`);
+      else objective('The ramp is up: the ferry is leaving', hhmm(ctx.clock));
+      waypoint(this.park);
+    },
+  };
+
+  // ================= m08 port_check: Lena on foot through the Carabinieri's check to the ramp =================
+  // An officer stands at the check where the mole meets the quay; the police model checks whoever boards while the port
+  // is watched (systems/police.js), and the piece only waits: through to the ramp, or let go after being held
+  // (the checkpoint: Lena on foot at the mole's root, facing along it to the ramp)
+  const portCheck = {
+    lead: 0, teleports: true, rel0: null, held: false, heldT: 0,
+    make() { return createPortCheck(DRESSING.ferry); },
+    ready: () => true,
+    begin() {
+      this.rel0 = ctx.police ? ctx.police.lastRelease : null; this.held = false; this.heldT = 0;
+      const m = DRESSING.decks.find((d) => d.kind === 'mole'), x = m.x + m.ux * 1.5, z = m.z + m.uz * 1.5, yaw = Math.atan2(m.ux, m.uz), y = (m.y0 !== undefined ? m.y0 : m.y) + 0.4;
+      if (ctx.cast && ctx.cast.place) ctx.cast.place('officer', m.x + m.ux * 8 - m.uz * 3.5, m.z + m.uz * 8 + m.ux * 3.5, Math.atan2(-m.ux, -m.uz), 'idle');
+      fadeThen(() => { freeLead(L0, 0); stow(L0, false); stream(x, z); putLead(L0, x, y, z, yaw, 0); L0.prev = L0.walker.feet(); L0.cur = { ...L0.prev }; view(yaw); });
+    },
+    tick(dt, P) {
+      if ((this.heldT -= dt) <= 0) { this.heldT = 0.5; const B = ctx.police && ctx.police.brain, st = ctx.police ? ctx.police.status() : null; this.held = !!(st && st.pursuit) || !!(B && B.arrest && B.arrest.phase === 'grapple'); }
+      return P.step(dt, L0.cur, this.held, !!ctx.police && ctx.police.lastRelease !== this.rel0);
+    },
+    end() { if (ctx.cast && ctx.cast.release) ctx.cast.release('officer'); },
+    hud(P) { objective(P.held ? 'Held at the port check' : 'Through the Carabinieri check to the ramp', P.held ? '' : Math.round(P.d) + ' m'); waypoint(DRESSING.ferry); },
+  };
+
+  const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail, cold_store: cold, escape, tail_tonino: tailT, record, lane_fight: fightM5, search, delivery_drive: delivery, grove,
+    to_cave: toCave, boat_chase: chaseB, ferry_race: ferryRace, port_check: portCheck };
   const runner = createRunner(Object.fromEntries(Object.entries(HANDLERS).map(([k, h]) => [k, () => h.make()])));
   let H = null, ref = null, done = null, offered = null, offeredT = -1, waitUntil = null, waitNext = false;
   // in the stealth pieces a lead keeping still crouches (leads.js plays lead.piecePose in place of idle)
@@ -860,6 +1127,7 @@ export function create(ctx) {
     // (probes) the escape's way: the scooters' route, or the boat's start, the harbour mouth and the RHIB
     get escapeFell() { return escape.fell || null; },
     get deliveryWay() { return delivery.route; },   // (tools/play.py drives it with keys)
+    get ferryWay() { return ferryRace.route; }, get ferryOn() { return ferryOn; }, get ferryAt() { return fAt; }, get caveWay() { return toCave.way; }, get chaseWay() { return chaseB.way; },
     get escapeWay() { const e = escape; return e.kind === 'boat' && e.st ? [[e.st.start.x, e.st.start.z], [e.st.mouth.x, e.st.mouth.z], [e.st.rhib.x, e.st.rhib.z]] : e.route; } });
 
   // ?piecedemo=<stub> (with ?mission= for m02's): the beats before it played out by the engine, the lead switched, the
@@ -877,6 +1145,7 @@ export function create(ctx) {
     if (demo === 'tail_ciro') h = tail.hour() / 60 + 0.05;
     if (demo === 'delivery_drive') h = pv('dlv_ready');
     if (demo === 'search') h = SCENES.m05_hideout.when.hours[0];
+    if (demo === 'ferry_race') h = SCENES.m08_call.when.hours[1];
     if (h !== null) ctx.clock = h * 60;
     if (HANDLERS[demo].teleports && !H) start(demo, p.ref);   // straight to its checkpoint (the tail waits for Nico on a scooter)
     demo = null;
@@ -891,10 +1160,10 @@ export function create(ctx) {
 
   return {
     step(dt) {
-      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); scene.remove(coolBox); statueOn = false; } }
+      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); scene.remove(coolBox); if (!ferryOn) scene.remove(ferryMesh); statueOn = false; } }
       if (cutLead >= 0 && !H && fadeT <= 0) { const k = cutLead; cutLead = -1; fadeThen(() => { ctx.active = k; ctx.cam.init = false; }); }
       if (demo && ctx.frames > 30) runDemo();
-      statueStep();
+      statueStep(); meltemiStep(dt); ferryStep(dt);
       if (fadeOff && !H && vanCar) { const p = vanCar.cur.p, c = ctx.camera.position; if (Math.hypot(p.x - c.x, p.z - c.z) > 150) { fadeOff = false; vanPlace(vanCar, escape.vanAt.x, escape.vanAt.z, Math.atan2(-escape.vanDir.z, escape.vanDir.x), false); } }
       if (!H && !fading()) return;   // nothing per step when no piece runs (the statue's and the van's checks aside)
       fadeStep(dt);

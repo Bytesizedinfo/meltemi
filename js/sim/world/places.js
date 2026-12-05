@@ -1,6 +1,7 @@
 // The story's places (docs/story-bible.md 1.1 and section 4, missions 1 to 6; m05/m06: the four lets with key safes and
 // the agency's plates and the search's bin, Nonna Assunta's door and window, Valli's walled villa garden with its terrace
-// and lemon grove, the quay fishmonger's stall): where each named place stands in the
+// and lemon grove, the quay fishmonger's stall; m07: the sea cave under Punta Est with the Meltemi's mooring round its
+// rock, and the Corricella shoal's rocks awash, D.shoals, and shoalDepth(D, x, z) for the boats' seabed): where each named place stands in the
 // world, snapped to a real building's door or to open ground near the bible's coordinate (data/dialogue/state.js
 // FEATURES), what the set dressing draws there, and the three rooms behind their doors. Pure module (Node, browser).
 // buildDressing (js/sim/world/dressing.js) calls it last, so the result is baked in data/dressing.js:
@@ -54,6 +55,17 @@ register({
   pl_villa_w: C(12, 'm', 'pl_procida_land', 'ESTIMATE (design): the walled garden of the villa across the slope (three lemons on the PGI grid and the walls; the open ground there allows no more)', [10, 20]),
   pl_villa_l: C(22, 'm', 'pl_procida_land', 'ESTIMATE (design): the garden up the slope: the terrace, four rows of lemons and the way out at the top', [18, 34]),
   pl_terrace_d: C(6, 'm', 'pl_procida_land', 'ESTIMATE (design): depth of the terrace inside the gate, its parapet at the foot of the grove', [4, 9]),
+  // missions 7 and 8
+  pl_cave_near: C(50, 'm', 'meltemi_bible', 'ESTIMATE (design, from the story bible\'s point): the cave is in the steepest shore within this of the point', [40, 58]),
+  pl_cave_w: C(18, 'm', 'meltemi_bible', 'ESTIMATE (design): the rock the cave is in, along the shore', [12, 26]),
+  pl_cave_d: C(12, 'm', 'meltemi_bible', 'ESTIMATE (design): the rock, from its sea face back into the slope', [8, 18]),
+  pl_cave_h: C(10, 'm', 'meltemi_bible', 'ESTIMATE (design): the rock\'s height at its sea face (the slope behind it climbs about 15 m in 30 m)', [7, 14]),
+  pl_arch_w: C(6, 'm', 'meltemi_bible', 'ESTIMATE (design): the cave\'s arch, its width at the water (a 6-7 m boat lies in its mouth)', [4.5, 8]),
+  pl_arch_h: C(4.5, 'm', 'meltemi_bible', 'ESTIMATE (design): the arch\'s height over the water', [3, 6]),
+  pl_arch_in: C(7, 'm', 'meltemi_bible', 'ESTIMATE (design): how far the drawn dark of the cave goes in', [4, 12]),
+  pl_shoal_r: C(12, 'm', 'meltemi_bible', 'ESTIMATE (design): radius of the Corricella shoal (rocks awash off the landing)', [8, 20]),
+  pl_shoal_off: C(30, 'm', 'meltemi_bible', 'ESTIMATE (design): the shoal\'s middle this far off the landing', [20, 50]),
+  pl_shoal_top: C(0.3, 'm', 'ya_gozzo', 'ESTIMATE: water over the shoal\'s top: less than the gozzo\'s draft (0.6-0.9 m) and the RHIB\'s, so a boat grounds on it', [0.1, 0.4]),
 });
 
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
@@ -429,6 +441,46 @@ export function placeStory(isl, buildings, D, surfaceAt) {
       put('valli_villa', 'garden', gate, yawOut, spot(inside, th), { gate: { x: r2(gp.x), z: r2(gp.z), w: gw }, up: { x: r3(ux), z: r3(uz) }, table: tbl, seats, trees,
         top: spot(top, yawOut), terrace: TD, garden: { x: r2(ox), z: r2(oz), w: GW, l: GL }, park: park ? { x: r2(park.x), y: r2(surf(park.x, park.z)), z: r2(park.z), yaw: r3(park.yaw) } : null }); } }
 
+  // ================= missions 7 and 8 =================
+  // ---- the sea cave under the Punta Est cliffs (m07): in the steepest shore within pl_cave_near of the bible's point
+  // (the slope 15 m in, with water at least 2 m deep 14 m out), a rock at the water with a dark arch in its sea face
+  // and rocks at its foot. The place is on the water at the mouth (where the boats lie); its stand is on the shore
+  // beside the rock (the crew and 'o Russo in m07_cave); mooring: the Meltemi's, round the rock out of sight of the
+  // town and the coast road (missions place her elsewhere while they need her) ----
+  { const f = FEATURES.punta_est_cave, H = (x, z) => isl.height(x, z); let best = null;
+    for (let a = 0; a < 360; a += 3) for (let r = 0; r <= pv('pl_cave_near'); r += 2) {
+      const x = f.x + Math.cos(a * Math.PI / 180) * r, z = f.z + Math.sin(a * Math.PI / 180) * r, h = H(x, z); if (!(h > 0.2 && h < 1.5)) continue;
+      const gx = H(x + 2, z) - H(x - 2, z), gz = H(x, z + 2) - H(x, z - 2), gl = Math.hypot(gx, gz) || 1, ux = gx / gl, uz = gz / gl;
+      if (H(x - ux * 14, z - uz * 14) > -2 || inB(x, z, 2)) continue;
+      const up = H(x + ux * 15, z + uz * 15); if (!best || up > best.up) best = { x, z, ux, uz, up };
+    }
+    if (best) {
+      let { x: fx, z: fz } = best; const { ux, uz } = best; for (let k = 0; k < 30 && H(fx, fz) > 0; k++) { fx -= ux * 0.5; fz -= uz * 0.5; }   // the face at the waterline
+      const W = pv('pl_cave_w'), Dp = pv('pl_cave_d'), Hc = pv('pl_cave_h'), aw = pv('pl_arch_w'), ah = pv('pl_arch_h'), ain = pv('pl_arch_in'), yaw = Math.atan2(-ux, -uz), tx = -uz, tz = ux;   // local +z: out to sea; +x along the shore (tx, tz)
+      const back = H(fx + ux * Dp, fz + uz * Dp), hb = Math.max(2, Math.min(Hc - 1, back + 1.2));
+      clearBox(fx + ux * Dp / 2, fz + uz * Dp / 2, yaw, W / 2 + 1, Dp / 2 + 1);
+      const gy = r2(H(fx, fz));   // (the item stands on the seabed at the face; js/render/dressing.js draws the rock from sea level)
+      item('pcave', fx, gy, fz, yaw, { w: W, d: Dp, h: Hc, hb: r2(hb), aw, ah, ain, col: [[r2(W / 2 - 0.3), r2(Hc / 2 + 1), r2(Dp / 2 - 0.3), 0, r2(Hc / 2 - 1 - gy), r2(-Dp / 2)]] });
+      box(fx + ux * Dp / 2, fz + uz * Dp / 2, W / 2, Dp / 2, yaw);
+      // rocks at its foot, in the water either side of the arch
+      for (const [al, out, s, top] of [[-(aw / 2 + 2.6), 2.2, 1.6, 0.7], [aw / 2 + 3.4, 3.0, 2.1, 0.9], [-(W / 2 - 1.2), 4.5, 1.3, 0.3], [W / 2 - 2, 1.6, 1.8, 1.4]]) {
+        const x = fx + tx * al - ux * out, z = fz + tz * al - uz * out; item('prock', x, r2(Math.min(-0.5, H(x, z))), z, r3(al * 0.7), { s, top }); }
+      const mx = fx - ux * (ah + 8), mz = fz - uz * (ah + 8);   // the mouth: a boat's length and more off the face
+      // the stand: on the shore beside the rock, on the side with more land
+      let st = null; for (const sd of [1, -1]) for (let e = W / 2 + 2.5; e <= W / 2 + 12 && !st; e += 1.5) { const x = fx + tx * sd * e + ux * 2, z = fz + tz * sd * e + uz * 2; if (H(x, z) > 0.35 && !inB(x, z, 0.6)) st = { x, z }; }
+      if (!st) st = { x: fx + ux * 3 + tx * (W / 2 + 3), z: fz + uz * 3 + tz * (W / 2 + 3) };
+      // her mooring: round the rock along the shore, in water 2.5 m deep or more, bow along the shore
+      let moor = null; for (const sd of [-1, 1]) for (let e = W / 2 + 20; e <= W / 2 + 60 && !moor; e += 4) for (let o = 8; o <= 40 && !moor; o += 4) { const x = fx + tx * sd * e - ux * o, z = fz + tz * sd * e - uz * o; if (H(x, z) < -2.5) moor = { x: r2(x), z: r2(z), yaw: r3(Math.atan2(-tz * sd, tx * sd)) }; }
+      put('punta_est_cave', 'cave', { x: mx, z: mz }, yaw, spot(st, Math.atan2(-tx, -tz)), { y: 0, face: { x: r2(fx), z: r2(fz) }, out: { x: r3(-ux), z: r3(-uz) }, mooring: moor });
+    } }
+  // ---- the Corricella shoal (m07): rocks awash off the landing, pl_shoal_off out from it down the slope; the boats'
+  // seabed comes up to pl_shoal_top under the water there (shoalDepth) ----
+  { const f = FEATURES.corricella_landing, H = (x, z) => isl.height(x, z), gx = H(f.x + 3, f.z) - H(f.x - 3, f.z), gz = H(f.x, f.z + 3) - H(f.x, f.z - 3), gl = Math.hypot(gx, gz) || 1, ox = -gx / gl, oz = -gz / gl;
+    const off = pv('pl_shoal_off'), cx = f.x + ox * off, cz = f.z + oz * off, R = pv('pl_shoal_r');
+    D.shoals = [{ x: r2(cx), z: r2(cz), r: R, top: pv('pl_shoal_top'), name: 'Corricella shoal' }];
+    for (let k = 0; k < 7; k++) { const a = k * 2.399 + 0.6, rr = R * (k ? 0.25 + 0.5 * ((k * 5) % 7) / 7 : 0), x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+      item('prock', x, r2(Math.min(-0.5, H(x, z))), z, r3(a), { s: r2(1.1 + 0.9 * ((k * 3) % 5) / 5), top: r2(0.15 + 0.5 * ((k * 2) % 5) / 5) }); } }
+
   // ================= every other feature: the nearest free ground (land or a deck, outside the buildings) =================
   for (const [id, f] of Object.entries(FEATURES)) {
     if (places[id]) continue;
@@ -438,6 +490,14 @@ export function placeStory(isl, buildings, D, surfaceAt) {
     const s = spot(p, 0); places[id] = { id, kind: 'ground', label: PLACE_LABELS[id] || id, zone: f.zone, built: false, x: s.x, y: s.y, z: s.z, yaw: 0, stand: s };
   }
   return { places, rooms };
+}
+
+// metres of water over a shoal at (x, z) (Infinity off every shoal): its top within 0.6 of its radius, the slope down to
+// 4 m more at its edge; the boats' seabed is the shallower of this and the island's (js/sim/boat.js depth)
+export function shoalDepth(D, x, z) {
+  let d = Infinity; const S = D.shoals || [];
+  for (let i = 0; i < S.length; i++) { const s = S[i], e = Math.hypot(x - s.x, z - s.z) / s.r; if (e < 1) d = Math.min(d, s.top + 4 * Math.max(0, (e - 0.6) / 0.4)); }
+  return d;
 }
 
 // ---- the rooms' furniture (room-local: x across, z toward the room's front wall, y up from the floor) ----

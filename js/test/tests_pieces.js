@@ -15,7 +15,11 @@ import { begin, pending, complete, playMission, playScene } from '../sim/mission
 import { missionById } from '../sim/missions/defs.js';
 import { PIECES, boxesOf, inCone, clearLine, sees, fillStep, createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath,
   tailRoute, makePath, pathAt, lunchOpen, missionHour, waitHour, tailHour, createRunner, createColdStore, createEscape, boatStations, scooterRoute, boatHit,
-  toninoRoute, createTailFoot, meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove } from '../sim/missions/pieces.js';
+  toninoRoute, createTailFoot, meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove,
+  caveRoute, createToCave, chaseRoute, chaseStart, meltemiPace, meltemiDies, createBoatChase, ferryLift, createFerryRace, ferryRoute, ferryPlan, ferryAt, createPortCheck, topSpeed } from '../sim/missions/pieces.js';
+import { Boat, boatSpec } from '../sim/boat.js';
+import { createPilot } from '../sim/pilot.js';
+import { shoalDepth } from '../sim/world/places.js';
 import { createFight, ST } from '../sim/fight.js';
 import { createPolice } from '../sim/police/brain.js';
 import { matchScore } from '../sim/police/knowledge.js';
@@ -330,10 +334,80 @@ function stubHook(want, seen, choose = null) {
     else if (k === 'carry') r = playCarry();
     else if (k === 'lane_chase') r = playChase(w === 'good' ? 0 : 8);
     else if (k === 'tail_ciro') r = w === 'good' ? playTail(30) : playTail(30, 200);
+    else if (k === 'to_cave') r = w === 'bad' ? playToCave('capsize') : playToCave(S.flags.m07_with_davide ? 'davide' : 'alone');
+    else if (k === 'boat_chase') r = playBoatChase(w === 'bad' ? 'crash' : w === 'lost' ? 'slow' : 'good', S.flags.m07_with_davide ? 'rhib' : 'gozzo');
+    else if (k === 'ferry_race') r = playFerry(w === 'missed' ? 2.5 : 9, !!S.flags.m08_ramp_delayed);
+    else if (k === 'port_check') r = playPortCheck(w);
     else return Object.keys(b.out).find((x) => b.out[x] !== 'retry');
     (seen[k] = seen[k] || []).push(r.o);
     return r.o;
   };
+}
+
+// ---- missions 7 and 8: the boats on the real hull model and pilots, over the island's seabed and the shoal ----
+const SEA_CALM = { depth: () => 50, solid: () => false, sea: { hs: 0, dir: 0, period: 4 }, t: 0 };
+const SEABED = (x, z) => Math.min(-ISL.height(x, z), shoalDepth(DRESSING, x, z)), SEA = { depth: SEABED, solid: () => false, sea: { hs: 0.3, dir: 0, period: 6 }, t: 0 };
+const CAVE = DRESSING.places.punta_est_cave, SHOAL = DRESSING.shoals[0], KNOTS = 0.514444;
+const boatMe = (b) => ({ x: b.x, z: b.z, yaw: b.yaw, v: b.u, spec: b.spec, aground: b.aground });
+// the run to the cave: Davide's RHIB on its route pilot at cave_cruise; alone, Nico's 110 hp gozzo at its top speed on
+// the same way (the player's helm); capsize: the gozzo driven at the shore until it grounds at speed
+function playToCave(how) {
+  const way = caveRoute(DRESSING), sp = boatSpec(how === 'davide' ? 'rhib' : 'gozzo'), [x0, z0] = way[0], b = new Boat(sp, x0, z0, Math.atan2(-(way[1][1] - z0), way[1][0] - x0));
+  const speed = how === 'davide' ? pv('cave_cruise') : pv('gozzo_top_kn') * KNOTS, pilot = createPilot('boat', { route: way, speed }, { depth: SEABED, draft: sp.draft });
+  const piece = createToCave(CAVE), inp = { throttle: 0, steer: 0 }, dt = 1 / 30; let channelAt = null;
+  for (let t = 0; t < 900; t += dt) {
+    if (how === 'capsize' && t > 20) { const w = Math.atan2(-(-900 - b.z), 470 - b.x); inp.throttle = 1; inp.steer = Math.max(-1, Math.min(1, wrapA(b.yaw - w) * 2)); } else pilot.control(boatMe(b), inp);
+    b.input = inp; SEA.t = t; b.step(dt, SEA);
+    const o = piece.step(dt, b, b.event > 0 && b.eventSpeed > pv('esc_hit_v'));
+    if (piece.channel && channelAt === null) channelAt = +t.toFixed(1);
+    if (o) return { o, t: +t.toFixed(1), channelAt, d: +piece.d.toFixed(1), at: [Math.round(b.x), Math.round(b.z)] };
+  }
+  return { o: null, at: [Math.round(b.x), Math.round(b.z)] };
+}
+// the chase: the Meltemi on her route pilot at meltemiPace of the pursuer's top speed, her engine dead off the shoal;
+// the pursuer, Davide's RHIB (or Nico's gozzo), helmed by a chase pilot at full speed (good), held to a third of the
+// throttle and then idling (slow: she gets away), or run aground at speed (crash)
+function playBoatChase(how, kind = 'rhib') {
+  const sp = boatSpec(kind), ms = boatSpec('meltemi'), way = chaseRoute(DRESSING), s0 = chaseStart(DRESSING), pace = meltemiPace(topSpeed(sp));
+  const M = new Boat(ms, way[0][0], way[0][1], Math.atan2(-(way[1][1] - way[0][1]), way[1][0] - way[0][0])), P = new Boat(sp, s0.x, s0.z, s0.yaw);
+  const mp = createPilot('boat', { route: way, speed: pace }, { depth: SEABED, draft: ms.draft }), tgt = { x: 0, z: 0, vx: 0, vz: 0 }, pp = createPilot('boat', { chase: tgt }, { depth: SEABED, draft: sp.draft });
+  const piece = createBoatChase(), mi = { throttle: 0, steer: 0 }, pi = { throttle: 0, steer: 0 }, dt = 1 / 30; let dead = false, minGap = Infinity, deadAt = null;
+  for (let t = 0; t < 600; t += dt) {
+    if (!dead && meltemiDies(DRESSING, M.x, M.z)) { dead = true; deadAt = +t.toFixed(1); }
+    if (dead) { mi.throttle = 0; mi.steer = 0; } else if (piece.go) mp.control(boatMe(M), mi); else { mi.throttle = 0; mi.steer = 0; }
+    tgt.x = M.x; tgt.z = M.z; tgt.vx = Math.cos(M.yaw) * M.u; tgt.vz = -Math.sin(M.yaw) * M.u;
+    pp.control(boatMe(P), pi); if (how === 'slow') pi.throttle = Math.min(pi.throttle, t < 20 ? 0.3 : 0.04);
+    if (how === 'crash' && t > 15) { const w = Math.atan2(-(CAVE.face.z - P.z), CAVE.face.x - P.x); pi.throttle = 1; pi.steer = Math.max(-1, Math.min(1, wrapA(P.yaw - w) * 2)); }
+    M.input = mi; P.input = pi; SEA.t = t; M.step(dt, SEA); P.step(dt, SEA);
+    const o = piece.step(dt, P, M, dead, P.event > 0 && P.eventSpeed > pv('esc_hit_v')); minGap = Math.min(minGap, piece.gap);
+    if (o) return { o, t: +t.toFixed(1), deadAt, gap: +piece.gap.toFixed(1), minGap: +minGap.toFixed(1), pace: +(pace / KNOTS).toFixed(1), mel: [Math.round(M.x), Math.round(M.z)], why: piece.why };
+  }
+  return { o: null, gap: piece.gap, deadAt };
+}
+// the ferry race: the way from Chiaia at a steady pace from the end of the call (13:24), the clock at ferry_rate
+const FERRY_START = 13.4;
+function playFerry(v, delayed = false) {
+  const route = makePath(ferryRoute(DRESSING.places.chiaia_beach, DRESSING)), park = { x: route.x[route.n - 1], z: route.z[route.n - 1] }, piece = createFerryRace(), at = {}; let s = 0, clock = FERRY_START * 60;
+  for (let t = 0; t < 3000; t += 0.1) {
+    s = Math.min(route.L, s + v * 0.1); pathAt(route, s, at); clock += 0.1 * pv('ferry_rate') / 60;
+    const o = piece.step(0.1, clock, Math.hypot(at.x - park.x, at.z - park.z) < pv('story_arrive'), delayed);
+    if (o) return { o, t: +t.toFixed(1), clock: +clock.toFixed(1), routeM: Math.round(route.L) };
+  }
+  return { o: null };
+}
+// the port check: Lena walks from the quay along the mole to the ramp; held: a unit holds her for a while, then lets her go
+function playPortCheck(how) {
+  const P = createPortCheck(DRESSING.ferry), m = DRESSING.decks.find((d) => d.kind === 'mole'), L = { x: m.x - m.ux * 4, z: m.z - m.uz * 4 }, g = { x: DRESSING.ferry.x, z: DRESSING.ferry.z };
+  for (let t = 0; t < 300; t += DT) {
+    const held = how === 'held' && t > 10 && t < 40, released = how === 'held' && t >= 40;
+    if (!held && !(how === 'held' && t >= 40)) moveTo(L, g, pv('walk_speed_m'), DT);
+    const o = P.step(DT, L, held, released); if (o) return { o, t: +t.toFixed(1), wasHeld: P.wasHeld, d: +P.d.toFixed(1) };
+  }
+  return { o: null };
+}
+function m0708Chooser(pick) {
+  const base = chooser('warm'), RE = { davide: /We go with you/, alone: /We go first/, channel: /Take him through it/, police: /Call the Marshal/, take: /Take the money/, watch: /Just photograph/ };
+  return (e, r, S) => { for (const k of pick) { const o = e.options.find((x) => RE[k].test(x.text)); if (o) return o.pos; } return base(e, r, S); };
 }
 
 const ALL_PARAMS = ['sp_cone', 'sp_eye_h', 'sp_body_h', 'sp_low_h', 'sp_fill', 'sp_drain', 'archive_wait', 'archive_look', 'lunch_hours', 'lunch_first', 'lunch_gap', 'lunch_look', 'lunch_cue',
@@ -341,7 +415,8 @@ const ALL_PARAMS = ['sp_cone', 'sp_eye_h', 'sp_body_h', 'sp_low_h', 'sp_fill', '
   'chase_time', 'chase_unseen', 'chase_margin', 'chase_lead', 'chase_reach', 'tail_near', 'tail_far', 'tail_grace', 'tail_dusk',
   'cold_clock', 'cold_rate', 'cold_hold', 'cold_take', 'cold_tip', 'cold_fight_t', 'esc_wait', 'esc_catch_r', 'esc_catch_t', 'esc_hit_v', 'esc_end_r', 'esc_gap', 'esc_van_v',
   'tt_pace', 'tt_near', 'tt_far', 'tt_lost', 'tt_lost_t', 'tt_look', 'tt_cue', 'tt_start', 'feast_crowd_k', 'rec_ear', 'rec_line_s', 'rec_wait', 'rec_late', 'rec_glance_t', 'rec_glance_d', 'statue_h',
-  'fight_time', 'drop_hold', 'home_reach', 'search_sev', 'dlv_ready', 'dlv_due', 'dlv_late', 'dlv_rate', 'grove_hand', 'grove_hand_d', 'grove_look1', 'grove_look2', 'grove_look3', 'grove_look_d', 'grove_cue', 'grove_photo_r', 'grove_tree_r'];
+  'fight_time', 'drop_hold', 'home_reach', 'search_sev', 'dlv_ready', 'dlv_due', 'dlv_late', 'dlv_rate', 'grove_hand', 'grove_hand_d', 'grove_look1', 'grove_look2', 'grove_look3', 'grove_look_d', 'grove_cue', 'grove_photo_r', 'grove_tree_r',
+  'cave_cruise', 'cave_r', 'cave_channel', 'bc_wait', 'bc_gap', 'bc_lost', 'bc_lost_t', 'bc_reach', 'bc_pace', 'bc_dies', 'ferry_lift', 'ferry_delay', 'ferry_rate', 'ferry_ramp_s', 'ferry_out_v', 'ferry_acc_s', 'ferry_gone', 'port_through'];
 
 export const TESTS_PIECES = [
   {
@@ -452,7 +527,7 @@ export const TESTS_PIECES = [
       const m1 = missionHour(missionById('m01')), m2 = missionHour(missionById('m02'));
       const collide = missionById('m02').beats.find((b) => b.scene === 'm02_collide'), wh = waitHour(collide), other = waitHour({ scene: 'm02_townhall' });
       const res = { m1, m2, wh, other, pieces: Object.keys(PIECES) };
-      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 13, info: res };
+      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 17, info: res };
     },
   },
   {
@@ -715,6 +790,125 @@ export const TESTS_PIECES = [
       const ref = pending(S)[0].ref, S2 = restore(JSON.parse(JSON.stringify(snapshot(S)))), ref2 = pending(S2)[0];
       const pass = Object.values(res).every((x) => x.resumed && x.saved.ref === '1' && x.after.t === 0) && res.lane_fight.before.t > 4 && res.search.before.dropped && !res.search.after.dropped
         && res.search.after.cp === plan.start && res.grove.after.cp === GROVE.top && res.grove.after.meter === 0 && ref2.ref === ref && ref2.beat.stub === 'lane_fight';
+      return { pass, info: res };
+    },
+  },
+  {
+    name: 'pieces_meltemi_hull', tag: 'S', covers: ['rib_ref', 'rib_ref_mass', 'meltemi_len', 'meltemi_beam', 'meltemi_hp', 'meltemi_mass', 'meltemi_draft'],
+    run() {
+      // the hull model on the sourced RIB (6 m, 110 hp, six aboard: about 30 kn) and the Meltemi's own spec: faster than the
+      // RHIB and the gozzo, over the hump near the planing Froude number, and planing sooner than the RHIB
+      const [rL, rHp, rKn] = pv('rib_ref'), run = (sp) => { const b = new Boat(sp); b.input = { throttle: 1, steer: 0 }; let tP = null, kP = null; for (let t = 0; t < 60; t += DT) { b.step(DT, SEA_CALM); if (tP === null && b.planing > 0.5) { tP = t; kP = b.knots; } } return { kn: +b.knots.toFixed(1), tP: tP && +tP.toFixed(2), kP: kP && +kP.toFixed(1) }; };
+      const ref = run({ ...boatSpec('meltemi'), L: rL, B: 2.4, LWL: rL * 0.88, mass: pv('rib_ref_mass'), power: rHp * 745.7 }), mel = run(boatSpec('meltemi')), rhib = run(boatSpec('rhib')), goz = run(boatSpec('gozzo'));
+      const fnKn = pv('plane_fn') * Math.sqrt(9.80665 * pv('meltemi_len') * 0.88) / KNOTS, top = topSpeed(boatSpec('meltemi')) / KNOTS;
+      const pass = near(ref.kn, rKn, 4) && mel.kn >= 35 && mel.kn <= 45 && mel.kn > rhib.kn + 8 && mel.kn > goz.kn * 2 && near(mel.kP, fnKn, 1.5) && mel.tP < rhib.tP && near(top, mel.kn, 1.5);
+      return { pass, info: { ribRef: ref, sourcedKn: rKn, meltemi: mel, rhib, gozzo: goz, planingFnKn: +fnKn.toFixed(1), topSpeedKn: +top.toFixed(1) } };
+    },
+  },
+  {
+    name: 'pieces_to_cave', tag: 'F', covers: ['cave_cruise', 'cave_r', 'cave_channel'],
+    run() {
+      // the way from the lee mole to the cave is open water (every 2 m of every leg at least 2 m deep over the island's
+      // seabed and the shoal), starts beside the lee mole and ends at the cave's mouth; Davide's RHIB on its pilot and Nico's
+      // gozzo get there within seven and a half minutes ('ok', through the back channel first); run at the shore, the gozzo grounds: 'capsized'
+      const way = caveRoute(DRESSING); let shallow = Infinity, L = 0;
+      for (let i = 0; i < way.length - 1; i++) { const [ax, az] = way[i], [bx, bz] = way[i + 1], l = Math.hypot(bx - ax, bz - az); L += l; for (let k = 0; k <= l; k += 2) shallow = Math.min(shallow, SEABED(ax + (bx - ax) * k / l, az + (bz - az) * k / l)); }
+      const lee = DRESSING.decks.find((d) => d.kind === 'leemole'), dv = playToCave('davide'), al = playToCave('alone'), cp = playToCave('capsize'), end = way[way.length - 1];
+      const pass = shallow >= 2 && Math.hypot(way[0][0] - lee.x, way[0][1] - lee.z) < 40 && end[0] === CAVE.x && end[1] === CAVE.z && dv.o === 'ok' && al.o === 'ok' && dv.channelAt !== null && dv.channelAt < dv.t
+        && cp.o === 'capsized' && dv.t < 450 && al.t < 450;
+      return { pass, info: { wayM: Math.round(L), shallowM: +shallow.toFixed(2), davide: dv, alone: al, capsize: cp } };
+    },
+  },
+  {
+    name: 'pieces_boat_chase', tag: 'F', covers: ['bc_wait', 'bc_gap', 'bc_lost', 'bc_lost_t', 'bc_reach', 'bc_pace', 'bc_dies'],
+    run() {
+      // the rule: caught only once she has stopped and the pursuer is within reach; lost after bc_lost_t over bc_lost; a
+      // crash at once. The way round Punta Est to the shoal in open water; the bots on the real hull model: the RHIB at full
+      // speed catches her on the shoal, Nico's gozzo too (her pace is set by the pursuer's top speed), a third of the
+      // throttle and then idling loses her, a grounding at speed crashes
+      const R = createBoatChase(), far = { x: 0, z: pv('bc_lost') + 10 }, o0 = { x: 0, z: 0 }, close = { x: 0, z: pv('bc_reach') - 1 };
+      const rule = [R.step(1, close, o0, false, false)]; for (let t = 0; t < pv('bc_lost_t') - 1; t++) rule.push(R.step(1, far, o0, false, false)); rule.push(R.step(1, far, o0, false, false));
+      const R2 = createBoatChase(), r2 = [R2.step(1, close, o0, true, false)], R3 = createBoatChase(), r3 = [R3.step(1, far, o0, false, true)];
+      const way = chaseRoute(DRESSING); let shallow = Infinity; for (let i = 0; i < way.length - 2; i++) { const [ax, az] = way[i], [bx, bz] = way[i + 1], l = Math.hypot(bx - ax, bz - az); for (let k = 0; k <= l; k += 2) shallow = Math.min(shallow, SEABED(ax + (bx - ax) * k / l, az + (bz - az) * k / l)); }
+      const good = playBoatChase('good'), goz = playBoatChase('good', 'gozzo'), slow = playBoatChase('slow'), crash = playBoatChase('crash'), st = chaseStart(DRESSING);
+      const pass = rule[0] === null && rule[rule.length - 2] === null && rule[rule.length - 1] === 'lost' && r2[0] === 'caught' && r3[0] === 'crashed' && shallow >= 2 && SEABED(st.x, st.z) > 3
+        && good.o === 'caught' && good.deadAt !== null && goz.o === 'caught' && slow.o === 'lost' && crash.o === 'crashed' && good.t > pv('bc_wait');
+      return { pass, info: { rule: [rule[0], rule.length, rule[rule.length - 1]], shallowM: +shallow.toFixed(1), good, gozzo: goz, slow, crash } };
+    },
+  },
+  {
+    name: 'pieces_ferry_deadline', tag: 'F', covers: ['ferry_lift', 'ferry_delay', 'ferry_rate', 'ferry_ramp_s', 'ferry_out_v', 'ferry_acc_s', 'ferry_gone'],
+    run() {
+      // the ramp lifts at 14:10, 14:15 with the chain twisted; the delivery's rule against it (14:12: missed, made with the
+      // delay; 14:16 missed either way); a drive at a town pace from 13:24 makes it, a crawl misses it; the ferry at the
+      // ramp (stern at the mole's face, the ship over water deeper than 3 m) with her ramp down until the lift, the ramp up
+      // ferry_ramp_s later, away through the harbour mouth and gone
+      const lift = ferryLift(false), liftD = ferryLift(true), arr = (clock, d) => createFerryRace().step(1, clock, true, d);
+      const rule = [arr(14.2 * 60, false), arr(14.2 * 60, true), arr(14.27 * 60, true), arr(14.13 * 60, false)];
+      const made = playFerry(9), missed = playFerry(2.5), delayed = playFerry(5.5, true), plain = playFerry(5.5, false), budget = (pv('ferry_lift') - FERRY_START) * 3600 / pv('ferry_rate');
+      const P = ferryPlan(DRESSING), o = {}, m = DRESSING.decks.find((d) => d.kind === 'mole'), face = Math.abs(-(P.stern.x - m.x) * m.uz + (P.stern.z - m.z) * m.ux) - m.W / 2;
+      ferryAt(P, -5, o); const before = { ...o }; ferryAt(P, pv('ferry_ramp_s'), o); const up = { ...o }; ferryAt(P, 120, o); const away = { ...o }; ferryAt(P, 3600, o); const gone = { ...o };
+      let deep = Infinity; for (const f of [-0.45, 0, 0.45]) deep = Math.min(deep, -ISL.height(P.berth.x + Math.cos(P.berth.yaw) * P.L * f, P.berth.z - Math.sin(P.berth.yaw) * P.L * f));
+      const pass = lift === 14 * 60 + 10 && liftD === lift + 5 && rule.join() === 'missed,made,missed,made' && made.o === 'made' && missed.o === 'missed' && delayed.o === 'made' && plain.o === 'missed'
+        && budget > 180 && budget < 420 && Math.abs(face) < 0.01 && before.ramp === 0 && !before.gone && before.x === P.berth.x && up.ramp === 1 && Math.hypot(away.x - P.berth.x, away.z - P.berth.z) > 30 && gone.gone && deep > 3;
+      return { pass, info: { lift, liftD, rule, made, missed, delayed, plain, budgetRealS: Math.round(budget), berth: P.berth, deepM: +deep.toFixed(1), pathM: Math.round(P.path.L), away: [Math.round(away.x), Math.round(away.z)] } };
+    },
+  },
+  {
+    name: 'pieces_port_check', tag: 'F', covers: ['port_through'],
+    run() {
+      // not wanted: she walks along the mole through the check to the ramp; held by a unit: nothing while held, ok once let go
+      const walk = playPortCheck('walk'), held = playPortCheck('held'), P = createPortCheck(DRESSING.ferry), still = [P.step(1, DRESSING.ferry, true, false), P.step(1, { x: 0, z: 0 }, false, false)];
+      const pass = walk.o === 'ok' && !walk.wasHeld && held.o === 'ok' && held.wasHeld && held.t >= 40 && still.join() === ',';
+      return { pass, info: { walk, held, still } };
+    },
+  },
+  {
+    name: 'pieces_bot_m07_m08', tag: 'F',
+    run() {
+      // m07 four times: with Davide (through the back channel) and alone, each caught and lost (a capsized first run to
+      // the cave and a grounding in the chase retried once); m08 for each plan, made and missed
+      const runs = {};
+      for (const [k, pick, want] of [['davideCaught', ['davide', 'channel'], { to_cave: 'retry', boat_chase: 'good' }], ['davideLost', ['davide'], { to_cave: 'good', boat_chase: 'lost' }],
+        ['aloneCaught', ['alone'], { to_cave: 'good', boat_chase: 'retry' }], ['aloneLost', ['alone'], { to_cave: 'good', boat_chase: 'lost' }]]) {
+        const S = createState(), seen = {}, choose = m0708Chooser(pick); playMission(S, 'm07', { choose, stub: stubHook(want, seen, choose) });
+        const sc = (id) => S.log.some((e) => e.scene === id && e.kind === 'end');
+        runs[k] = { seen, done: !!S.flags.m07_done, davide: !!S.flags.m07_with_davide, rocks: sc('m07_rocks'), after: sc('m07_after') };
+      }
+      for (const plan of ['police', 'take', 'watch']) for (const how of ['made', 'missed']) {
+        const S = createState(), seen = {}, choose = m0708Chooser([plan]); playMission(S, 'm08', { choose, stub: stubHook({ ferry_race: how, port_check: 'walk' }, seen, choose) });
+        const sc = (id) => S.log.some((e) => e.scene === id && e.kind === 'end');
+        runs[plan + '_' + how] = { seen, done: !!S.flags.m08_done, missedFlag: !!S.flags.m08_ferry_missed, missedScene: sc('m08_missed'), scenes: ['m08_search', 'm08_take', 'm08_watch'].filter(sc) };
+      }
+      const r = runs, m8 = ['police', 'take', 'watch'];
+      const pass = r.davideCaught.done && r.davideCaught.seen.to_cave.join() === 'capsized,ok' && r.davideCaught.seen.boat_chase.join() === 'caught' && r.davideCaught.rocks && r.davideCaught.davide
+        && r.davideLost.done && r.davideLost.seen.boat_chase.join() === 'lost' && !r.davideLost.rocks && r.aloneCaught.done && !r.aloneCaught.davide && r.aloneCaught.seen.boat_chase.join() === 'crashed,caught' && r.aloneCaught.rocks
+        && r.aloneLost.done && r.aloneLost.seen.boat_chase.join() === 'lost' && !r.aloneLost.rocks
+        && m8.every((p) => r[p + '_made'].done && r[p + '_made'].seen.ferry_race.join() === 'made' && r[p + '_made'].seen.port_check.join() === 'ok' && !r[p + '_made'].missedFlag && r[p + '_made'].scenes.length === 1)
+        && m8.every((p) => r[p + '_missed'].done && r[p + '_missed'].seen.ferry_race.join() === 'missed' && !r[p + '_missed'].seen.port_check && r[p + '_missed'].missedFlag && r[p + '_missed'].missedScene);
+      return { pass, info: runs };
+    },
+  },
+  {
+    name: 'pieces_save_load_m07_m08', tag: 'F',
+    run() {
+      // a save in the middle of each piece: the load restarts it at its checkpoint (the run's clock at 0, the chase's far
+      // count and the race's outcome open, the check not held)
+      const makers = { to_cave: () => createToCave(CAVE), boat_chase: () => createBoatChase(), ferry_race: () => createFerryRace(), port_check: () => createPortCheck(DRESSING.ferry) };
+      const mid = { to_cave: (p) => p.step(DT, { x: 900, z: -900 }, false), boat_chase: (p) => p.step(DT, { x: 0, z: 400 }, { x: 0, z: 0 }, false, false), ferry_race: (p) => p.step(DT, 13.8 * 60, false, false), port_check: (p) => p.step(DT, { x: 0, z: 0 }, true, false) };
+      const res = {};
+      for (const name of Object.keys(makers)) {
+        const r = createRunner(makers); r.start(name, '1');
+        for (let i = 0; i < 300; i++) mid[name](r.piece);
+        const before = { t: +r.piece.t.toFixed(1), far: r.piece.far, held: r.piece.held };
+        const saved = JSON.parse(JSON.stringify(r.save())), r2 = createRunner(makers); r2.load(saved); const p = r2.start(saved.name, saved.ref);
+        res[name] = { saved, resumed: p.resumed, before, after: { t: p.t, far: p.far, held: p.held } };
+      }
+      const S = createState(); begin(S, 'm07');
+      for (let g = 0; g < 10; g++) { const q = pending(S)[0]; if (!q || q.beat.stub) break; complete(S, q.ref, playScene(S, q.beat.scene, (e, r) => m0708Chooser(['davide'])(e, r, S))); }
+      const ref = pending(S)[0].ref, S2 = restore(JSON.parse(JSON.stringify(snapshot(S)))), ref2 = pending(S2)[0];
+      const pass = Object.values(res).every((x) => x.resumed && x.saved.ref === '1' && x.after.t === 0 && x.before.t > 9) && res.boat_chase.before.far > 9 && res.boat_chase.after.far === 0
+        && res.port_check.before.held && !res.port_check.after.held && ref2.ref === ref && ref2.beat.stub === 'to_cave';
       return { pass, info: res };
     },
   },
