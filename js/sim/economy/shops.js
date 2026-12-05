@@ -13,6 +13,9 @@
 //   const G = shopGrid(shops); G.near(x, z) -> the shop within shop_reach whose street side (x, z) is on, or null
 //     (a 4 m grid built once; no allocation per call)
 //   ITEM[id] { id, name, price (a data/prices.js row), minutes (registry id), two }; goodsTable() -> { type: [ITEM] }
+//     An item added by another system (ctx.shops.sell) may also carry stocked(shop, lead) -> bool (only some shops of
+//     the type have it, for that lead), label(lead) -> the counter's price column ('owned'), and buy(lead, shop) ->
+//     { ok, total, minutes, line? } in place of consume() (js/game/systems/clothes.js)
 //   consume(item, { n, money(), pay(eur, what), S, together, where }) -> { ok, total, minutes }: n servings paid one
 //     by one (a meal for two is two), all or nothing; with `together` the minutes count once as the leads' leisure in
 //     the story state S (js/sim/social/relations.js leisure, the story's own rule)

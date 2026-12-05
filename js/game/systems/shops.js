@@ -5,13 +5,13 @@
 // through ctx.economy.pay (refused with a line when short) onto the ledger; eating or drinking takes its minutes on the
 // clock behind a short fade, and with the other lead beside them (the story's together distance, r3_together) the
 // minutes count once as the leads' leisure; a restaurant's meal is then for two and the buyer pays twice. Clothes
-// shops, hairdressers, pharmacies and the other trades open and close and have nothing to sell yet (ctx.shops.sell adds
-// goods to a type). E is left to a car door, a ride or the taxi stand when one is in reach. No save key (the wallet is
+// shops sell the leads' outfits (systems/clothes.js); hairdressers, pharmacies and the other trades open and close and
+// have nothing to sell yet (ctx.shops.sell adds goods to a type). E is left to a car door, a ride or the taxi stand when one is in reach. No save key (the wallet is
 // the economy's). ?noshops leaves it out; ?shopdemo=bar|closed|panel|short|street (with &foot) puts Lena at the nearest
 // open bar (its chip; its counter; the counter refusing a cappuccino), a shop shut at the hour, or 7 m out in the
 // densest street of shopfronts, for review shots.
 // Publishes: ctx.shops { near(x, z) -> shop | null, open(shop) -> open now, list() -> shops, sell(type, items) (items as
-//   js/sim/economy/shops.js ITEM), panel() -> the shop at the counter | null, last (the last counter event: { what:
+//   js/sim/economy/shops.js ITEM, which may carry stocked(shop, lead), label(lead) and buy(lead, shop)), panel() -> the shop at the counter | null, last (the last counter event: { what:
 //   'counter' | 'closed' | 'nothing' | 'bought' | 'short', id, ... }, for tools) }
 // Reads: ctx.buildings, ctx.lead(), ctx.leads, ctx.active, ctx.clock, ctx.calendar, ctx.economy (money, pay), ctx.story
 //   (state: the leisure), ctx.dialogue (busy), ctx.phone (isOpen), ctx.interior, ctx.interiors (busy), ctx.setpieces
@@ -36,6 +36,8 @@ export function create(ctx) {
   let near = null, at = null, sel = 0, line = '', bad = false, hold = null, tick = 0, fadeT = -1, pending = 0, dirty = true, chipKey = '';
 
   const isOpen = (s) => shopOpen(s, cal, ctx.clock);
+  // what this shop has for the played lead: an item with stocked(shop, lead) is in some shops of its type only (clothes)
+  const stock = (s) => (goods[s.type] || []).filter((it) => !it.stocked || it.stocked(s, ctx.active));
   const say = (who, text) => { if (ctx.ui && ctx.ui.say) ctx.ui.say(who, text); else if (ctx.say) ctx.say(text); };
   const busy = () => !!((ctx.dialogue && ctx.dialogue.busy && ctx.dialogue.busy()) || (ctx.phone && ctx.phone.isOpen && ctx.phone.isOpen())
     || (ctx.interiors && ctx.interiors.busy && ctx.interiors.busy()) || (ctx.interior && ctx.interior()) || (ctx.setpieces && ctx.setpieces.running && ctx.setpieces.running()));
@@ -60,8 +62,8 @@ export function create(ctx) {
   function openCounter(s) {
     const L = ctx.lead();
     if (!isOpen(s)) { say(s.name, `Closed: ${status(s).replace('closed, ', '')}.`); api.last = { what: 'closed', id: s.id }; return; }
-    const list = goods[s.type];
-    if (!list || !list.length) { say(s.name, 'Nothing for you here yet.'); api.last = { what: 'nothing', id: s.id }; return; }
+    const list = stock(s);
+    if (!list.length) { say(s.name, 'Nothing for you here yet.'); api.last = { what: 'nothing', id: s.id }; return; }
     at = s; sel = 0; line = ''; bad = false; dirty = true;
     hold = { x: L.cur.x, y: L.cur.y, z: L.cur.z, yaw: L.walker.state.yaw, L };
     if (ui) ui.show(true);
@@ -69,25 +71,25 @@ export function create(ctx) {
   }
   function close() { at = null; hold = null; if (ui) ui.show(false); }
   function buy() {
-    const list = at && goods[at.type], it = list && list[sel]; if (!it || fadeT >= 0) return;
+    const list = at && stock(at), it = list && list[sel]; if (!it || fadeT >= 0) return;
     dirty = true;
     if (!ctx.economy) { line = 'No wallet: the economy is off.'; bad = true; return; }
     const lead = ctx.active, two = beside(), n = it.two && two ? 2 : 1;
-    const r = consume(it, { n, money: () => ctx.economy.money(lead), pay: (v, what) => ctx.economy.pay(lead, v, what), S: ctx.story ? ctx.story.state : null, together: two, where: at.name });
+    const r = it.buy ? it.buy(lead, at) : consume(it, { n, money: () => ctx.economy.money(lead), pay: (v, what) => ctx.economy.pay(lead, v, what), S: ctx.story ? ctx.story.state : null, together: two, where: at.name });
     if (!r.ok) {
-      line = `Not enough money: ${eur(r.total)}, you have ${eur(ctx.economy.money(lead))}.`; bad = true;
+      line = r.line || `Not enough money: ${eur(r.total)}, you have ${eur(ctx.economy.money(lead))}.`; bad = true;
       api.last = { what: 'short', id: at.id, item: it.id, total: r.total };
       return;
     }
-    line = `${it.name}${n > 1 ? ' for two' : ''}: ${eur(r.total)} paid.`; bad = false;
-    pending = r.minutes; fadeT = 0; if (ui) ui.fade(true);
+    line = r.line || `${it.name}${n > 1 ? ' for two' : ''}: ${eur(r.total)} paid.`; bad = false;
+    if (r.minutes > 0) { pending = r.minutes; fadeT = 0; if (ui) ui.fade(true); }
     api.last = { what: 'bought', id: at.id, item: it.id, total: r.total, minutes: r.minutes, n, together: two };
   }
   function model() {
-    const list = goods[at.type] || [], two = beside();
+    const list = stock(at), two = beside();
     return {
       name: at.name, label: at.label, status: status(at), money: ctx.economy ? eur(ctx.economy.money(ctx.active)) : '-', line, bad,
-      rows: list.map((it, i) => { const k = it.two && two ? 2 : 1; return { name: it.name + (k > 1 ? ' for two' : ''), price: eur(price(it.price) * k), sel: i === sel }; }),
+      rows: list.map((it, i) => { const k = it.two && two ? 2 : 1; return { name: it.name + (k > 1 ? ' for two' : ''), price: it.label ? it.label(ctx.active) : eur(price(it.price) * k), sel: i === sel }; }),
       hint: '<b>W S</b> choose · <b>E</b> buy · <b>A</b> leave',
     };
   }
@@ -102,7 +104,7 @@ export function create(ctx) {
     if (at) { buy(); return; }
     const L = ctx.lead(); if (near && L && !L.car && !L.ride && fadeT < 0 && !busy() && free(L)) openCounter(near);
   });
-  const pick = (d) => () => { if (!at || fadeT >= 0) return; const n = (goods[at.type] || []).length; sel = Math.max(0, Math.min(n - 1, sel + d)); line = ''; dirty = true; };
+  const pick = (d) => () => { if (!at || fadeT >= 0) return; const n = stock(at).length; sel = Math.max(0, Math.min(n - 1, sel + d)); line = ''; dirty = true; };
   for (const k of ['KeyW', 'ArrowUp']) ctx.onKey(k, pick(-1));
   for (const k of ['KeyS', 'ArrowDown']) ctx.onKey(k, pick(1));
   for (const k of ['KeyA', 'ArrowLeft', 'Escape']) ctx.onKey(k, () => { if (at && fadeT < 0) close(); });

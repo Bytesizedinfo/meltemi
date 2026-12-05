@@ -218,3 +218,50 @@ export async function loadCharacter(id, look = {}, opts = {}) {
   if (opts.extras) await loadExtras();
   return { root, model, mixer, actions, speeds, info, play, loadExtras, update: (dt) => mixer.update(dt) };
 }
+
+// setBody(look, avatarId | null) -> Promise<look>: another avatar's clothes on an existing look, in place (the same look
+// object, root, mixer and actions, so nothing else notices). The donor's body part (clothes, arms, hands, legs) is bound
+// to this look's own bones, as loadCharacter's look.body does: one extra draw call (and its shadow); the look's own mesh
+// keeps its head and hair. null puts the look's own clothes back (no extra draw call). The donor's file loads on first use
+// (then cached); the part it replaces is disposed. The new part's material is lit by the lamp map like every
+// character's, takes the look's own emissive colour object (the interiors' room fill on a lead indoors) and emissive map
+// state, its layers and its shadow flags. A later call supersedes one still loading. The first time a donor is worn its
+// two 2048 atlases are uploaded on the next frame (250-520 ms on the laptop's Iris Xe; the shop's fade covers it).
+const dressed = new WeakMap();
+export async function setBody(look, avatarId) {
+  const id = look.root.userData.avatar;
+  let st = dressed.get(look);
+  if (!st) {
+    const own = firstSkinned(look.model), bones = new Map();
+    look.model.traverse((o) => { if (o.isBone) bones.set(o.name, o); });
+    st = { own, bones, full: own.geometry, head: null, graft: null, body: null, hair: false, token: 0 };
+    look.model.traverse((o) => { if (o.isSkinnedMesh && o.name.endsWith('_body')) { st.graft = o; st.body = o.name.slice(0, -5); } if (o.isSkinnedMesh && o.name.endsWith('_hair')) st.hair = true; });
+    if (st.graft) st.full = firstSkinned((await loadGLB(id)).scene).geometry;   // loaded with a body: the whole mesh is the cached file's
+    dressed.set(look, st);
+  }
+  const want = avatarId && avatarId !== id && AVATARS[avatarId] ? avatarId : null;
+  if (want === st.body) return look;
+  const token = ++st.token, gb = want ? await loadGLB(want) : null;
+  if (token !== st.token) return look;
+  if (st.graft) { st.graft.removeFromParent(); st.graft.geometry.dispose(); st.graft.material.dispose(); st.graft.skeleton.dispose(); st.graft = null; }
+  st.body = want;
+  if (!want) { st.own.geometry = st.full; return look; }
+  if (!st.head) st.head = filterParts(st.full, st.hair ? [PART.head] : [PART.head, PART.hair]);
+  st.own.geometry = st.head;
+  const src = firstSkinned(gb.scene), a = AVATARS[want], ownMat = st.own.material, missing = [];
+  const list = src.skeleton.bones.map((b) => { const t = st.bones.get(b.name); if (!t) missing.push(b.name); return t || st.bones.get('Bip01_Spine2') || st.own.skeleton.bones[0]; });
+  if (missing.length) console.warn(`setBody ${want} on ${id}: ${missing.length} bones missing (${missing.slice(0, 4).join(', ')})`);
+  const atlas = a.tex + '_atlas' + (a.variant ? '_' + a.variant : '');
+  const mat = applyLampLight(new THREE.MeshStandardMaterial({
+    map: tex(atlas, true), normalMap: tex(a.tex + '_atlas_nor' + (a.variant ? '_' + a.variant : ''), false),
+    roughness: 0.7, alphaTest: 0.45, side: THREE.DoubleSide, shadowSide: THREE.BackSide,
+  }));
+  if (ownMat.emissive) mat.emissive = ownMat.emissive;   // the same Color: a room's fill on the head lights the clothes too
+  if (ownMat.emissiveMap) mat.emissiveMap = mat.map;
+  const m = new THREE.SkinnedMesh(filterParts(src.geometry, [PART.body]), mat);
+  m.bind(new THREE.Skeleton(list, src.skeleton.boneInverses.map((x) => x.clone())), src.bindMatrix.clone());
+  m.castShadow = st.own.castShadow; m.receiveShadow = st.own.receiveShadow; m.frustumCulled = false; m.layers.mask = st.own.layers.mask;
+  m.name = `${want}_body`;
+  st.own.parent.add(m); st.graft = m;
+  return look;
+}

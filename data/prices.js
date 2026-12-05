@@ -14,6 +14,12 @@ export const PRICE_SOURCES = {
   businessonline_riders: { t: 'Business Online on the Nidil-CGIL 2026 rider survey: 56.3% of food-delivery riders report EUR 2-4 gross per delivery', u: 'https://www.businessonline.it/news/rider-food-delivery-le-reali-condizioni-orari-di-lavoro-e-retribuzioni-emerse-da-inchiesta-nidil-cgil-2026_n82455.html' },
   riderly_ischia: { t: 'Riderly, SYM Symphony 50 hire in Forio (Ischia): about EUR 30 a day (three days EUR 90)', u: 'https://riderly.com/it/rentals/details/sym-symphony-50-forio-italy-ja34dhpq5i/' },
   freedome_procida: { t: 'Freedome, licence-free RIB hire for Procida: EUR 300 per group for 8 hours (fuel often extra)', u: 'https://freedome.it/noleggio-gommoni/procida/' },
+  numbeo_naples_clothing: { t: 'Numbeo, cost of living in Naples (crowd-sourced, EUR, page updated December 2026): jeans (Levi\'s 501 or similar) 78.94, a summer dress in a chain store 31.02, mid-range running shoes 91.15, men\'s leather business shoes 115.78', u: 'https://www.numbeo.com/cost-of-living/in/Naples?displayCurrency=EUR' },
+  businessonline_tshirts: { t: 'Business Online (2026) on chain-store long-sleeved basics: EUR 9.99 at H&M, 12.95-25.95 at Zara and Benetton (seen as a search summary)', u: 'https://www.businessonline.it/news/magliette-maniche-lunghe-tendenze-autunno-inverno-e-modelli-alla-moda-da-zara-hm-e-benetton-da-990-euro_n88743.html' },
+  lyst_ovs_men: { t: 'Lyst, OVS men\'s clothing (Italy): a slim-fit shirt at about EUR 39.95, listing hard to read (seen as a search summary)', u: 'https://www.lyst.com/it-it/brand/ovs-designer/uomo/' },
+  hm_chinos: { t: 'H&M Italia, men\'s chinos: EUR 29.99-39.99 (seen as a search summary; the page returned 403)', u: 'https://www2.hm.com/it_it/uomo/acquista-per-prodotto/pantaloni-e-chinos/chinos.html' },
+  hm_denim_jackets: { t: 'H&M Italia, denim jackets: men EUR 34.99-59.99, women 29.99-59.99 (seen as a search summary)', u: 'https://www2.hm.com/it_it/donna/acquista-per-prodotto/giacche-e-cappotti/giacche-jeans.html' },
+  hm_women_new: { t: 'H&M Italia, women\'s new arrivals: a pleated mesh skirt EUR 49.99, a suede skirt 129.00 (seen as a search summary)', u: 'https://www2.hm.com/it_it/donna/nuovi-arrivi/abbigliamento.html' },
 };
 
 // [id, value, unit, 'S' | 'C', source, note, range (estimates)]
@@ -46,4 +52,19 @@ export const PRICES = [
   ['delivery', 3.0, 'EUR', 'C', 'businessonline_riders', 'ESTIMATE: a rider\'s pay per drop: the middle of the EUR 2-4 gross per delivery that 56.3% of riders report', [2, 4]],
   ['wage_hour', 9.25, 'EUR/h', 'S', 'leggeinchiaro_ccnl', 'an hour\'s wage: tourism contract, level 5, gross, from May 2026'],
   ['wage_month', 1590.27, 'EUR/month', 'S', 'leggeinchiaro_ccnl', 'a month\'s wage at level 5, gross'],
+  // clothes (js/sim/economy/outfits.js: an outfit costs the sum of what it consists of)
+  ['cl_jeans', 78.94, 'EUR', 'S', 'numbeo_naples_clothing', 'a pair of jeans, Naples (crowd-sourced; the brand-name benchmark)'],
+  ['cl_trainers', 91.15, 'EUR', 'S', 'numbeo_naples_clothing', 'mid-range running shoes, Naples (crowd-sourced): the trainers of a casual or sport outfit'],
+  ['cl_shoes_leather', 115.78, 'EUR', 'S', 'numbeo_naples_clothing', 'men\'s leather business shoes, Naples (crowd-sourced)'],
+  ['cl_tshirt', 15.0, 'EUR', 'C', 'businessonline_tshirts', 'ESTIMATE: a basic T-shirt or top: inside the chain-store basics of 9.99-25.95 (a search summary, not a page read)', [9.99, 25.95]],
+  ['cl_shirt', 39.95, 'EUR', 'C', 'lyst_ovs_men', 'ESTIMATE: a shirt or blouse: the chain-store listing\'s approximate 39.95 (a search summary), give or take ten euros', [29.95, 49.95]],
+  ['cl_trousers', 34.99, 'EUR', 'C', 'hm_chinos', 'ESTIMATE: chinos or plain trousers: the middle of the chain store\'s 29.99-39.99 (a search summary)', [29.99, 39.99]],
+  ['cl_skirt', 49.99, 'EUR', 'C', 'hm_women_new', 'ESTIMATE: a skirt: the lowest chain-store price found, 49.99 (a search summary; a cheaper chain-store skirt was not found)', [49.99, 129]],
+  ['cl_jumper', 35, 'EUR', 'C', 'hm_denim_jackets', 'ESTIMATE: a jumper, cardigan or hoodie: not found; between the T-shirt and the light jacket', [20, 60]],
+  ['cl_blazer', 79, 'EUR', 'C', 'hm_denim_jackets', 'ESTIMATE: a tailored jacket or blazer: not found; above the light jacket\'s 29.99-59.99', [50, 150]],
+  ['cl_shoes_flat', 45, 'EUR', 'C', 'numbeo_naples_clothing', 'ESTIMATE: women\'s flats or low heels: not found; below the running shoes\' 91.15', [25, 90]],
+  ['cl_shoes_casual', 55, 'EUR', 'C', 'numbeo_naples_clothing', 'ESTIMATE: casual leather shoes: not found; between the trainers (91.15) and a chain store\'s cheapest', [30, 100]],
+  ['cl_boots', 70, 'EUR', 'C', 'numbeo_naples_clothing', 'ESTIMATE: ankle boots: not found; near the running shoes\' 63.71-140.00 range', [40, 120]],
+  ['cl_chef_jacket', 30, 'EUR', 'C', 'hm_denim_jackets', 'ESTIMATE: a cook\'s white double-breasted jacket from a workwear shop: not found', [20, 50]],
+  ['cl_apron', 12, 'EUR', 'C', 'businessonline_tshirts', 'ESTIMATE: a long cotton kitchen apron: not found; about a basic top', [6, 20]],
 ];
