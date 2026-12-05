@@ -24,5 +24,6 @@ export const SYSTEMS = [
   ['hud', () => import('./hud.js')],             // HUD and minimap
   ['ui', () => import('./ui.js')],               // HUD panels: objective, money, heat, subtitles, choices (ctx.ui); ?uidemo
   ['phone', () => import('./phone.js')],         // the phone: threads, replies, contacts and waypoints; P opens it (ctx.phone)
+  ['economy', () => import('./economy.js')],     // wallets, prices, fines charged, the taxi and delivery jobs (ctx.economy); ?noeconomy
   ['saves', () => import('./saves.js')],         // load at start, save every 20 s and on hide (keep last)
 ];

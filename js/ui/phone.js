@@ -3,7 +3,8 @@
 // under the last one the other has read; voice notes and dictated messages marked), the replies as keys 1-4, and a
 // notification chip under the heat panel. DOM only; systems/phone.js owns the threads.
 //   const ui = createPhoneUI(document.getElementById('hud'))
-//   ui.render(model) (when open)   model { lead, clock, tab: 'messages' | 'contacts', list: [{ name, sub, unread, sel }],
+//   ui.render(model) (when open)   model { lead, clock, tab: 'messages' | 'contacts' | 'jobs' | 'wallet', tabs (the tabs
+//     shown), head (a line over the list: the wallet's balance), list: [{ name, sub, unread, sel }],
 //     thread: { name, note, msgs: [{ mine, text, time, seen, voice, sys }], replies: [text] | null, typing } | null, hint }
 //     (sys: a read mark, "Seen 14:02", instead of a bubble)
 //   ui.show(on), ui.notify(text | '')
@@ -12,7 +13,7 @@ const CSS = `
   background: rgba(11, 18, 22, .86); border: 1px solid rgba(241, 236, 225, .22); border-radius: 14px; backdrop-filter: blur(4px); font: 14px/1.35 var(--body); color: var(--paper); text-shadow: none; overflow: hidden; }
 .ph-top { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 14px 6px; font: 600 15px var(--display); letter-spacing: .08em; text-transform: uppercase; }
 .ph-top small { color: var(--mute); font-size: 13px; letter-spacing: .1em; }
-.ph-tabs { display: flex; gap: 14px; padding: 0 14px 6px; border-bottom: 1px solid rgba(241, 236, 225, .14); font: 600 12px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
+.ph-tabs { display: flex; gap: 11px; padding: 0 14px 6px; border-bottom: 1px solid rgba(241, 236, 225, .14); font: 600 12px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); }
 .ph-tabs .on { color: var(--sun); }
 .ph-body { flex: 1; overflow: hidden; display: flex; flex-direction: column; padding: 8px 10px; gap: 6px; }
 .ph-row { padding: 6px 8px; border-radius: 6px; border: 1px solid transparent; }
@@ -47,7 +48,7 @@ export function createPhoneUI(hudRoot) {
     notify(text) { if (text === lastNote) return; lastNote = text; chip.hidden = !text; chip.replaceChildren(); if (text) { chip.append(el('span', 'key', 'P'), text); } },
     render(m) {
       const top = el('div', 'ph-top'); top.append(el('span', '', m.lead + "'s phone"), el('small', '', m.clock));
-      const tabs = el('div', 'ph-tabs'); tabs.append(el('span', m.tab === 'messages' ? 'on' : '', 'Messages'), el('span', m.tab === 'contacts' ? 'on' : '', 'Contacts'));
+      const tabs = el('div', 'ph-tabs'); for (const t of m.tabs || ['messages', 'contacts']) tabs.append(el('span', m.tab === t ? 'on' : '', t[0].toUpperCase() + t.slice(1)));
       const body = el('div', 'ph-body');
       if (m.thread) {
         const t = m.thread; body.append(el('div', 'ph-name', t.name)); if (t.note) body.append(el('div', 'ph-note', t.note));
@@ -61,7 +62,8 @@ export function createPhoneUI(hudRoot) {
         body.append(msgs);
         if (t.replies) { const r = el('div', 'ph-reps'); t.replies.forEach((txt, i) => { const row = el('div', 'ph-rep'); row.append(el('span', 'key', String(i + 1)), txt); r.append(row); }); body.append(r); }
       } else {
-        if (!m.list.length) body.append(el('div', 'ph-note', m.tab === 'messages' ? 'No messages.' : 'No contacts yet.'));
+        if (m.head) body.append(el('div', 'ph-name', m.head));
+        if (!m.list.length) body.append(el('div', 'ph-note', { messages: 'No messages.', contacts: 'No contacts yet.', jobs: 'No work going.', wallet: 'Nothing spent or earned yet.' }[m.tab]));
         for (const r of m.list) { const row = el('div', 'ph-row' + (r.sel ? ' sel' : '') + (r.unread ? ' unread' : '')); row.append(el('b', '', r.name), el('span', '', r.sub)); body.append(row); }
       }
       const hint = el('div', 'ph-hint'); hint.innerHTML = m.hint;

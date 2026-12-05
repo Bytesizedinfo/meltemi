@@ -19,8 +19,8 @@ register({
   rel_trust_start: Src(0.5, 'fraction', 'johnson_mislin', 'default trust of a stranger: the trust game\'s mean fraction sent, 0.509, as the data rounds it (START in data/dialogue/state.js)'),
   rel_warmth_start: C(0.3, 'fraction', 'hall2019', 'ESTIMATE: default warmth, the acquaintance tier: islanders know of each other (a design value, data/dialogue/state.js)', [0.2, 0.4]),
   rel_step: C(0.05, 'fraction', 'hall2019', 'ESTIMATE: one effect step of trust, warmth or commitment (the bible\'s STEP, a design choice: about 20 steps span the range)', [0.02, 0.1]),
-  purse_lena: C(300, 'EUR', 'ecb_space2024', 'ESTIMATE: Lena\'s purse at the start (cash and card), a stub until the economy package: above the euro-area median of 59 in cash and the story\'s largest single payment (60); a deck officer\'s wage', [59, 2000]),
-  purse_nico: C(150, 'EUR', 'ecb_space2024', 'ESTIMATE: Nico\'s purse at the start, a stub until the economy package: less than Lena\'s (he is in debt), still above the largest payment (60)', [59, 2000]),
+  purse_lena: C(300, 'EUR', 'ecb_space2024', 'ESTIMATE: Lena\'s wallet at the start (cash and card; js/sim/economy/wallet.js): above the euro-area median of 59 in cash and the story\'s largest single payment (60); a deck officer\'s wage', [59, 2000]),
+  purse_nico: C(150, 'EUR', 'ecb_space2024', 'ESTIMATE: Nico\'s wallet at the start: less than Lena\'s (he is in debt), still above the largest payment (60)', [59, 2000]),
 });
 
 const KEYS = { trust: 't', warmth: 'w', commitment: 'c' };
@@ -39,7 +39,7 @@ export function createState() {
     ladder: {},     // 'a|b' -> { L, by, d, at }  the disclosure ladder (R6): level and the disclosure waiting for an answer
     shared: {},     // 'a|b' -> scenes the two shared (R6's "same or next shared scene")
     lies: { told: {}, found: {}, confessed: {} },
-    purse: { lena: pv('purse_lena'), nico: pv('purse_nico') },
+    purse: { lena: pv('purse_lena'), nico: pv('purse_nico') },   // euros; with the economy system the wallet is bound and this mirrors it
     day: 0,         // story days since the start (R3: one leisure step a day; R7: gossip spreads by the day)
     date: 'good_friday',
     dayOf: null,    // the calendar day of the story date ([y, m, d], missions/defs.js STORY_DATES)

@@ -18,7 +18,10 @@ and Z when the objective waits for an hour (Teresa's at 17:00, the tellings at 2
 Then m12: ?mission=m12 past the scene at the abbey square, Lena walks (W, the view turned to her place) behind the
 Archangel's litter and Assunta's chair through the procession's three stretches (the fades and the rest between) to the
 harbour piazza.
-Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold] [--nodrive] [--noferry] [--nom10] [--noproc]"""
+Then a taxi shift: ?fare&notraffic&nopolice, Lena gets out (E), starts a shift from the phone (P, D D to Jobs, E), gets
+back in (E) and drives her car with W, A, D and S to the islander waiting at the kerb, stops (they get in) and on to
+the marked stop along Via Marina, stops (the fare is paid into her wallet).
+Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold] [--nodrive] [--noferry] [--nom10] [--noproc] [--notaxi]"""
 import sys, math, time
 from playwright.sync_api import sync_playwright
 
@@ -333,6 +336,61 @@ def drive_check(b, m="m06", piece="delivery_drive", way="deliveryWay", outcome="
     print("arrived      ", {"next": s["next"], "outcome": s["last"], "clock": round(s["clock"]), "resets": resets, "secs": round(time.time() - t1, 1), "goal": gi, "of": len(goals)})
     ok = s0["car"] and s0["piece"] == piece and s["last"] == outcome and s["next"] == after
     pg.close(); return { "ok": ok, "errors": errs }
+def taxi_check(b):   # systems/economy.js: a taxi shift with real keys: E out of Lena's car, P, D D to the phone's Jobs, E starts the shift, P, E back in; ?fare brings the first fare at once, near and with a short ride; the car driven by W, A, D and S over the lanes to the fare (stopped beside them: they get in) and to the marked door (stopped: paid)
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&fresh&notraffic&nopolice&fare&time=10:30", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    JS = """() => { const g = window.__game, L = g.leads[g.active], c = L.car, J = g.econ.job(), t = c ? c.body.rb.translation() : L.cur, r = c ? c.body.rb.rotation() : null;
+      return { car: !!c, x: t.x, z: t.z, yaw: r ? 2 * Math.atan2(r.y, r.w) : 0, v: c ? c.sim.vf : 0, phase: J ? J.phase : null, why: J ? J.why : '', tx: J ? (J.phase === 'ride' ? J.bx : J.ax) : 0, tz: J ? (J.phase === 'ride' ? J.bz : J.az) : 0, n: J ? J.n : 0, earned: J ? J.earned : 0, last: J ? J.last : 0, money: g.economy.money(g.active) }; }"""
+    s0 = pg.evaluate(JS)
+    for k, ms in (("KeyE", 1500), ("KeyP", 700), ("KeyD", 300), ("KeyD", 300), ("KeyE", 700), ("KeyP", 700), ("KeyE", 1500)): pg.keyboard.press(k); pg.wait_for_timeout(ms)
+    s1 = pg.evaluate(JS); print("shift        ", {k: (round(v, 1) if isinstance(v, float) else v) for k, v in s1.items()})
+    def key(k, on):
+        if on: pg.keyboard.down(k)
+        else: pg.keyboard.up(k)
+    def leg(until):   # drive the job's way (pure pursuit by keys, as drive_check) and stop at its end
+        t0 = time.time(); s = pg.evaluate(JS)
+        while time.time() - t0 < 20 and s["phase"] not in until[0]: pg.wait_for_timeout(300); s = pg.evaluate(JS)
+        def plan():   # the way the job's target has now, a goal every 6 m
+            way = pg.evaluate("() => window.__game.econ.way()") or []; goals = []
+            for i in range(len(way) - 1):
+                (ax, az), (bx, bz) = way[i], way[i + 1]; n = max(1, int(math.hypot(bx - ax, bz - az) / 6))
+                for k in range(n): goals.append((ax + (bx - ax) * k / n, az + (bz - az) * k / n))
+            if way: goals.append(tuple(way[-1]))
+            return goals
+        goals = plan(); gi, t1, gas, stuckT, replan = 0, time.time(), False, time.time(), time.time()
+        while goals and time.time() - t1 < 180:
+            s = pg.evaluate(JS)
+            if s["phase"] in until[1]: break
+            if time.time() - replan > 3 and math.hypot(goals[-1][0] - s["tx"], goals[-1][1] - s["tz"]) > 8: goals = plan() or goals; gi = 0; replan = time.time()   # the fare walked on
+            d = lambda q: math.hypot(q[0] - s["x"], q[1] - s["z"]); left = math.hypot(s["tx"] - s["x"], s["tz"] - s["z"])   # to the fare or the door as the job has it
+            while gi < len(goals) - 1 and (d(goals[gi]) < 6 or (d(goals[gi]) < 20 and d(goals[gi + 1]) < d(goals[gi]))): gi += 1
+            look = max(10.0, 1.4 * abs(s["v"])); ti = gi
+            while ti < len(goals) - 1 and d(goals[ti]) < look: ti += 1
+            want = 0 if left < 5.5 else min(5.0, max(2.0, left * 0.35))
+            if s["v"] < want - 0.5 and not gas: key("KeyW", True); gas = True
+            elif s["v"] > want and gas: key("KeyW", False); gas = False
+            key("KeyS", s["v"] > want + 1.0)
+            err = wrap(s["yaw"] - math.atan2(-(goals[ti][1] - s["z"]), goals[ti][0] - s["x"])); k = "KeyD" if err > 0 else "KeyA"; o = "KeyA" if err > 0 else "KeyD"
+            key(o, False)
+            if left < 5.5: key(k, False); pg.wait_for_timeout(60)
+            elif abs(err) > 0.22: key(k, True); pg.wait_for_timeout(60)
+            elif abs(err) > 0.04: key(k, True); pg.wait_for_timeout(35); key(k, False); pg.wait_for_timeout(25)
+            else: key(k, False); pg.wait_for_timeout(60)
+            if abs(s["v"]) > 0.8 or left < 5.5: stuckT = time.time()
+            elif time.time() - stuckT > 2.5:
+                for q in ("KeyW", "KeyA", "KeyD"): key(q, False)
+                gas = False; key("KeyS", True); key(o, True); pg.wait_for_timeout(1300); key("KeyS", False); key(o, False); stuckT = time.time()
+        for k in ("KeyW", "KeyS", "KeyA", "KeyD"): pg.keyboard.up(k)
+        t2 = time.time(); s = pg.evaluate(JS)
+        while time.time() - t2 < 4 and s["phase"] not in until[1]: pg.wait_for_timeout(200); s = pg.evaluate(JS)
+        print("leg          ", {"phase": s["phase"], "left": round(math.hypot(s["tx"] - s["x"], s["tz"] - s["z"]), 1), "why": s["why"], "secs": round(time.time() - t1, 1), "goal": gi, "of": len(goals), "n": s["n"], "last": s["last"]})
+        return s
+    s2 = leg((("pickup",), ("ride",)))
+    s3 = leg((("ride",), ("wait",)))
+    print("paid         ", {"fares": s3["n"], "fare": s3["last"], "money": [s0["money"], s3["money"]]})
+    ok = s1["car"] and s1["phase"] in ("wait", "pickup") and s2["phase"] == "ride" and s3["n"] == 1 and s3["last"] >= 9 and abs(s3["money"] - s0["money"] - s3["last"]) < 0.005
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -357,6 +415,7 @@ with sync_playwright() as p:
     ferry = drive_check(b, "m08", "ferry_race", "ferryWay", "made", "m08_ramp", "chiaia_beach", False) if "--noferry" not in sys.argv else {}
     m10 = m10_check(b) if "--nom10" not in sys.argv else {}
     proc = proc_check(b) if "--noproc" not in sys.argv else {}
+    taxi = taxi_check(b) if "--notaxi" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -395,6 +454,9 @@ if m10:
 if proc:
     checks["m12: walks behind the litter with real keys from the abbey square to the harbour piazza"] = proc["ok"]
     errs += proc["errors"]
+if taxi:
+    checks["taxi: starts a shift from the phone with real keys, picks up a fare, drives it to the door and is paid"] = taxi["ok"]
+    errs += taxi["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

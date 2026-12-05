@@ -16,6 +16,7 @@ import { register, S as Src, C, pv } from '../params.js';
 import { CAST, LEADS, EVIDENCE, DISCLOSURES, LIES, ROMANCE } from '../../../data/dialogue/state.js';
 import { rel, addSteps, pairOf, bondKey, isPerson } from './state.js';
 import { enqueue, advanceDays } from './gossip.js';
+import { purseMoney, purseAdd } from '../economy/wallet.js';
 
 register({
   sorokowska2017: { t: 'Sorokowska et al. (2017), Preferred interpersonal distances: a global comparison, J. Cross-Cultural Psychology 48(4): 8,943 people in 42 countries; the participant is figure A and marks on a 0-220 cm scale where figure B should stop for a comfortable conversation (so the distance is between the two people); Italy read off Figure 2 at about 94 / 68 / 42 cm (stranger / acquaintance / close person)', u: 'https://wrap.warwick.ac.uk/100226/7/WRAP-preferred-interpersonal-distances-global-comparison-Realo-2017.pdf' },
@@ -100,7 +101,7 @@ export function test(S, c, scene) {
       case 'lie': if (!each(S.lies.told, v)) return false; break;
       case 'lieFound': if (!each(S.lies.found, v)) return false; break;
       case 'trust': case 'warmth': case 'commitment': { const f = FIELD[k]; for (const p in v) if (!cmp(relOf(S, p, pov)[f], v[p])) return false; break; }
-      case 'money': if (!cmp(S.purse[pov] || 0, v)) return false; break;
+      case 'money': if (!cmp(purseMoney(S, pov), v)) return false; break;   // the lead's wallet (economy/wallet.js)
       case 'or': { let any = false; for (let i = 0; i < v.length && !any; i++) any = test(S, v[i], scene); if (!any) return false; break; }
       default: return false;   // an unknown key never holds (tests_dialogue checks the data has none)
     }
@@ -129,7 +130,7 @@ export function apply(S, d, scene) {
       case 'lie': for (const l of arr(v)) lieTold(S, l); break;
       case 'lieFound': for (const l of arr(v)) lieFound(S, l); break;
       case 'confess': for (const l of arr(v)) confess(S, l); break;
-      case 'money': if (pov) S.purse[pov] = (S.purse[pov] || 0) + v; break;
+      case 'money': if (pov) purseAdd(S, pov, v, scene.title || scene.id || 'Story'); break;   // through the wallet: a cost the lead cannot meet is not paid
       default: break;
     }
   }

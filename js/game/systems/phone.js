@@ -2,11 +2,12 @@
 // has come (js/sim/dialogue.js threadReady), played by the same scene runner as conversations: the sender's messages
 // arrive, the replies are choices (keys 1-4), the lead's full message follows and "Seen" shows under it once the other
 // has read it; voice notes and dictated messages show as text, marked. Contacts are the people the lead has met; G sets
-// a minimap waypoint where they are now. P opens and closes it (on foot); W S choose, E opens, A goes back.
+// a minimap waypoint where they are now. Jobs (systems/economy.js) starts and ends a taxi shift or deliveries; Wallet shows
+// the lead's money, what is owed and the ledger. P opens and closes it (on foot); W S choose, E opens, A goes back.
 // ?phone=<thread> delivers that thread at once and opens it (screenshots).
-// Publishes: ctx.phone { open(), close(), isOpen(), notify(threadId), threads() }
+// Publishes: ctx.phone { open(tab?), close(), isOpen(), notify(threadId), threads() }
 // Reads: ctx.story (api, test, date, beginScene, endScene), ctx.cast (where people are), ctx.ui (waypoint), ctx.lead(),
-//   ctx.leads, ctx.clock, ctx.hud. Saves: phone (each thread's messages, place in its scene and read state).
+//   ctx.leads, ctx.clock, ctx.hud, ctx.economy (optional: menu, money, owed, ledger, the Jobs and Wallet tabs). Saves: phone (each thread's messages, place in its scene and read state).
 import { createRunner, threadReady, dateIndex, sceneOf } from '../../sim/dialogue.js';
 import { createPhoneUI } from '../../ui/phone.js';
 import { pv } from '../../sim/params.js';
@@ -15,6 +16,7 @@ import { CAST } from '../../../data/dialogue/state.js';
 
 const fmt = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
 const IDS = Object.keys(SCENES).filter((id) => SCENES[id].phone);
+const TABS = ['messages', 'contacts', 'jobs', 'wallet'], TABS2 = ['messages', 'contacts'];
 
 export function create(ctx) {
   const { q } = ctx;
@@ -92,7 +94,8 @@ export function create(ctx) {
   }
   function model() {
     const me = mine(), hint = inThread ? '<b>1</b>-<b>4</b> reply &nbsp; <b>A</b> back &nbsp; <b>P</b> close' : '<b>W S</b> choose &nbsp; <b>E</b> open &nbsp; <b>A D</b> tabs &nbsp; ' + (tab === 'contacts' ? '<b>G</b> waypoint &nbsp; ' : '') + '<b>P</b> close';
-    const m = { lead: CAST[me].name, clock: fmt(ctx.clock), tab, list: [], thread: null, hint };
+    const m = { lead: CAST[me].name, clock: fmt(ctx.clock), tab, tabs: tabs(), head: '', list: [], thread: null, hint };
+    if (!inThread && (tab === 'jobs' || tab === 'wallet') && ctx.economy) { econModel(m); m.hint = (tab === 'jobs' ? '<b>W S</b> choose &nbsp; <b>E</b> start or end &nbsp; ' : '') + '<b>A D</b> tabs &nbsp; <b>P</b> close'; return m; }
     if (inThread && T[inThread]) {
       const t = T[inThread], o = other(inThread);
       m.thread = { name: CAST[o].name, note: voice(inThread) === 'Dictated' ? 'Dictated to his nephew' : '', msgs: t.msgs, replies: t.wait && t.typing <= 0 ? t.wait.options.map((x) => x.text) : null, typing: t.typing > 0 };
@@ -105,7 +108,16 @@ export function create(ctx) {
     }
     return m;
   }
-  function count() { return inThread ? 0 : tab === 'messages' ? threadList().length : contacts().length; }
+  function count() { return inThread ? 0 : tab === 'messages' ? threadList().length : tab === 'jobs' ? (ctx.economy ? ctx.economy.menu().length : 0) : tab === 'wallet' ? 0 : contacts().length; }
+  // the tabs: Messages, Contacts, and with the economy system Jobs and Wallet
+  const tabs = () => (ctx.economy ? TABS : TABS2), turn = (k) => { const t = tabs(), i = t.indexOf(tab); tab = t[(i + k + t.length) % t.length]; sel = 0; };
+  function econModel(m) {
+    const E = ctx.economy, me = mine(), eu = (v) => 'EUR ' + v.toFixed(2);
+    if (tab === 'jobs') { m.list = E.menu().map((r, i) => ({ name: r.name, sub: r.sub, unread: false, sel: i === sel })); return; }
+    const ow = E.owed(me); m.head = eu(E.money(me)) + (ow > 0 ? ' · owed ' + eu(ow) : '');
+    const y = ctx.calendar ? ctx.calendar.y : 2026, day = (d) => (d ? new Date(Date.UTC(y, 0, d)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : '');
+    m.list = E.ledger(me).slice(-8).reverse().map((e) => ({ name: (e.c >= 0 ? '+' : '-') + eu(Math.abs(e.c) / 100) + ' · ' + e.what, sub: day(e.day) + (e.owed ? ' · owed ' + eu(e.owed / 100) : ''), unread: false, sel: false }));
+  }
 
   // ---- keys ----
   function setOpen(on) {
@@ -120,9 +132,9 @@ export function create(ctx) {
   ctx.onKey('KeyP', () => setOpen(!open));
   for (const k of ['KeyW', 'ArrowUp']) ctx.onKey(k, key(() => { if (!inThread) sel = Math.max(0, sel - 1); }));
   for (const k of ['KeyS', 'ArrowDown']) ctx.onKey(k, key(() => { if (!inThread) sel = Math.min(Math.max(0, count() - 1), sel + 1); }));
-  for (const k of ['KeyA', 'ArrowLeft', 'Backspace', 'Escape']) ctx.onKey(k, key(() => { if (inThread) inThread = null; else if (k === 'KeyA' || k === 'ArrowLeft') { tab = tab === 'messages' ? 'contacts' : 'messages'; sel = 0; } else setOpen(false); }));
-  for (const k of ['KeyD', 'ArrowRight']) ctx.onKey(k, key(() => { if (!inThread) { tab = tab === 'messages' ? 'contacts' : 'messages'; sel = 0; } }));
-  for (const k of ['KeyE', 'Enter']) ctx.onKey(k, key(() => { if (!inThread && tab === 'messages') { const id = threadList().reverse()[sel]; if (id) { inThread = id; T[id].unread = 0; } } }));
+  for (const k of ['KeyA', 'ArrowLeft', 'Backspace', 'Escape']) ctx.onKey(k, key(() => { if (inThread) inThread = null; else if (k === 'KeyA' || k === 'ArrowLeft') turn(-1); else setOpen(false); }));
+  for (const k of ['KeyD', 'ArrowRight']) ctx.onKey(k, key(() => { if (!inThread) turn(1); }));
+  for (const k of ['KeyE', 'Enter']) ctx.onKey(k, key(() => { if (!inThread && tab === 'jobs' && ctx.economy) { const r = ctx.economy.menu()[sel]; if (r) { r.run(); sel = 0; } return; } if (!inThread && tab === 'messages') { const id = threadList().reverse()[sel]; if (id) { inThread = id; T[id].unread = 0; } } }));
   for (let n = 1; n <= 4; n++) { ctx.onKey('Digit' + n, key(() => reply(n - 1))); ctx.onKey('Numpad' + n, key(() => reply(n - 1))); }
   ctx.onKey('KeyG', key(() => {
     if (inThread || tab !== 'contacts' || !ctx.ui || !ctx.ui.waypoint) return;
@@ -132,7 +144,7 @@ export function create(ctx) {
   }));
 
   ctx.phone = {
-    open: () => setOpen(true), close: () => setOpen(false), isOpen: () => open,
+    open: (t) => { setOpen(true); if (open && t && tabs().includes(t)) tab = t; }, close: () => setOpen(false), isOpen: () => open,
     notify: (id) => { if (T[id]) notify(id); },
     threads: () => Object.values(T).map((t) => ({ id: t.id, msgs: t.msgs.length, done: t.done, waiting: !!t.wait, unread: t.unread })),
   };
