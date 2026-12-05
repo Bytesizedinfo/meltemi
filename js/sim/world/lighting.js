@@ -20,13 +20,18 @@
 //   openingIntensity(kind, area)             cd normal to a lit opening of `area` m2
 //   openingGlow(Y)                           the luminance (scene units) an opening is drawn with after the eye's local adaptation
 //   kindOf(u)                                { kind, frac } from a uniform number, in OSM's mix of shops, restaurants, bars
-//   openShare(kind, minutes)                 share of that kind lit at a local time
+//   openShare(kind, minutes, cal?)           share of that kind lit at a local time; with a calendar ({ y, m, d }) the
+//                                            week's hours by class (below), else every day as a summer weekday
+//   hoursClass(kind, frac), hoursOffset(kind, cls, frac)  an opening's class (2: 0 supermarket, 1 small shop; 3: 1 the
+//                                            restaurants that alternate off-season) and its minutes early (-) or late (+)
+//   dayCode(y, m, d), dayWindows(kind, cls, code, out) -> n  the day's kind and the hours a class keeps [a, b, ...]
 //   airMass(elevation), sunColour(elevation) Kasten-Young air mass; linear RGB of the direct sun relative to its colour
 //                                            at sun_ref_el (the approved midday look), largest channel 1
 import { register, S, C, pv } from '../params.js';
 import './lamps.js';               // registers the EN 13201, Campania and Lombardy sources and the lamp classes
 import '../peds/schedule.js';      // registers italia_hours (opening hours in Italy)
 import '../sun.js';                 // registers noaa_solar
+import { addDays, dayOfWeek, dayOfYear } from '../calendar.js';
 
 register({
   en12464_tables: { t: 'EN 12464-1:2011 lighting of indoor work places, table as reproduced (Scribd copy): sales areas 300 lx, self-service restaurants 200 lx maintained illuminance; dining rooms are given no value', u: 'https://www.scribd.com/document/629666985/uniformity' },
@@ -34,6 +39,8 @@ register({
   kasten_young1989: { t: 'Kasten & Young (1989), Revised optical air mass tables and approximation formula, Applied Optics 28(22): 4735-4738: m = 1 / (sin h + 0.50572 (h + 6.07995)^-1.6364)', u: 'https://doi.org/10.1364/AO.28.004735' },
   hansen_travis1974: { t: 'Hansen & Travis (1974), Light scattering in planetary atmospheres, Space Science Reviews 16: 527-610: Rayleigh optical depth of the Earth\'s atmosphere 0.008569 L^-4 (1 + 0.0113 L^-2 + 0.00013 L^-4), L in micrometres', u: 'https://doi.org/10.1007/BF00168069' },
   damiano2022: { t: 'Damiano, Sannino, Amoruso & Boselli (2022), Aerosol characterization with long-term AERONET sun-photometer measurements in the Naples Mediterranean area, Atmosphere 13(12): 2078: modal AOD at 440 nm 0.16, Angstrom exponent 1.26, AOD higher in spring and summer (Saharan dust, fires)', u: 'https://www.mdpi.com/2073-4433/13/12/2078' },
+  promoqui_crai: { t: 'Promoqui listing (research report 2): a supermarket on Procida open 08:00-20:30 Monday to Saturday with no break', u: 'https://www.promoqui.it/procida/negozi/crai' },
+  napolike_winter: { t: 'Napolike, Procida in autumn and winter (research report 2): off-season hours shrink and some restaurants close or open on alternate days', u: 'https://www.napolike.it/procida-autunno-inverno' },
   cie1931_rgb: { t: 'CIE 1931 RGB colour-matching primaries at 700, 546.1 and 435.8 nm', u: 'https://en.wikipedia.org/wiki/CIE_1931_color_space' },
 }, {
   // ---- lanterns ----
@@ -57,6 +64,16 @@ register({
   bar_open: S(7, 'h', 'italia_hours', 'bars serve breakfast from 07:00'),
   bar_close: C(25, 'h', 'campania_lr12', 'ESTIMATE: summer bars close after midnight (25 = 01:00); Campania keeps signs on past 24:00 for businesses open later', [24, 26]),
   close_spread: C(0.75, 'h', 'italia_hours', 'ESTIMATE: openings of one kind open and close over this long around the nominal hour (last guests, staggered owners)', [0.25, 1.5]),
+  // the week's hours by class (openShare with a calendar; js/sim/economy/shops.js)
+  shop_types: S([7, 5, 5, 4, 22], 'count', 'overpass_shops', 'supermarkets, convenience shops, clothes shops, bakeries and other shops among the 43 tagged'),
+  super_hours: S([8, 20.5], 'h', 'promoqui_crai', 'a supermarket: 08:00-20:30 Monday to Saturday, no lunch break'),
+  shop_sat_hours: S([[9, 13]], 'h', 'trova_aperto', 'small shops on Saturday: the morning only (the listing gives Saturday 09:00-13:00)'),
+  season_from: C(6, 'month', 'italia_hours', 'ESTIMATE: the high season of longer shop evenings (shop_close_summer) starts in June (the crowd\'s summer, June to September)', [5, 7]),
+  season_to: C(9, 'month', 'italia_hours', 'ESTIMATE: and ends with September', [8, 10]),
+  offseason_from: C(10, 'month', 'napolike_winter', 'ESTIMATE: the off-season of the restaurants that alternate days is autumn and winter, from October', [10, 11]),
+  offseason_to: C(3, 'month', 'napolike_winter', 'ESTIMATE: to March', [2, 4]),
+  rest_alt_share: C(0.3, '', 'napolike_winter', 'ESTIMATE: share of restaurants that open only on alternate days off-season ("some"; they keep the even days of the year shut)', [0.1, 0.5]),
+  hours_step: C(5, 'min', 'italia_hours', 'ESTIMATE: an opening\'s own times within close_spread fall on whole steps of this (owners keep round times)', [1, 15]),
   // ---- the low sun ----
   rayleigh_tau: S([0.008569, 0.0113, 0.00013], '', 'hansen_travis1974', 'Rayleigh optical depth fit, wavelength in micrometres'),
   air_mass_ky: S([0.50572, 6.07995, 1.6364], '', 'kasten_young1989', 'air mass approximation coefficients'),
@@ -117,10 +134,67 @@ export function kindOf(u) {
   for (let k = 0; k < 3; k++) { const s = K[k] / tot; if (u < a + s || k === 2) return { kind: 2 + k, frac: Math.min(0.999, Math.max(0, (u - a) / s)) }; a += s; }
 }
 const hoursOf = (kind) => kind === 2 ? [[pv('shop_hours')[0][0], pv('shop_hours')[0][1]], [pv('shop_hours')[1][0], pv('shop_close_summer')]] : kind === 3 ? pv('restaurant_hours') : [[pv('bar_open'), pv('bar_close')]];
-export function openShare(kind, minutes) {
+export function openShare(kind, minutes, cal) {
+  if (cal) return shareOn(kind, minutes, cal);
   const L = pv('close_spread'), h0 = (((minutes / 60) % 24) + 24) % 24; let s = 0;
   for (const [a, b] of hoursOf(kind)) for (const h of [h0, h0 + 24]) s += clamp01((h - (a - L / 2)) / L) * (1 - clamp01((h - b) / L));
   return Math.min(1, s);
+}
+
+// ---- the week's hours by class ----
+// Kind 2: the lowest shop_types[0] / 43 of the frac order are supermarkets (super_hours, no break), the rest small
+// shops (shop_hours with the lunch closure; Saturday the morning only); no shop opens on Sunday; in the high season the
+// evenings close later (small shops at shop_close_summer, supermarkets as much later). Kind 3: restaurant_hours every
+// day, but off-season the top rest_alt_share of the frac order stay shut on even days of the year. Kind 4: bar hours.
+// Restaurants and bars count their closing from half a spread after the hour (the last guests leave over it).
+// An opening opens and closes hoursOffset minutes from the nominal hour: its frac's place in its class (kind 2) or kind
+// (3, 4) spread over close_spread, in hours_step steps, the lower frac earlier to open and later to close. A class's
+// spread stays inside the gap to the hours of the class below it, so at any minute the openings open are exactly those
+// with frac below openShare (tests_shops.js shops_lit_is_open checks it shop by shop over 24 hours).
+const BANDS = { 2: [[0, 0, 0], [0, 1, 0]], 3: [[0, 0, 0.5], [0, 1, 0.5]], 4: [[0, 1, 0.5]] };   // [f0, f1, centre of the spread]
+function bands(kind) {
+  const B = BANDS[kind] || BANDS[4];
+  if (kind === 2) { const T = pv('shop_types'), p = T[0] / (T[0] + T[1] + T[2] + T[3] + T[4]); B[0][1] = p; B[0][2] = p / 2; B[1][0] = p; B[1][2] = (1 + p) / 2; }
+  else if (kind === 3) { const q = 1 - pv('rest_alt_share'); B[0][1] = q; B[1][0] = q; }
+  return B;
+}
+export function hoursClass(kind, frac) { const B = bands(kind); return B.length > 1 && frac >= B[1][0] ? 1 : 0; }
+export function hoursOffset(kind, cls, frac) { const Q = pv('hours_step'); return Q * Math.round((frac - bands(kind)[cls][2]) * pv('close_spread') * 60 / Q); }
+const inMonths = (m, a, b) => (a <= b ? m >= a && m <= b : m >= a || m <= b);
+// bits: 1 Sunday, 2 Saturday, 4 high season, 8 off-season, 16 an off-season day the alternating restaurants keep shut
+export function dayCode(y, m, d) {
+  const dow = dayOfWeek(y, m, d), off = inMonths(m, pv('offseason_from'), pv('offseason_to'));
+  return (dow === 0 ? 1 : 0) | (dow === 6 ? 2 : 0) | (inMonths(m, pv('season_from'), pv('season_to')) ? 4 : 0) | (off ? 8 : 0) | (off && dayOfYear(y, m, d) % 2 === 0 ? 16 : 0);
+}
+export function dayWindows(kind, cls, code, out) {
+  if (kind === 2) {
+    if (code & 1) return 0;
+    const H = pv('shop_hours'), late = code & 4 ? pv('shop_close_summer') - H[1][1] : 0;
+    if (cls === 0) { const S = pv('super_hours'); out[0] = S[0]; out[1] = S[1] + late; return 1; }
+    if (code & 2) { const W = pv('shop_sat_hours'); out[0] = W[0][0]; out[1] = W[0][1]; return 1; }
+    out[0] = H[0][0]; out[1] = H[0][1]; out[2] = H[1][0]; out[3] = H[1][1] + late; return 2;
+  }
+  // restaurants and bars close over the spread after their hour (the last guests), as the curve without a calendar
+  const Q = pv('hours_step'), lag = Q * Math.round(pv('close_spread') * 30 / Q) / 60;
+  if (kind === 3) { if (cls === 1 && (code & 16)) return 0; const R = pv('restaurant_hours'); out[0] = R[0][0]; out[1] = R[0][1] + lag; out[2] = R[1][0]; out[3] = R[1][1] + lag; return 2; }
+  out[0] = pv('bar_open'); out[1] = pv('bar_close') + lag; return 1;
+}
+const DW = new Float64Array(4), YD = [0, 0, 0];
+function shareOn(kind, minutes, cal) {
+  const B = bands(kind), Q = pv('hours_step'), Lm = pv('close_spread') * 60, m = ((minutes % 1440) + 1440) % 1440;
+  addDays(cal.y, cal.m, cal.d, -1, YD);
+  const c0 = dayCode(cal.y, cal.m, cal.d), c1 = dayCode(YD[0], YD[1], YD[2]);
+  let s = 0;
+  for (let i = 0; i < B.length; i++) for (let back = 0; back < 2; back++) {   // today's hours, and yesterday's past midnight
+    const n = dayWindows(kind, i, back ? c1 : c0, DW), t = m + back * 1440;
+    for (let w = 0; w < n; w++) {
+      const A = DW[2 * w] * 60, E = DW[2 * w + 1] * 60; if (t < A - Lm || t > E + Lm) continue;
+      // open while A + off <= t < E - off, off = Q round((frac - c) Lm / Q): true exactly for frac below v
+      const k = Math.min(Math.floor((t - A) / Q), Math.ceil((E - t) / Q) - 1), v = B[i][2] + (k + 0.5) * Q / Lm;
+      if (v > B[i][0]) s = Math.max(s, Math.min(v, B[i][1]));
+    }
+  }
+  return s;
 }
 
 export function airMass(elevation) { const [a, b, c] = pv('air_mass_ky'), h = Math.max(elevation, 0); return 1 / (Math.sin(h * RAD) + a * Math.pow(h + b, -c)); }

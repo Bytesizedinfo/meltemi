@@ -24,7 +24,7 @@ const GLINTS = 16;
 export function create(ctx) {
   const { isl, town, env, camera } = ctx, open = [0, 0, 0], dark = (d) => (d > 0.12 ? Math.min(1, (d - 0.12) / 0.25) : 0);
   let tick = 0;
-  const shopsFrame = () => { const d = dark(env.night); for (let k = 0; k < 3; k++) open[k] = openShare(k + 2, ctx.clock); town.setShops(open); for (let k = 0; k < 3; k++) open[k] *= d; };
+  const shopsFrame = () => { const d = dark(env.night); for (let k = 0; k < 3; k++) open[k] = openShare(k + 2, ctx.clock, ctx.calendar); town.setShops(open); for (let k = 0; k < 3; k++) open[k] *= d; };
   if (!LAMPMAP_ON) { ctx.lampMap = null; return { frame() { if (tick++ % 10 === 0) shopsFrame(); } }; }
 
   // ---- the sources ----
