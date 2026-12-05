@@ -195,6 +195,23 @@ A first harbour rotation read "now" 6 ms slower in three rounds of four. That wa
 
 Look comparison (`docs/look/*-p5a.webp`): no change from the last push in any of the four views. Against the mockup the game is still behind in the ways the plan lists (harbour sun and glare, closeness of the buildings, sharpness, the rock cliff, the lane's width and dressing, night facades and lit arches).
 
+## Push check after missions 5 to 8 (2026-12-05)
+
+Against the last pushed commit (f77270d, served from a second checkout on port 8953), `tools/rotate.py 4 30`, medians, main thread p50 / p95, GPU p50, simulation p50, in ms:
+
+| View | now | pushed |
+|---|---|---|
+| harbour | 18.8 / 37.0, GPU 30.1, sim 5.7 | 19.1 / 35.6, GPU 31.1, sim 6.3 |
+| night | 9.2 / 37.3, GPU 28.2, sim 2.9 | 9.7 / 35.4, GPU 29.0, sim 3.1 |
+
+Level in both views. Draw calls at the harbour read 159 in every run now and 130 or 155 pushed; at night 80 or 108 in both. The four extra at the harbour are not traced to a system yet (the budget is 300).
+
+A first rotation the same afternoon read both commits at 30 to 38 ms main thread with runs of 145 ms: the laptop was at 100 % processor load from other programs. It is discarded; check the load before a rotation.
+
+During the boat chase of mission 7 (`?piecedemo=boat_chase&plan=auto`, `tools/cpuprof.py`, 120 s): the set pieces 0.20 ms a frame, the boat model 0.31, the pilot 0.08, the rides system 1.97; 123 draw calls. The car ferry on mission 8's day is one or two draw calls.
+
+Look comparison (`docs/look/*-p5b.webp`): no change from the last push in any of the four views; still behind the mockup on the items the plan lists.
+
 ## Next levers
 
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.
