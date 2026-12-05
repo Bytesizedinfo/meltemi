@@ -12,7 +12,10 @@ driven with W, A, D and S along Via Marina, Via Roma and Via Chiaia to the villa
 Then m08's ferry race: ?mission=m08 past the call, Tab to Nico at Chiaia, and the 4x4 driven the same way up Via Chiaia,
 down Via Roma and along Via Marina to the ferry mole before the ramp lifts at 14:10 (the piece's made). Both drives run
 with ?notraffic&nocrowd: the key-driving bot is not a careful driver and hit pedestrians (then the police arrest it).
-Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold] [--nodrive] [--noferry]"""
+Then m10: ?mission=m10 played to its last scene: for each scene the played lead (Tab) is put a few metres from its
+cast (or at the door of the room they wait in, walked through with W), walks up with W, T, Enter and 1 for the choices,
+and Z when the objective waits for an hour (Teresa's at 17:00, the tellings at 21:00, the bar at 06:00 next morning).
+Usage: python -I tools/play.py [out.png] [--norides] [--nostory] [--norooms] [--nopieces] [--nocold] [--nodrive] [--noferry] [--nom10]"""
 import sys, math, time
 from playwright.sync_api import sync_playwright
 
@@ -121,6 +124,47 @@ def room_check(b):   # systems/interiors.js: walk into the workshop's door into 
     e = pg.evaluate("() => { const e = window.__game.places.get('workshop').entries[0]; return { x: e.x, z: e.z }; }")
     near = math.hypot(after["x"] - e["x"], after["z"] - e["z"]) < 2.0 if out else False
     ok = bool(entered) and inside["room"] == "archive" and inside["y"] > entered["y"] - 0.2 and bool(out) and near
+    pg.close(); return { "ok": ok, "errors": errs }
+def m10_check(b):   # mission 10 to its last scene with real keys: walk up to each scene's cast (W; a room by its door), T, Enter, a choice (1), Z for an hour
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&notraffic&mission=m10", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    NEXT = "() => { const g = window.__game, S = g.story, p = S.pending()[0]; return !p || S.flag('m10_done') ? { done: !!S.flag('m10_done') } : { scene: p.beat.scene || p.beat.stub, held: g.setpieces.holds(p.beat) }; }"
+    TGT = """(sc) => { const g = window.__game, L = ['lena', 'nico'], s = g.sceneCast(sc), who = s.cast.find((c) => !L.includes(c) && g.cast.get(c) && Number.isFinite(g.cast.get(c).x)), c = who ? g.cast.get(who) : null, t = { x: 0, z: 0 };
+      const R = c ? g.places.rooms.find((r) => { g.places.toLocal(r, c.x, c.z, t); return Math.abs(t.x) < r.w / 2 && Math.abs(t.z) < r.d / 2; }) : null; const at = c || s.at; return { pov: L.indexOf(s.pov), who: who || null, x: at ? at.x : null, z: at ? at.z : null, room: R ? R.id : null }; }"""
+    played, zs = [], 0
+    for _ in range(16):
+        n = pg.evaluate(NEXT)
+        if n.get("done") or not n.get("scene"): break
+        if n["held"]: pg.keyboard.press("KeyZ"); zs += 1; pg.wait_for_timeout(2500); continue   # the "wait until" objective: Z
+        tgt = pg.evaluate(TGT, n["scene"])
+        while pg.evaluate("() => window.__game.active") != tgt["pov"]: pg.keyboard.press("Tab"); pg.wait_for_timeout(1200)
+        if not tgt["who"] and tgt["x"] is None: pg.wait_for_timeout(1500); tgt = pg.evaluate(TGT, n["scene"])   # (a scene of the two leads alone: it starts as the lead reaches its place)
+        if tgt["room"]:   # to the room's door outside, W through it, then turn to them inside
+            pg.evaluate("(id) => { const g = window.__game, R = g.places.room(id), e = g.places.get(R.place).entries[0]; g.goto(e.out.x, e.out.z, e.out.yaw + Math.PI); }", tgt["room"])
+            pg.wait_for_timeout(1500); pg.keyboard.down("KeyW"); t1 = time.time()
+            while time.time() - t1 < 6 and not pg.evaluate("() => window.__game.interiors.roomOf(window.__game.active)"): pg.wait_for_timeout(100)
+            pg.keyboard.up("KeyW"); pg.wait_for_timeout(1200)
+            pg.evaluate("(w) => { const g = window.__game, R = g.places.room(w.room), f = g.leads[g.active].walker.feet(), o = g.places.toLocal(R, f.x, f.z, { x: 0, z: 0 }), c = g.places.toLocal(R, w.x, w.z, { x: 0, z: 0 }); g.interiors.put(o.x, o.z, Math.atan2(c.x - o.x, c.z - o.z), g.active); }", tgt)
+        else:   # a few metres off, facing them (on Tano's raised terrace: from its stand, up there with him)
+            pg.evaluate("([w, pl]) => { const g = window.__game, P = pl && g.places.get(pl), x = P ? P.stand.x : w.x + 4.0, z = P ? P.stand.z : w.z + 2.0; g.goto(x, z, Math.atan2(w.x - x, w.z - z)); }", [tgt, {"m10_offer_nico": "tano_terrace"}.get(n["scene"])]); pg.wait_for_timeout(1500)
+        pg.keyboard.down("KeyW"); t1 = time.time()
+        while time.time() - t1 < 6 and not pg.evaluate("() => window.__game.dialogueState") and pg.evaluate("(w) => { const g = window.__game, f = g.leads[g.active].walker.feet(); return Math.hypot(f.x - w.x, f.z - w.z); }", tgt) > 1.8: pg.wait_for_timeout(60)
+        pg.keyboard.up("KeyW"); pg.wait_for_timeout(400)
+        if tgt["who"]: pg.keyboard.press("KeyT")
+        t0 = time.time(); started = False
+        while time.time() - t0 < 90:
+            st = pg.evaluate("() => window.__game.dialogueState")
+            if st: started = True
+            if started and not st: break
+            if not started and time.time() - t0 > 8: break
+            if st and st["phase"] == "choose": pg.keyboard.press("Digit1")
+            elif st and st["phase"] == "say": pg.keyboard.press("Enter")
+            pg.wait_for_timeout(350)
+        played.append([n["scene"], tgt["who"], tgt["room"], started]); print("  scene", played[-1], flush=True); pg.wait_for_timeout(800)
+    res = pg.evaluate("() => { const g = window.__game, S = g.story; return { done: !!S.flag('m10_done'), ends: S.log.filter((e) => e.kind === 'end').map((e) => e.scene), clock: Math.round(g.clock) }; }")
+    print("m10          ", played, "Z", zs, res, errs[:3])
+    ok = res["done"] and zs >= 2 and all(p[3] for p in played) and "m10_marisa" in res["ends"]
     pg.close(); return { "ok": ok, "errors": errs }
 def piece_check(b):   # systems/setpieces.js: m01's archive_unseen with real keys, from the archive door to behind the low row
     pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
@@ -276,6 +320,7 @@ with sync_playwright() as p:
     cold = cold_check(b) if "--nocold" not in sys.argv else {}
     drive = drive_check(b) if "--nodrive" not in sys.argv else {}
     ferry = drive_check(b, "m08", "ferry_race", "ferryWay", "made", "m08_ramp", "chiaia_beach", False) if "--noferry" not in sys.argv else {}
+    m10 = m10_check(b) if "--nom10" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -308,6 +353,9 @@ if drive:
 if ferry:
     checks["m08: drives Nico's 4x4 with real keys from Chiaia to the ferry mole before the ramp lifts"] = ferry["ok"]
     errs += ferry["errors"]
+if m10:
+    checks["m10: plays mission 10 to its last scene with real keys (walk, T, a choice, Z)"] = m10["ok"]
+    errs += m10["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

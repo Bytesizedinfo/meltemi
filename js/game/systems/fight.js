@@ -10,7 +10,9 @@
 // F shove. Held by an officer: Space, F or J struggle.
 // Publishes: ctx.fight { active() -> bool, grapple(officer, target) -> Promise<'cuffed' | 'escaped'>,
 //   fall(character, dir { x, z }, severity 0..1), carSeverity(speed m/s) -> 0..1, release(character), stats(),
-//   spawn(avatar, x, z) -> Promise }
+//   spawn(avatar, x, z, yaw, { still }) -> Promise (still: stands where put), start(opponent, { bystanders, fighter })
+//   -> bool (a set piece's fight with a character it spawned; bystanders: its own count of people near; fighter: the
+//   opponent's own values, js/sim/fight) }
 //   A character is a lead (ctx.leads[i]), anyone else with { look: loadCharacter(), walker: createWalker() } (an
 //   officer), or { crowd: id } for an islander of ctx.crowd (needs the crowd's hold and release, see below).
 // Reads: ctx.lead(), ctx.leads (systems/leads.js), ctx.cam (systems/camera.js), ctx.crowd (near, alarm; hold and
@@ -114,16 +116,17 @@ export async function create(ctx) {
     const hx = h.x, hz = h.z, hy = h.y, hyaw = h.yaw;   // (the crowd's record is reused: copy it before waiting)
     const rec = await ownCharacter(avatar), P = rec.P; P.crowdId = id; placeOwn(P, hx, hz, hyaw, hy); activate(P); return P;
   }
-  async function spawn(avatar, x, z, yaw = 0) { const rec = await ownCharacter(avatar || SPAWN_CAST[Math.floor(Math.random() * SPAWN_CAST.length)]); placeOwn(rec.P, x, z, yaw); activate(rec.P); return rec.P; }
+  async function spawn(avatar, x, z, yaw = 0, opts = null) { const rec = await ownCharacter(avatar || SPAWN_CAST[Math.floor(Math.random() * SPAWN_CAST.length)]); placeOwn(rec.P, x, z, yaw); activate(rec.P); if (opts && opts.still) rec.P.mode = 'still'; return rec.P; }   // still: stands where put until released (an idle spawned character otherwise walks off)
 
   // ---- the fight ----
   let F = null, player = null, fightT = 0, endT = 0, seed = 1;
   const stats = { fights: 0, hits: 0, blocks: 0, counters: 0, knockdowns: 0, interventions: 0, interveners: 0, intervenerHurt: 0, assaults: 0, grapples: 0, cuffed: 0, escaped: 0, falls: 0 };
-  function startFight(PP, opp) {
+  function startFight(PP, opp, opts = null) {
     seed++;
     let present = pv('bystanders');
     const at = feetOf(PP);
-    if (ctx.crowd && ctx.crowd.near) { const n = ctx.crowd.near(at.x, at.z, 20, nearBuf); present = typeof n === 'number' ? n : nearBuf.length; }
+    if (opts && opts.bystanders !== undefined) present = opts.bystanders;   // a set piece's own count (the breakwater: nobody out there)
+    else if (ctx.crowd && ctx.crowd.near) { const n = ctx.crowd.near(at.x, at.z, 20, nearBuf); present = typeof n === 'number' ? n : nearBuf.length; }
     F = createFight({ seed: seed * 7 + (ctx.frames | 0), bystanders: present });
     player = PP; fightT = 0; endT = 0; stats.fights++;
     const L = PP.lead, f = F.add({ side: 'player', who: L ? L.name : null, x: at.x, z: at.z, yaw: PP.walker.state.yaw });
@@ -131,8 +134,8 @@ export async function create(ctx) {
     if (opp) addOpponent(opp);
     if (ctx.crowd && ctx.crowd.alarm) ctx.crowd.alarm(at.x, at.z, 25, 0.35, 'fight');
   }
-  function addOpponent(P, fightback = null) {
-    const f = F.add({ side: 'npc', x: P.cur.x, z: P.cur.z, yaw: P.walker.state.yaw, target: player.f.i, fightback });
+  function addOpponent(P, fightback = null, fighter = null) {
+    const f = F.add({ side: 'npc', x: P.cur.x, z: P.cur.z, yaw: P.walker.state.yaw, target: player.f.i, fightback, fighter });
     if (!f) return; P.f = f; P.mode = 'fight'; if (player.f.target < 0) player.f.target = f.i;
   }
   function endFight() {
@@ -463,7 +466,7 @@ export async function create(ctx) {
     active: () => !!F,
     grapple, fall, release, spawn, carSeverity,
     // a set piece's fight with a character it spawned (systems/setpieces.js: the crewman at the ice hatch)
-    start: (opp) => { if (F || !opp) return false; const PP = puppetOf(ctx.lead()); if (!PP) return false; startFight(PP, null); addOpponent(opp, true); return true; },
+    start: (opp, opts) => { if (F || !opp) return false; const PP = puppetOf(ctx.lead()); if (!PP) return false; startFight(PP, null, opts); addOpponent(opp, true, opts && opts.fighter); return true; },
     stats: () => ({ ...stats, fighting: !!F, puppets: puppets.length }),
   };
   ctx.expose({ fight: { ...ctx.fight, get F() { return F; }, get puppets() { return puppets; }, start: (opp) => startFight(puppetOf(ctx.lead()), opp), engageCrowd: () => engageCrowd(puppetOf(ctx.lead())), press, get cam() { return ctx.cam; },

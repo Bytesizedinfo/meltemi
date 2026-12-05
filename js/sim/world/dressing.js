@@ -42,6 +42,10 @@
 //   pportal, pbalc, pflag, pchurch, pbar, pstore, pwall, pgate, plemon; col: collider boxes [hx, hy, hz, ox, oy, oz] in the
 //   item's frame), the church's steps (D.steps), the parapet and garden walls (pwall items) and Cella 3's slip (a deck,
 //   kind 'slip', falling from y0 at its root to y at its end)
+//   Missions 9 and 10 add D.floors [{ x, z, yaw, hx, hz, y, ev? }] (raised floors stood and walked on: the Sagra stage and
+//   its treads, Tano's terrace, the bar's back step, the breakwater's quay steps, the launch's cockpit) and D.evboats
+//   (boats as D.boats, shown on one mission's day only: Valli's launch); an item, floor, boat or obstacle with ev: 'm09'
+//   exists on mission 9's day only, one with off: 'm09' (a quay tree under the stage) every day but that one
 import { register, S, C, pv } from '../params.js';
 import { makeRng } from '../rng.js';
 import { footprintIndex } from './flora.js';
@@ -734,7 +738,11 @@ export function clearOfPaths(D, paths, clear = 1.0) {
 export const dchunk = (x, z) => Math.floor(x / DCHUNK) + ',' + Math.floor(z / DCHUNK);
 // height of the dressing's walkable surface at (x, z) if a deck covers it (promenade, moles, steps), else null; for
 // placing people and checking items. Slow (scans): for tests and set-up, not per frame.
-export function surfaceAt(D, x, z) {
+// on: the events whose floors count (js/game/systems/dressing.js passes the day's: { m09: true } on mission 9's); a floor
+// with no ev counts always. The raised floors (a stage, a terrace, quay steps, D.floors from js/sim/world/places.js) first
+export function surfaceAt(D, x, z, on = null) {
+  if (D.floors) for (const f of D.floors) { if (f.ev && !(on && on[f.ev])) continue; const dx = x - f.x, dz = z - f.z, c = Math.cos(f.yaw), s = Math.sin(f.yaw);
+    if (Math.abs(dx * c - dz * s) <= f.hx && Math.abs(dx * s + dz * c) <= f.hz) return f.y; }
   for (const st of D.steps) { const dx = st.b.x - st.a.x, dz = st.b.z - st.a.z, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, px = x - st.a.x, pz = z - st.a.z, s = px * ux + pz * uz, c = -px * uz + pz * ux;
     if (s >= 0 && s <= L && Math.abs(c) <= st.W / 2) for (const t of st.treads) if (s >= t[0] - 1e-6 && s <= t[1] + 1e-6) return t[2]; }
   for (const d of D.decks) { const dx = x - d.x, dz = z - d.z, a = dx * d.ux + dz * d.uz, c = -dx * d.uz + dz * d.ux; if (a >= 0 && a <= d.L && Math.abs(c) <= d.W / 2) return d.kind === 'mole' && a < 15 ? d.y0 + (d.y - d.y0) * a / 15 : d.kind === 'slip' ? d.y0 + (d.y - d.y0) * a / d.L : d.y; }

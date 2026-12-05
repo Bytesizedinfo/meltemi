@@ -27,7 +27,13 @@
 // m03's escape. m08: the car ferry at the ramp on the day (one mesh: its stern ramp lifts at 14:10, or 14:15 with
 // m08_ramp_delayed, then she pulls off and leaves), the race (the delivery's drive from Chiaia to the ferry mole against
 // the lift), the port check (Lena on foot past an officer at the mole's root to the ramp; the police model checks her
-// if she is wanted, and the piece waits until she is through or let go). Starting a mission sets
+// if she is wanted, and the piece waits until she is through or let go). m09: on the mission's day the dressing's Sagra
+// things are up (ctx.dressing.event('m09'): the stage, chairs, bulbs, the breakwater's barriers, Valli's launch) and the
+// crowd's festival factor (sagra_crowd_k) runs through the evening; the parade (Giulia and four islanders of the fight
+// system's own on the stage, five more as one merged mesh); the breakwater fight (the lane fight's piece on the cap,
+// Bebe between Nico and the launch; won: he sits against the crown wall; lost: Nico climbs out by the quay steps, no
+// control for bw_soak). m09 and m10 scenes in a room, a boat or backstage have their cast stood there by this module
+// while pending (STAGED). Starting a mission sets
 // the calendar and the clock to its first hour; a scene that waits for its hour (m02's collision at 19:30) shows a
 // "wait until" objective, and Z skips the clock to it (with a fade).
 // Publishes: ctx.setpieces { has(stub), offer(ref, beat) -> outcome | null, began(mission), holds(beat) -> bool,
@@ -52,10 +58,11 @@
 // has gone; js/render/dressing.js ferryGeometry);
 // nothing else of its own (the cast, the crewman, the boats, scooters and their AI riders are the other systems').
 import * as THREE from 'three';
+import { fighterSpec } from '../../sim/fight.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath, tailRoute, makePath, lunchOpen, lunchHours, missionHour,
   waitHour, tailHour, createRunner, pathAt, createColdStore, createEscape, boatStations, scooterRoute, boatHit, createChaseDriver, toninoRoute, createTailFoot,
-  meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove,
+  meetingPlan, meetingTalk, createRecord, createLaneFight, createBreakwaterFight, sagraOn, sagraEvening, sagraCrowdK, paradeRow, sceneWait, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove,
   caveRoute, createToCave, chaseRoute, chaseStart, meltemiPace, meltemiDies, createBoatChase, ferryLift, createFerryRace, ferryRoute, ferryPlan, ferryAt, createPortCheck, topSpeed, makePath as wayPath } from '../../sim/missions/pieces.js';
 import { ferryGeometry, ferryRamp } from '../../render/dressing.js';
 import { shoalDepth } from '../../sim/world/places.js';
@@ -326,12 +333,15 @@ export function create(ctx) {
   const litMats = new Map();
   function indoor(id, room) {
     const look = ctx.cast && ctx.cast.look ? ctx.cast.look(id) : null; if (!look) return;
-    let mats = litMats.get(look);
+    const k = room ? Math.round((0.05 + 0.4 * (ctx.env ? ctx.env.night : 0)) * 50) / 50 : 0, L = room && ctx.interiors && ctx.interiors.lampColour ? ctx.interiors.lampColour(room) : LAMP_WHITE;
+    lightLook(look, k, L);
+  }
+  function lightLook(look, k, L) {   // a fill of colour L at strength k on a character's own materials (0: back to their own)
+    if (!look) return; let mats = litMats.get(look);
     if (!mats) {
       const set = new Set(); look.root.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.emissive) set.add(m); });
       mats = [...set].map((m) => { if (m.map && !m.emissiveMap) { m.emissiveMap = m.map; m.needsUpdate = true; } return { m, base: m.emissive.clone() }; }); litMats.set(look, mats);
     }
-    const k = room ? Math.round((0.05 + 0.4 * (ctx.env ? ctx.env.night : 0)) * 50) / 50 : 0, L = room && ctx.interiors && ctx.interiors.lampColour ? ctx.interiors.lampColour(room) : LAMP_WHITE;
     for (const e of mats) { if (k) e.m.emissive.setRGB(L[0] * k, L[1] * k, L[2] * k); else e.m.emissive.copy(e.base); }
   }
   // a ride put at a checkpoint by hand (rides publishes no call for it): its model, its body, where it is drawn
@@ -667,48 +677,182 @@ export function create(ctx) {
     if (!outfits0) { const o = (Pc.brain && Pc.brain.save ? Pc.brain.save().outfits : null) || {}; outfits0 = { Lena: o.Lena && o.Lena !== APRON ? o.Lena : 'brown', Nico: o.Nico && o.Nico !== APRON ? o.Nico : 'blue' }; }   // (a save made in the aprons keeps their colour: the police model's own clothes then)
     for (const who of ['Lena', 'Nico']) Pc.setOutfit(who, on ? APRON : outfits0[who]);
   }
-  const fightM5 = {
-    lead: 1, teleports: true, C: null, spawning: false, started: false, settle: 0, bk: 0, nk: 0, k0: 0, sampleT: 0, againT: 0, downT: 0, at: { x: 0, z: 0, yaw: 0 },
-    make() { return createLaneFight(); },
-    ready() { return onFoot(L1) && near(L1, 'lets'); },
-    begin(P) {
-      this.C = null; this.spawning = false; this.started = false; this.bk = 0; this.nk = 0; this.againT = 0; this.downT = 0; this.settle = 99;
-      ctx.cast.ready('bebe'); aprons(true);
-      fadeThen(() => {
-        freeLead(L1, 1); freeLead(L0, 0); const s = ctx.places.get('lets').stand, fx = Math.sin(s.yaw), fz = Math.cos(s.yaw); stream(s.x, s.z);
-        putLead(L1, s.x, s.y, s.z, s.yaw, 0);
-        // Bebè 2.4 m off along the lane or out of the door, wherever the line from Nico is clear of the houses
-        let bx = s.x + fx * 2.4, bz = s.z + fz * 2.4;
-        for (const [ax, az] of [[fz, -fx], [-fz, fx], [fx, fz]]) { const x = s.x + ax * 2.4, z = s.z + az * 2.4; if (clearFn(s.x, s.z, x + ax * 0.6, z + az * 0.6)) { bx = x; bz = z; break; } }
-        this.at.x = bx; this.at.z = bz; this.at.yaw = Math.atan2(s.x - bx, s.z - bz);
-        L1.walker.state.yaw = Math.atan2(bx - s.x, bz - s.z); ctx.cast.place('bebe', bx, bz, this.at.yaw, 'idle');
-        const ex = (bz - s.z) / 2.4, ez = -(bx - s.x) / 2.4, sd = clearFn(s.x, s.z, s.x + ex * 2.6, s.z + ez * 2.6) ? 1 : -1, lx = s.x + sd * ex * 2.0, lz = s.z + sd * ez * 2.0;
-        putLead(L0, lx, ctx.isl.height(lx, lz), lz, Math.atan2(bx - lx, bz - lz), 0);   // Lena to one side, watching
-        view(L1.walker.state.yaw); this.settle = 6;
-      });
+  // the fight with a cast member, shared by m05's lane and m09's breakwater: place(h) stands Nico, Bebè (h.at) and Lena
+  // at the piece's spots; opts goes to ctx.fight.start (the breakwater: no bystanders out there); aftermath(h, P, dt): what
+  // follows the rule's 'lost' while the rule holds the outcome back (m09: the climb out of the harbour); done(o): after
+  // fill: a colour the fighters take as an emissive fill after dark (the breakwater has no lamps: the launch's lights)
+  function fightWith({ make, ready, place, aprons: apr = false, opts = null, aftermath = null, done = null, fill = null }) {
+    let fillT = 0; const lit = (k) => { if (!fill) return; lightLook(L0.look, k, fill); lightLook(L1.look, k, fill); if (h.C) lightLook(h.C.look, k, fill); };
+    const h = {
+      lead: 1, teleports: true, C: null, spawning: false, started: false, settle: 0, bk: 0, nk: 0, k0: 0, sampleT: 0, againT: 0, downT: 0, after: false, at: { x: 0, z: 0, yaw: 0 },
+      make, ready,
+      begin(P) {
+        fillT = 0; this.C = null; this.spawning = false; this.started = false; this.bk = 0; this.nk = 0; this.againT = 0; this.downT = 0; this.settle = 99; this.after = false;
+        ctx.cast.ready('bebe'); if (apr) aprons(true);
+        fadeThen(() => { freeLead(L1, 1); freeLead(L0, 0); place(this); view(L1.walker.state.yaw); this.settle = 6; });
+      },
+      tick(dt, P) {
+        if (this.settle > 0) { this.settle--; return null; }
+        if (fill && (fillT -= dt) <= 0) { fillT = 0.5; lit(Math.round((0.03 + 0.25 * (ctx.env ? ctx.env.night : 0)) * 50) / 50); }
+        if (aftermath && P.phase === 'soak') return aftermath(this, P, dt);
+        const F = ctx.fight; if (!F || !F.spawn || !F.start) return 'won';   // (?nofight: the stub's first outcome)
+        if (!this.C) {
+          if (!this.spawning) { this.spawning = true; const a = this.at;
+            F.spawn(CAST_AV.bebe[0], a.x, a.z, a.yaw).then((C) => { this.spawning = false; if (runner.piece !== P) { F.release(C); return; } this.C = C; ctx.cast.hide('bebe'); if (F.start(C, { ...opts, fighter: fighterSpec('bebe') })) { this.started = true; this.k0 = F.stats().knockdowns; } }); }
+          return null;
+        }
+        const C = this.C, f = C.f;
+        if (f && f.knockdowns > this.bk) this.bk = f.knockdowns;
+        if ((this.sampleT -= dt) <= 0) { this.sampleT = 0.25; this.nk = F.stats().knockdowns - this.k0 - this.bk; }   // Nico's: the fight's count less Bebè's (stats() makes an object: a few times a second)
+        // a fight broken up with nobody down: Bebè squares up again
+        if (!F.active() && !this.bk && this.nk <= 0) { if ((this.againT += dt) > 1.5 && F.start(C, opts)) { this.againT = 0; this.k0 = F.stats().knockdowns; } } else this.againT = 0;
+        const down = this.bk > 0 || this.nk > 0; this.downT = down ? this.downT + dt : 0;
+        return P.step(dt, this.bk > 0 && this.downT >= DOWN_HOLD, this.nk > 0 && this.downT >= DOWN_HOLD);
+      },
+      end(o) { lit(0); if (this.C && ctx.fight) ctx.fight.release(this.C); this.C = null; if (done) done(o, this); else ctx.cast.release('bebe'); },
+      hud(P) {
+        if (P.phase === 'soak') objective('Thrown in the harbour: climbing out by the steps', '');
+        else if (!this.C) objective('Bebè squares up', ''); else objective(this.bk ? 'Bebè is down' : this.nk > 0 ? 'You are down' : 'Fight Bebè: J and K punch, Q blocks, Space dodges', time(pv('fight_time') - P.t));
+        waypoint(null);
+      },
+    };
+    return h;
+  }
+  const fightM5 = fightWith({
+    make: () => createLaneFight(), ready: () => onFoot(L1) && near(L1, 'lets'), aprons: true,
+    place(h) {
+      const s = ctx.places.get('lets').stand, fx = Math.sin(s.yaw), fz = Math.cos(s.yaw); stream(s.x, s.z);
+      putLead(L1, s.x, s.y, s.z, s.yaw, 0);
+      // Bebè 2.4 m off along the lane or out of the door, wherever the line from Nico is clear of the houses
+      let bx = s.x + fx * 2.4, bz = s.z + fz * 2.4;
+      for (const [ax, az] of [[fz, -fx], [-fz, fx], [fx, fz]]) { const x = s.x + ax * 2.4, z = s.z + az * 2.4; if (clearFn(s.x, s.z, x + ax * 0.6, z + az * 0.6)) { bx = x; bz = z; break; } }
+      h.at.x = bx; h.at.z = bz; h.at.yaw = Math.atan2(s.x - bx, s.z - bz);
+      L1.walker.state.yaw = Math.atan2(bx - s.x, bz - s.z); ctx.cast.place('bebe', bx, bz, h.at.yaw, 'idle');
+      const ex = (bz - s.z) / 2.4, ez = -(bx - s.x) / 2.4, sd = clearFn(s.x, s.z, s.x + ex * 2.6, s.z + ez * 2.6) ? 1 : -1, lx = s.x + sd * ex * 2.0, lz = s.z + sd * ez * 2.0;
+      putLead(L0, lx, ctx.isl.height(lx, lz), lz, Math.atan2(bx - lx, bz - lz), 0);   // Lena to one side, watching
     },
-    tick(dt, P) {
-      if (this.settle > 0) { this.settle--; return null; }
-      const F = ctx.fight; if (!F || !F.spawn || !F.start) return 'won';   // (?nofight: the stub's first outcome)
-      if (!this.C) {
-        if (!this.spawning) { this.spawning = true; const a = this.at;
-          F.spawn(CAST_AV.bebe[0], a.x, a.z, a.yaw).then((C) => { this.spawning = false; if (runner.piece !== P) { F.release(C); return; } this.C = C; ctx.cast.hide('bebe'); if (F.start(C)) { this.started = true; this.k0 = F.stats().knockdowns; } }); }
+  });
+
+  // ================= m09: the Sagra night =================
+  // On mission 9's day the dressing's Sagra things are up (ctx.dressing.event: the stage, chairs, bulbs, barriers and
+  // Valli's launch, in the dressing's batches) and through the evening the crowd is at its festival factor
+  let sagraDay = false, sagraFest = false;
+  function sagraStep() {
+    const S = story.state, id = S && S.m ? S.m.id : null, day = sagraOn(id) && !q.has('nosagra');
+    if (day !== sagraDay) { sagraDay = day; if (ctx.dressing && ctx.dressing.event) ctx.dressing.event('m09', day); }
+    const fest = day && sagraEvening(id, ctx.clock);
+    if (fest !== sagraFest) { sagraFest = fest; if (ctx.crowd && ctx.crowd.festival) ctx.crowd.festival(fest ? sagraCrowdK() : 1); }
+  }
+  // the breakwater's frame (js/sim/world/dressing.js D.bw): a point at a along it, c across (+c toward the crown wall and the sea)
+  const BW = DRESSING.bw, bwL = Math.hypot(BW.pts[1][0] - BW.pts[0][0], BW.pts[1][1] - BW.pts[0][1]), bwU = [(BW.pts[1][0] - BW.pts[0][0]) / bwL, (BW.pts[1][1] - BW.pts[0][1]) / bwL];
+  const bwAt = (a, c) => ({ x: BW.pts[0][0] + bwU[0] * a + BW.sx * c, z: BW.pts[0][1] + bwU[1] * a + BW.sz * c });
+  const bwA = (x, z) => (x - BW.pts[0][0]) * bwU[0] + (z - BW.pts[0][1]) * bwU[1];
+  const faceHead = Math.atan2(bwU[0], bwU[1]);   // a person facing along the breakwater toward its head
+  // ---- m09 breakwater_fight: Bebè on the cap between Nico (from the root) and the launch; won: he sits down against the
+  // crown wall; lost: a fade, Nico at the foot of the quay steps, walked up them (bw_soak, no control), then 'lost' ----
+  let bebeSat = false;
+  const fightM9 = fightWith({
+    make: () => createBreakwaterFight(), ready: () => onFoot(L1) && near(L1, 'breakwater'), opts: { bystanders: 0 }, fill: [1.0, 0.85, 0.62],
+    place(h) {
+      const V = ctx.places.get('valli_launch'), aL = V && V.boat ? bwA(V.boat.x, V.boat.z) - V.boat.L / 2 : bwA(ctx.places.get('breakwater').x, ctx.places.get('breakwater').z) + 8;
+      const b = bwAt(aL - 3, 0.2), n = bwAt(aL - 5.4, 0.2), l = bwAt(aL - 8.5, -0.8), y = BW.capY; stream(n.x, n.z);
+      putLead(L1, n.x, y, n.z, faceHead, 0); h.at.x = b.x; h.at.z = b.z; h.at.yaw = faceHead + Math.PI;
+      ctx.cast.place('bebe', b.x, b.z, h.at.yaw, 'idle'); putLead(L0, l.x, y, l.z, faceHead, 0);
+    },
+    aftermath(h, P, dt) {
+      const st = ctx.places.get('bw_steps'); if (!st || !st.bottom) return P.step(dt, false, false);
+      if (!h.after) {   // the moment he went in: a fade, then the foot of the steps (Bebè where he stood)
+        h.after = true; if (h.C && ctx.fight) ctx.fight.release(h.C); h.C = null; ctx.cast.place('bebe', h.at.x, h.at.z, h.at.yaw, 'idle');
+        fadeThen(() => { const B0 = st.bottom; stream(B0.x, B0.z); putLead(L1, B0.x, B0.y + 0.02, B0.z, faceHead, 0); view(faceHead); });
         return null;
       }
-      const C = this.C, f = C.f;
-      if (f && f.knockdowns > this.bk) this.bk = f.knockdowns;
-      if ((this.sampleT -= dt) <= 0) { this.sampleT = 0.25; this.nk = F.stats().knockdowns - this.k0 - this.bk; }   // Nico's: the fight's count less Bebè's (stats() makes an object: a few times a second)
-      // a fight broken up with nobody down: Bebè squares up again
-      if (!F.active() && !this.bk && this.nk <= 0) { if ((this.againT += dt) > 1.5 && F.start(C)) { this.againT = 0; this.k0 = F.stats().knockdowns; } } else this.againT = 0;
-      const down = this.bk > 0 || this.nk > 0; this.downT = down ? this.downT + dt : 0;
-      return P.step(dt, this.bk > 0 && this.downT >= DOWN_HOLD, this.nk > 0 && this.downT >= DOWN_HOLD);
+      const k = Math.min(1, P.soak / pv('bw_soak')), B0 = st.bottom, T = st.stand, x = B0.x + (T.x - B0.x) * k, z = B0.z + (T.z - B0.z) * k, y = B0.y + (T.y - B0.y) * Math.min(1, k * 1.15);
+      putLead(L1, x, y + 0.02, z, faceHead, 1.1);
+      return P.step(dt, false, false);
     },
-    end() { if (this.C && ctx.fight) ctx.fight.release(this.C); this.C = null; ctx.cast.release('bebe'); },
-    hud(P) {
-      if (!this.C) objective('Bebè squares up', ''); else objective(this.bk ? 'Bebè is down' : this.nk > 0 ? 'You are down' : 'Fight Bebè: J and K punch, Q blocks, Space dodges', time(pv('fight_time') - P.t));
-      waypoint(null);
+    done(o, h) {
+      if (o === 'won') { const c = bwAt(bwA(h.at.x, h.at.z), BW.capW / 2 - 0.45); ctx.cast.place('bebe', c.x, c.z, Math.atan2(-BW.sx, -BW.sz), 'crouch'); bebeSat = true; }
+      else ctx.cast.release('bebe');
     },
+  });
+
+  // ---- scenes whose cast this module stands in their places (rooms, the launch's cockpit, backstage, the stage) while
+  // the scene is pending or playing; the cast's own slots round a place's stand do not know rooms, boats or stages ----
+  const tmpK = { x: 0, z: 0 };
+  function stageLocal(lx, lz) { const S = ctx.places.get('sagra_stage'); if (!S || !S.stage) return null; const g = S.stage, c = Math.cos(g.yaw), s = Math.sin(g.yaw); return { x: g.x + lx * c + lz * s, z: g.z - lx * s + lz * c, yaw: g.yaw }; }
+  function launchLocal(la, lc) { const V = ctx.places.get('valli_launch'); if (!V || !V.boat) return null; const a = bwA(V.boat.x, V.boat.z), cc = (V.boat.x - BW.pts[0][0]) * BW.sx + (V.boat.z - BW.pts[0][1]) * BW.sz; return bwAt(a + la, cc + lc); }
+  const castAt = (id, p, yaw, pose = 'idle') => { if (!p) return; ctx.cast.ready(id); ctx.cast.place(id, p.x, p.z, yaw, pose); };
+  const STAGED = {
+    m09_marisa: { ids: ['marisa', 'giulia'], on() { const S = ctx.places.get('sagra_stage'); if (!S) return; const g = S.stage, zb = -g.d / 2 - pv('pl_backstage') / 2;
+      castAt('marisa', stageLocal(-g.w / 2 + 2.2, zb), g.yaw + Math.PI / 2); castAt('giulia', stageLocal(-g.w / 2 + 1.1, zb - 0.1), g.yaw - Math.PI / 2); } },
+    m09_parade: { ids: ['giulia', 'marisa'], on() { parade(true); const S = ctx.places.get('sagra_stage'); if (S) castAt('marisa', stageLocal(-0.7, S.stage.d / 2 + 1.0), S.stage.yaw + Math.PI); }, off() { parade(false); } },
+    m09_launch: { ids: ['valli', 'aldo', 'tonino'], lamp: [1.0, 0.85, 0.62], on() { const L = pv('pl_launch_l'), fs = Math.atan2(-BW.sx, -BW.sz);   // round the cockpit's table on its cap side, within talking reach of the barriers
+      castAt('valli', launchLocal(-0.25 * L - 0.75, 0.3), faceHead); castAt('aldo', launchLocal(-0.25 * L, 0.6), fs); castAt('tonino', launchLocal(-0.25 * L + 0.75, 0.3), faceHead + Math.PI); } },
+    m09_marisa_kiss: { ids: ['marisa'], on() { const B = ctx.places.get('marisa_back'); if (B) castAt('marisa', B.stand, B.stand.yaw); } },
+    m10_offer_nico: { ids: ['tonino'], on() { const T = ctx.places.get('tano_terrace'); if (!T) return; let best = null, bd = 3;   // at a terrace table
+      for (const it of DRESSING.items) if (it.t === 'chair' && Math.abs(it.y - T.stand.y) < 0.05) { const d = Math.hypot(it.x - T.stand.x, it.z - T.stand.z); if (d < bd) { bd = d; best = it; } }
+      if (best) castAt('tonino', best, best.yaw, 'sit_idle'); else castAt('tonino', T.stand, T.stand.yaw); } },
+    m10_offer_lena: { ids: ['teresa', 'tonino'], room: 'teresa_kitchen', on() { const R = ctx.places.room('teresa_kitchen'); if (!R) return; const st = R.kit.find((k) => k.k === 'stove'), ch = R.kit.find((k) => k.k === 'chair');
+      ctx.places.toWorld(R, st.x, st.z + 0.6, tmpK); castAt('teresa', tmpK, R.yaw); ctx.places.toWorld(R, ch.x, ch.z, tmpK); castAt('tonino', tmpK, R.yaw + ch.yaw, 'sit_idle');
+      indoor('teresa', R.id); indoor('tonino', R.id); } },
   };
+  let stagedId = null, stageT = 0;
+  function stagingStep(dt) {
+    if ((stageT -= dt) > 0) return; stageT = 0.5;
+    const playing = ctx.dialogue && ctx.dialogue.active ? ctx.dialogue.active() : null; let want = playing && STAGED[playing] ? playing : null;
+    if (!want) for (const p of story.pending()) { const b = p.beat; if (b.scene && STAGED[b.scene]) { want = b.scene; break; } }
+    if (want !== stagedId) {
+      const was = stagedId && STAGED[stagedId]; stagedId = want;
+      if (was) { if (was.off) was.off(); for (const id of was.ids) { if (was.room || was.lamp) indoor(id, null); ctx.cast.release(id); } }
+      if (want) STAGED[want].on();
+    }
+    if (bebeSat && !(sagraDay && story.pending().some((p) => p.beat.scene === 'm09_launch'))) { bebeSat = false; ctx.cast.release('bebe'); }
+    if (paradeOn) paradeLight();
+    const st = stagedId && STAGED[stagedId];   // the cockpit's lamp on the signing's cast after dark
+    if (st && st.lamp) { const k = Math.round((0.03 + 0.3 * (ctx.env ? ctx.env.night : 0)) * 50) / 50; for (const id of st.ids) lightLook(ctx.cast.look ? ctx.cast.look(id) : null, k, st.lamp); }
+  }
+
+  // ---- m09_parade: the ten finalists in a row on the stage: Giulia (the cast) seventh from the left as the square sees
+  // them (by Nico in front), four islanders of the fight system's own characters (skinned) beside her, the five at the
+  // ends one merged mesh of girls in silk (a draw and its shadow, in the scene only during the parade). The stage
+  // lights are an emissive fill (no lights added) ----
+  const PARADE_AV = ['f17', 'f01', 'f02', 'f04'], GIULIA_AT = 6, SKINNED_AT = [3, 4, 5, 7], BATCHED_AT = [0, 1, 2, 8, 9];
+  const finMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), finFill = { value: 0 };   // the stage lights' fill: a glow of each part's own colour
+  finMat.onBeforeCompile = (sh) => { sh.uniforms.uFill = finFill; sh.fragmentShader = 'uniform float uFill;' + String.fromCharCode(10) + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + String.fromCharCode(10) + '  totalEmissiveRadiance += vColor.rgb * uFill;'); };
+  finMat.customProgramCacheKey = () => 'sagra-finalists';
+  function buildFinalists() {   // five girls in silk and gold thread in the old cut, along local x at the batched spots
+    const parts = [], g = pv('parade_gap'), add = (geo, hex, x, y, z) => addPart(parts, geo, hex, x, y, z), SILK = [0xa05cc0, 0xe8b830, 0xc0392b, 0x2f7fc0, 0xe9dcc0], SKIN = [0xe2b48f, 0xc99a78, 0xd9a882, 0xe8c09a, 0xb98a68], HAIR = [0x2a1d16, 0x4a2f1e, 0x1c1410, 0x6b4a2e, 0x2a1d16];
+    BATCHED_AT.forEach((i, k) => { const x = (i - 4.5) * g, c = SILK[k];
+      add(new THREE.CylinderGeometry(0.15, 0.31, 0.98, 12), c, x, 0.49, 0); add(new THREE.CylinderGeometry(0.315, 0.315, 0.05, 12), 0xd4a537, x, 0.04, 0);   // the skirt, its gold hem
+      add(new THREE.CylinderGeometry(0.13, 0.15, 0.42, 10), c, x, 1.18, 0); add(new THREE.CylinderGeometry(0.152, 0.152, 0.06, 10), 0xd4a537, x, 0.99, 0);   // the bodice, the gold band
+      for (const sd of [-1, 1]) { const arm = new THREE.CylinderGeometry(0.045, 0.04, 0.56, 6); arm.rotateZ(sd * 0.12); add(arm, c, x + sd * 0.19, 1.08, 0); add(new THREE.SphereGeometry(0.045, 6, 5), SKIN[k], x + sd * 0.22, 0.78, 0.01); }
+      add(new THREE.CylinderGeometry(0.045, 0.05, 0.12, 6), SKIN[k], x, 1.44, 0); add(new THREE.SphereGeometry(0.105, 12, 10), SKIN[k], x, 1.56, 0.005);
+      const hair = new THREE.SphereGeometry(0.112, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6); add(hair, HAIR[k], x, 1.575, -0.012); add(new THREE.SphereGeometry(0.06, 8, 6), HAIR[k], x, 1.6, -0.11); });
+    const m = new THREE.Mesh(mergeGeometries(parts), finMat); m.castShadow = true; m.receiveShadow = true; m.layers.set(1); return m;
+  }
+  const finMesh = buildFinalists(); finMesh.position.set(0, -1000, 0); scene.add(finMesh);   // compiled with everything else at start
+  let paradeOn = false; const paradeOwn = [];
+  function parade(on) {
+    if (on === paradeOn) return; paradeOn = on; const F = ctx.fight;
+    if (on) {
+      const S = ctx.places.get('sagra_stage'); if (!S || !S.stage) return; const row = paradeRow(S.stage), y = S.stage.y;
+      castAt('giulia', row[GIULIA_AT], row[GIULIA_AT].yaw);
+      const p0 = row[0], p9 = row[9]; finMesh.position.set((p0.x + p9.x) / 2, y, (p0.z + p9.z) / 2); finMesh.rotation.set(0, S.stage.yaw, 0); scene.add(finMesh);
+      // (an own character the fight system spawned walks off ('leave') unless it has something to do; a mode it does not
+      // know keeps it where it was put, idle: ctx.fight publishes no call for that yet)
+      if (F && F.spawn) SKINNED_AT.forEach((i, k) => F.spawn(PARADE_AV[k], row[i].x, row[i].z, row[i].yaw, { still: true }).then((C) => { if (!paradeOn) { F.release(C); return; } paradeOwn.push(C); }));
+    } else {
+      if (finMesh.parent) scene.remove(finMesh); indoor('giulia', null);
+      for (const C of paradeOwn) { lightLook(C.look, 0, null); if (F) F.release(C); } paradeOwn.length = 0;
+    }
+  }
+  const STAGE_LIGHT = [1.0, 0.86, 0.66];
+  function paradeLight() {   // the stage lights' fill on the finalists after dark (twice a second)
+    const n = ctx.env ? ctx.env.night : 0, k = Math.round((0.05 + 0.35 * n) * 50) / 50;
+    finFill.value = 0.9 * k;
+    for (const C of paradeOwn) lightLook(C.look, k, STAGE_LIGHT);
+    const gl = ctx.cast.look ? ctx.cast.look('giulia') : null; if (gl) lightLook(gl, k, STAGE_LIGHT);
+  }
 
   // ================= m05 search: Lena loses the search the fight's call started =================
   // The police model follows the played lead: the search for Nico is dropped when the game cuts to Lena, so the piece
@@ -1088,7 +1232,7 @@ export function create(ctx) {
     hud(P) { objective(P.held ? 'Held at the port check' : 'Through the Carabinieri check to the ramp', P.held ? '' : Math.round(P.d) + ' m'); waypoint(DRESSING.ferry); },
   };
 
-  const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail, cold_store: cold, escape, tail_tonino: tailT, record, lane_fight: fightM5, search, delivery_drive: delivery, grove,
+  const HANDLERS = { archive_unseen: archive, lunch_break: lunch, carry, lane_chase: chase, tail_ciro: tail, cold_store: cold, escape, tail_tonino: tailT, record, lane_fight: fightM5, breakwater_fight: fightM9, search, delivery_drive: delivery, grove,
     to_cave: toCave, boat_chase: chaseB, ferry_race: ferryRace, port_check: portCheck };
   const runner = createRunner(Object.fromEntries(Object.entries(HANDLERS).map(([k, h]) => [k, () => h.make()])));
   let H = null, ref = null, done = null, offered = null, offeredT = -1, waitUntil = null, waitNext = false;
@@ -1096,7 +1240,7 @@ export function create(ctx) {
   const STEALTH = { archive_unseen: 1, lunch_break: 1, grove: 1 };
   function start(name, r) { const resumed = runner.resume; H = HANDLERS[name]; ref = r; runner.start(name, r); H.begin(runner.piece, resumed); if (STEALTH[name]) L0.piecePose = 'crouch'; }
   function finish(o) { const h = H, r = ref; H = null; ref = null; runner.stop(); L0.piecePose = null; h.end(o); if (o && o !== 'abort') done = { ref: r, outcome: o }; }
-  const holds = (beat) => { const h = waitHour(beat); return h !== null && ctx.clock < h * 60; };
+  const holds = (beat) => !!sceneWait(beat, ctx.clock);
   // pieces that follow the other lead's scene at once: the game cuts to their lead (m05: Lena runs from the lane while
   // the police come; the search for Nico, if any, is dropped as on any switch of lead)
   const CUT_TO = { search: 1 };
@@ -1123,6 +1267,9 @@ export function create(ctx) {
     },
     holds,
   };
+  // (review shots and probes) a lead put at x, z facing yaw with the world streamed there first; the running piece ended
+  ctx.expose({ goto(x, z, yaw = 0, i = ctx.active) { const L = leads[i]; freeLead(L, i); stream(x, z); const sf = ctx.dressing && ctx.dressing.surfaceAt ? ctx.dressing.surfaceAt(x, z) : null; putLead(L, x, sf !== null && sf !== undefined ? sf : ctx.isl.height(x, z), z, yaw, 0); if (i === ctx.active) view(yaw); },
+    pieceEnd(o) { if (H) finish(o); }, sceneCast: (id) => ({ pov: SCENES[id].pov, cast: SCENES[id].cast, at: story.placeOf(SCENES[id].where && SCENES[id].where.feature) }), get sagra() { return { day: sagraDay, fest: sagraFest, parade: paradeOn, own: paradeOwn.length, staged: stagedId }; } });
   ctx.expose({ setpieces: ctx.setpieces, get piece() { return runner.piece; }, get floatMesh() { return floatMesh; }, get statueMesh() { return statueMesh; },
     // (probes) the escape's way: the scooters' route, or the boat's start, the harbour mouth and the RHIB
     get escapeFell() { return escape.fell || null; },
@@ -1133,7 +1280,7 @@ export function create(ctx) {
   // ?piecedemo=<stub> (with ?mission= for m02's): the beats before it played out by the engine, the lead switched, the
   // clock at the hour of the scene that follows it (review shots, profiles); the carry then walks itself
   let demo = q.get('piecedemo') || null; const demoW = demo === 'carry', demoE = demo === 'record', demoStatue = demo === 'statue', demoPlan = q.get('plan');
-  const DEMO_OUT = { m05_bebe: 'fight' };   // (the scene whose outcome the demoed piece needs)
+  const DEMO_OUT = { m05_bebe: 'fight', m09_guard: 'fight' };   // (the scene whose outcome the demoed piece needs)
   if (demoStatue) demo = null;
   function runDemo() {
     const S = story; let p = null;
@@ -1160,10 +1307,10 @@ export function create(ctx) {
 
   return {
     step(dt) {
-      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); scene.remove(coolBox); if (!ferryOn) scene.remove(ferryMesh); statueOn = false; } }
+      if (warm) { if (ctx.frames > 3) { warm = false; if (!H) scene.remove(floatMesh); if (!H) scene.remove(marks); scene.remove(statueMesh); scene.remove(coolBox); if (!ferryOn) scene.remove(ferryMesh); if (!paradeOn) scene.remove(finMesh); statueOn = false; } }
       if (cutLead >= 0 && !H && fadeT <= 0) { const k = cutLead; cutLead = -1; fadeThen(() => { ctx.active = k; ctx.cam.init = false; }); }
       if (demo && ctx.frames > 30) runDemo();
-      statueStep(); meltemiStep(dt); ferryStep(dt);
+      statueStep(); meltemiStep(dt); ferryStep(dt); sagraStep(); stagingStep(dt);
       if (fadeOff && !H && vanCar) { const p = vanCar.cur.p, c = ctx.camera.position; if (Math.hypot(p.x - c.x, p.z - c.z) > 150) { fadeOff = false; vanPlace(vanCar, escape.vanAt.x, escape.vanAt.z, Math.atan2(-escape.vanDir.z, escape.vanDir.x), false); } }
       if (!H && !fading()) return;   // nothing per step when no piece runs (the statue's and the van's checks aside)
       fadeStep(dt);
@@ -1184,7 +1331,7 @@ export function create(ctx) {
       if (!busy) for (let i = 0; i < list.length; i++) { const b = list[i].beat; if (b.stub && CUT_TO[b.stub] && b.lead) { const k = b.lead === 'lena' ? 0 : 1; if (k !== ctx.active && cutLead < 0) cutLead = k; break; } }
       for (let i = 0; i < list.length; i++) {
         const b = list[i].beat; if (!holds(b)) continue;
-        waitUntil = waitHour(b) * 60; waitNext = false;
+        const w = sceneWait(b, ctx.clock); waitUntil = w.at; waitNext = w.next;
         const f = placeOf(b);
         objective(`Wait until ${hhmm(waitUntil)}${f ? ' at ' + placeName(f) : ''} (now ${hhmm(ctx.clock)})`, 'Z: wait');
         return;

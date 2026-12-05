@@ -69,6 +69,12 @@ register({
   npc_fightback: C(0.6, '', 'gamedev_combat', 'ESTIMATE: chance an islander who is hit fights back (else gives up and flees)', [0.3, 0.9]),
   npc_attack_gap: C(1.5, 's', 'gamedev_combat', 'ESTIMATE: mean time between an islander\'s attacks', [0.8, 2.5]),
   npc_block: C(0.35, '', 'gamedev_combat', 'ESTIMATE: chance an islander raises a block against a punch he sees coming', [0.1, 0.6]),
+  // Bebè, the one named opponent (m05's lane, m09's breakwater): a big man who hits hard and often, and winds up slowly
+  bebe_power: C(1.6, '', 'gamedev_combat', 'ESTIMATE: balance damage factor of Bebè (a big man: a cross costs Nico 0.88 of his balance)', [1.3, 2.0]),
+  bebe_gap: C(0.9, 's', 'gamedev_combat', 'ESTIMATE: mean time between the attacks of Bebè (an unguarded Nico loses balance faster than he regains it)', [0.7, 1.2]),
+  bebe_block: C(0.5, '', 'gamedev_combat', 'ESTIMATE: chance Bebè raises a block against a punch he sees coming', [0.35, 0.6]),
+  bebe_reach: C(0.08, 'm', 'gamedev_combat', 'ESTIMATE: reach of Bebè beyond the baked punch', [0, 0.12]),
+  bebe_speed: C(0.9, '', 'gamedev_combat', 'ESTIMATE: timing rate of Bebè (slower wind-ups leave the counter windows open)', [0.85, 1.0]),
   engage_dist: C(0.78, 'm', 'gamedev_combat', 'ESTIMATE: distance an islander keeps from his opponent (inside a jab plus both volumes)', [0.65, 1.0]),
   lock_range: C(4, 'm', 'gamedev_combat', 'ESTIMATE: lock-on reach', [3, 6]),
   lock_cone: C(70, 'deg', 'gamedev_combat', 'ESTIMATE: lock-on half-angle in front', [45, 90]),
@@ -120,7 +126,7 @@ const isHeavy = (m) => m === MOVE.cross || m === MOVE.hook || m === MOVE.counter
 // (chest to crown) shifted sideways by a slip ----
 const HEAD_Y = 1.35, CAP_Y0 = 1.05, CAP_Y1 = 1.68;   // the baked punches land at 1.33-1.39 m
 export function fistAt(f, out) {
-  const reach = f.move === MOVE.jab ? pv('reach_jab') : pv('reach_heavy'), lat = f.move === MOVE.hook ? -0.12 : f.move === MOVE.jab ? 0.1 : -0.05;
+  const reach = (f.move === MOVE.jab ? pv('reach_jab') : pv('reach_heavy')) + (f.reach || 0), lat = f.move === MOVE.hook ? -0.12 : f.move === MOVE.jab ? 0.1 : -0.05;
   const sx = Math.sin(f.yaw), sz = Math.cos(f.yaw);
   out.x = f.x + sx * reach + sz * lat; out.z = f.z + sz * reach - sx * lat; out.y = f.move === MOVE.shove ? 1.25 : HEAD_Y; return out;
 }
@@ -178,11 +184,13 @@ export function baseHazard() {
 export function firstInterventionHazard(aggression) { return baseHazard() * (aggression ? pv('aggression_or') : 1); }
 
 // ---- the fight ----
+// a named opponent's own values for F.add({ fighter }) (only Bebè so far)
+export const fighterSpec = (id) => (id === 'bebe' ? { power: pv('bebe_power'), gap: pv('bebe_gap'), block: pv('bebe_block'), reach: pv('bebe_reach'), speed: pv('bebe_speed') } : null);
 export function createFight({ seed = 1, bystanders = null } = {}) {
   const rng = makeRng(seed * 2654435761 % 4294967291 + 11);
   const fighters = [];
   for (let i = 0; i < FMAX; i++) fighters.push({ i, on: false, side: 'npc', who: null, x: 0, z: 0, yaw: 0, state: ST.guard, t: 0, dur: 0, move: MOVE.none, hitDone: false, blocked: false,
-    stamina: 1, balance: 1, knockdowns: 0, speed: 1, power: 1, blockHeld: false, blockPressT: -9, dodgeX: 0, dodgeZ: 0, target: -1, hitstop: 0, aiT: 1, mx: 0, mz: 0, face: 0, prone: false,
+    stamina: 1, balance: 1, knockdowns: 0, speed: 1, power: 1, gap: 0, blockP: -1, reach: 0, blockHeld: false, blockPressT: -9, dodgeX: 0, dodgeZ: 0, target: -1, hitstop: 0, aiT: 1, mx: 0, mz: 0, face: 0, prone: false,
     fightback: true, gaveUp: false, strafe: 1, queued: 0, telegraph: false, hits: 0, landed: 0, aggressor: false, timing: [0, 0, 0], stats: { punches: 0, hits: 0, blocks: 0, counters: 0, dodges: 0 } });
   const events = []; for (let i = 0; i < EVMAX; i++) events.push({ type: 0, a: -1, b: -1, x: 0, z: 0, move: 0, heavy: false, n: 0 });
   const present = bystanders === null ? pv('bystanders') : bystanders;
@@ -194,11 +202,13 @@ export function createFight({ seed = 1, bystanders = null } = {}) {
     const e = events[F.nEvents++]; e.type = type; e.a = a; e.b = b; e.move = move; e.heavy = heavy; const f = a >= 0 ? fighters[a] : null; e.x = f ? f.x : 0; e.z = f ? f.z : 0; e.n = 0; return e;
   }
   function setState(f, s, dur = 0) { f.state = s; f.t = 0; f.dur = dur; }
-  F.add = ({ side = 'npc', who = null, x = 0, z = 0, yaw = 0, target = -1, fightback = null } = {}) => {
+  F.add = ({ side = 'npc', who = null, x = 0, z = 0, yaw = 0, target = -1, fightback = null, fighter = null } = {}) => {
     const f = fighters.find((g) => !g.on); if (!f) return null;
     f.on = true; f.side = side; f.who = who; f.x = x; f.z = z; f.yaw = yaw; f.face = yaw; setState(f, ST.guard); f.move = MOVE.none; f.stamina = 1; f.balance = 1; f.knockdowns = 0; f.prone = false;
     f.speed = who === 'Lena' ? pv('lena_speed') : who === 'Nico' ? pv('nico_speed') : 1; f.power = who === 'Lena' ? pv('lena_power') : who === 'Nico' ? pv('nico_power') : 1;
-    f.target = target; f.hitstop = 0; f.aiT = 0.6 + rng.next() * pv('npc_attack_gap'); f.blockHeld = false; f.blockPressT = -9; f.mx = f.mz = 0; f.queued = 0; f.telegraph = false; f.hits = 0; f.landed = 0; f.aggressor = false;
+    // a named opponent's own values (fighterSpec): power, speed, attack gap, block chance, extra reach
+    f.gap = 0; f.blockP = -1; f.reach = 0; if (fighter) { if (fighter.power) f.power = fighter.power; if (fighter.speed) f.speed = fighter.speed; f.gap = fighter.gap || 0; f.blockP = fighter.block === undefined ? -1 : fighter.block; f.reach = fighter.reach || 0; }
+    f.target = target; f.hitstop = 0; f.aiT = 0.6 + rng.next() * (f.gap || pv('npc_attack_gap')); f.blockHeld = false; f.blockPressT = -9; f.mx = f.mz = 0; f.queued = 0; f.telegraph = false; f.hits = 0; f.landed = 0; f.aggressor = false;
     f.gaveUp = false; f.fightback = fightback === null ? rng.next() < pv('npc_fightback') : fightback; f.strafe = rng.next() < 0.5 ? 1 : -1;
     for (const k in f.stats) f.stats[k] = 0;
     return f;
@@ -214,7 +224,7 @@ export function createFight({ seed = 1, bystanders = null } = {}) {
     conflict.aggroNow = true;
     // a defender who sees it coming may block (islanders); the player counters with a fresh press in the window
     const d = f.target >= 0 ? fighters[f.target] : null;
-    if (d && d.on && d.side === 'npc' && f.side === 'player' && canAct(d) && d.fightback && rng.next() < pv('npc_block')) { setState(d, ST.block, f.timing[0] + f.timing[1] + 0.15); }
+    if (d && d.on && d.side === 'npc' && f.side === 'player' && canAct(d) && d.fightback && rng.next() < (d.blockP >= 0 ? d.blockP : pv('npc_block'))) { setState(d, ST.block, f.timing[0] + f.timing[1] + 0.15); }
   }
   // the player's keys
   F.press = (f, key) => {
@@ -292,7 +302,7 @@ export function createFight({ seed = 1, bystanders = null } = {}) {
       f.aiT -= dt * (0.5 + f.stamina * 0.5);
       const downD = d.state === ST.falling || d.state === ST.floor || d.state === ST.getup;
       if (f.aiT <= 0 && !downD && dist < want + 0.45 && conflict.separatedT < 0) {
-        f.aiT = pv('npc_attack_gap') * (0.5 + rng.next());
+        f.aiT = (f.gap || pv('npc_attack_gap')) * (0.5 + rng.next());
         startMove(f, rng.next() < 0.55 ? MOVE.jab : MOVE.cross);
       }
     }

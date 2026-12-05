@@ -14,6 +14,7 @@ const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
 const LOOK = {
   archive: { floor: ['#9a5a3c', '#8c5034'], wall: '#d9cdb4', dado: '#c9bb9e', ceil: '#e6dcc8', skirt: '#6b4a32', beams: '#5a3e2a', lamp: [1.25, 0.95, 0.6], amb: [0.95, 0.92, 0.86], win: [0.9, 0.96, 1.05] },
   townhall_back: { floor: ['#8e9488', '#858b80'], wall: '#d8dccf', dado: '#9fae9a', ceil: '#eef0ea', skirt: '#4f5a50', lamp: [1.05, 1.05, 1.0], amb: [0.92, 0.94, 0.92], win: [0.9, 0.96, 1.05] },
+  teresa_kitchen: { floor: ['#b0653f', '#9c5634'], wall: '#efe3c8', dado: '#cfdcd0', ceil: '#f2ead8', skirt: '#7a5a3a', lamp: [1.2, 0.98, 0.7], amb: [0.96, 0.92, 0.85], win: [0.95, 0.97, 1.03] },
   cella3: { floor: ['#7d8183', '#767a7c'], wall: '#e4e8ea', dado: '#cfd6da', ceil: '#dfe4e6', skirt: '#9aa2a6', lamp: [0.82, 0.95, 1.12], amb: [0.78, 0.86, 0.95], win: [0, 0, 0] },
 };
 
@@ -68,7 +69,7 @@ function wall(m, x0, z0, x1, z1, h, n, openings, P) {
 
 function buildRoom(R) {
   const P0 = LOOK[R.id] || LOOK.archive, m = new RB(R), hw = R.w / 2, hd = R.d / 2, h = R.h;
-  const P = { wall: col(P0.wall), dado: col(P0.dado), skirt: col(P0.skirt), dadoH: R.id === 'townhall_back' ? 1.1 : R.id === 'cella3' ? 0.9 : 0.0 };
+  const P = { wall: col(P0.wall), dado: col(P0.dado), skirt: col(P0.skirt), dadoH: R.id === 'townhall_back' ? 1.1 : R.id === 'cella3' ? 0.9 : R.id === 'teresa_kitchen' ? 1.0 : 0.0 };
   // the lamps first (their light is baked into everything after): pendant and desk lamps, tubes
   for (const k of R.kit) if (k.k === 'lamp' || k.k === 'tube') m.lamps.push([k.x, k.k === 'tube' ? k.y - 0.1 : k.var === 'desk' ? k.y + 0.35 : k.y - 0.1, k.z, k.k === 'tube' ? 0.9 : k.var === 'desk' ? 0.55 : 0.9, k.k === 'tube' ? 2.6 : k.var === 'desk' ? 1.0 : 2.3]);
   // walls run so that (along) x (up) is the inward normal; an opening's `at` is its local x (n, s walls) or z (e, w walls)
@@ -77,8 +78,8 @@ function buildRoom(R) {
   for (const o of R.win) o.t = tOf(o);
   for (const o of R.win) { const [[x0, z0, x1, z1], n] = sideOf(o.wall), L = Math.hypot(x1 - x0, z1 - z0), t = o.t; m.win.push([x0 + (x1 - x0) * t / L + n[0] * 0.3, (o.y0 + o.y1) / 2, z0 + (z1 - z0) * t / L + n[2] * 0.3]); }
   // floor (tiles in the archive, terrazzo in the office, concrete in the cell) and ceiling
-  const F = P0.floor.map(col), T = R.id === 'archive' ? 0.4 : 1.0;
-  for (let x = -hw; x < hw - 1e-3; x += T) for (let z = -hd; z < hd - 1e-3; z += T) { const x1 = Math.min(hw, x + T), z1 = Math.min(hd, z + T), k = R.id === 'archive' ? ((Math.round(x / T) + Math.round(z / T)) & 1) : 0;
+  const F = P0.floor.map(col), tiles = R.id === 'archive' || R.id === 'teresa_kitchen', T = tiles ? 0.4 : 1.0;
+  for (let x = -hw; x < hw - 1e-3; x += T) for (let z = -hd; z < hd - 1e-3; z += T) { const x1 = Math.min(hw, x + T), z1 = Math.min(hd, z + T), k = tiles ? ((Math.round(x / T) + Math.round(z / T)) & 1) : 0;
     m.quad([x, 0, z1], [x1, 0, z1], [x1, 0, z], [x, 0, z], mul(F[k], 0.92 + 0.12 * hash(x, z)), [0, 1, 0]); }
   m.quad([-hw, h, -hd], [hw, h, -hd], [hw, h, hd], [-hw, h, hd], col(P0.ceil), [0, -1, 0]);
   if (P0.beams) for (let x = -hw + 0.6; x < hw; x += 0.9) m.box(x, h - 0.09, 0, 0.07, 0.09, hd, col(P0.beams), 4 | 8 | 32);
@@ -97,7 +98,7 @@ function buildRoom(R) {
   for (const d of R.doors) { const side = Math.abs(Math.abs(d.z) - hd) < 0.01 ? (d.z > 0 ? 'n' : 's') : (d.x > 0 ? 'e' : 'w'), n = sideOf(side)[1], yaw = Math.atan2(n[0], n[2]);
     m.at(d.x, 0, d.z, yaw); const w2 = d.w / 2;
     if (d.hatch) { m.box(0, 1.5, 0.03, 0.55, 0.55, 0.03, col('#a9adb0')); m.box(0, 1.5, 0.065, 0.45, 0.45, 0.005, col('#8e9396'), 1); m.box(0.4, 1.5, 0.08, 0.03, 0.12, 0.03, col('#2a2d30')); m.box(0, 1.5 - 0.6, 0.15, 0.6, 0.03, 0.15, col('#a9adb0'), 1 | 16); }
-    else { const leaf = R.id === 'cella3' ? col('#eef0ee') : R.id === 'archive' ? col('#6b4a2e') : col('#c9c2b0'), fr = R.id === 'cella3' ? col('#a9adb0') : col('#5a3d28');
+    else { const leaf = R.id === 'cella3' ? col('#eef0ee') : R.id === 'archive' || R.id === 'teresa_kitchen' ? col('#6b4a2e') : col('#c9c2b0'), fr = R.id === 'cella3' ? col('#a9adb0') : col('#5a3d28');
       for (const sx of [-1, 1]) m.box(sx * (w2 + 0.05), 1.07, 0.035, 0.05, 1.07, 0.035, fr, 1 | 4 | 8); m.box(0, 2.17, 0.035, w2 + 0.1, 0.05, 0.035, fr, 1 | 32 | 4 | 8);
       m.box(0, 1.06, 0.02, w2, 1.06, 0.02, leaf, 1); m.box(-w2 + 0.12, 1.0, 0.06, 0.06, 0.015, 0.03, col('#b08d3c'));
       if (R.id !== 'cella3') for (const py of [0.55, 1.5]) m.box(0, py, 0.045, w2 - 0.12, 0.32, 0.006, mul(leaf, 1.12), 1);
@@ -140,11 +141,26 @@ function piece(m, k, R) {
       else { m.box(0, 0.015, 0, 0.08, 0.015, 0.08, col('#2a3a30')); m.box(0, 0.2, 0, 0.012, 0.19, 0.012, col('#2a3a30'), 15); m.cyl(0, 0.33, 0.04, 0.1, 0.04, 0.12, col('#2f5a3a')); m.box(0, 0.33, 0.04, 0.06, 0.005, 0.06, col('#fff1d0'), 32, 1.5); }
       break;
     case 'tube': m.box(0, 0, 0, w2, 0.03, d2, col('#d8dde0'), 1 | 2 | 4 | 8 | 32); m.box(0, -0.032, 0, w2 - 0.04, 0.004, d2 * 0.6, col('#f4fbff'), 32, k.var === 'cold' ? 1.6 : 1.5); break;
-    case 'cabinet': { const c = k.var === 'registry' ? col('#6f7b6e') : col('#8a9192');
+    case 'cabinet': { const c = k.var === 'registry' ? col('#6f7b6e') : k.var === 'dresser' ? col('#7a5638') : col('#8a9192');
+      if (k.var === 'dresser') for (let i = 0; i < 4; i++) m.box(-w2 + 0.16 + i * (k.w - 0.32) / 3, k.h * 0.82, d2 + 0.03, 0.1, 0.1, 0.01, col('#f2eee4'), 1 | 4 | 8 | 16);   // plates on the rack
       m.box(0, k.h / 2, 0, w2, k.h / 2, d2, c); const n = k.var === 'registry' ? 6 : 3;
       for (let i = 0; i < n; i++) { const y = 0.08 + (i + 0.5) * (k.h - 0.16) / n; m.box(0, y, d2 + 0.004, w2 - 0.04, (k.h - 0.16) / n / 2 - 0.015, 0.004, mul(c, 1.08), 1); m.box(0, y + 0.03, d2 + 0.02, 0.07, 0.012, 0.012, col('#c8c8c4')); m.box(0, y - 0.04, d2 + 0.01, 0.05, 0.02, 0.002, col('#f2eee4'), 1); }
       if (k.var === 'registry') m.box(0, k.h + 0.06, 0, w2 - 0.05, 0.06, d2 - 0.05, col('#d2c49e'));   // boxes on top
       break; }
+    // Teresa's kitchen: the table under an embroidered cloth with a tray of pastries, the stove, her sewing machine
+    case 'table': { const top = k.h, W = col('#8a6440'); m.box(0, top - 0.02, 0, w2, 0.02, d2, W, 63);
+      for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) m.box(lx * (w2 - 0.05), (top - 0.04) / 2, lz * (d2 - 0.05), 0.025, (top - 0.04) / 2, 0.025, mul(W, 0.8), 15);
+      m.box(0, top + 0.002, 0, w2 * 0.8, 0.002, d2 * 0.75, col('#ece4d2'), 16); m.box(0.15, top + 0.025, -0.1, 0.14, 0.02, 0.1, col('#c9a26a'), 63 - 32);
+      for (let i = 0; i < 6; i++) m.box(0.06 + (i % 3) * 0.09, top + 0.06, -0.15 + Math.floor(i / 3) * 0.09, 0.032, 0.016, 0.03, col('#d9a24c'));
+      break; }
+    case 'stove': { const S = col('#e9e6df'); m.box(0, k.h / 2, 0, w2, k.h / 2, d2, S, 63 - 32); m.box(0, k.h + 0.005, 0, w2, 0.005, d2, col('#2a2a2a'), 16);
+      for (const [x, z] of [[-0.18, -0.14], [0.18, -0.14], [-0.18, 0.14], [0.18, 0.14]]) m.box(x, k.h + 0.02, z, 0.09, 0.01, 0.09, col('#3a3a3a'), 16);
+      m.box(0, k.h * 0.42, d2 + 0.004, w2 - 0.06, k.h * 0.28, 0.004, col('#2e2e2e'), 1); m.box(0, k.h * 0.78, d2 + 0.012, w2 - 0.06, 0.015, 0.012, col('#c8c8c4'));
+      m.box(-0.18, k.h + 0.1, -0.14, 0.11, 0.08, 0.11, col('#9aa0a3')); break; }
+    case 'sewing': { const W = col('#6b4a32'), B = col('#1c1c1e'), y0 = k.h; m.box(0, y0 - 0.02, 0, w2, 0.02, d2, W); for (const sx of [-1, 1]) m.box(sx * (w2 - 0.04), (y0 - 0.04) / 2, 0, 0.03, (y0 - 0.04) / 2, d2 - 0.04, mul(W, 0.8), 1 | 2 | 4 | 8);
+      m.box(-0.05, y0 + 0.04, 0, 0.2, 0.04, 0.09, B); m.box(0.12, y0 + 0.17, 0, 0.05, 0.13, 0.07, B); m.box(-0.02, y0 + 0.27, 0, 0.17, 0.04, 0.06, B); m.box(-0.17, y0 + 0.17, 0, 0.035, 0.11, 0.05, B);
+      m.box(-0.02, y0 + 0.27, 0.062, 0.15, 0.004, 0.002, col('#c9a44a'), 1); m.box(0.18, y0 + 0.2, 0, 0.012, 0.07, 0.07, col('#3a3a3a'));
+      m.box(-0.1, y0 + 0.005, 0.02, 0.22, 0.004, 0.16, col('#c0392b'), 16); m.box(0.3, y0 + 0.03, -0.1, 0.04, 0.03, 0.04, col('#d4a537')); break; }
     case 'crate': if (k.var === 'fish') { m.box(0, k.h / 2, 0, w2, k.h / 2, d2, col('#2f6fa0'), 1 | 2 | 4 | 8 | 16); m.box(0, k.h - 0.03, 0, w2 - 0.04, 0.005, d2 - 0.04, col('#d8e4ea'), 16); m.box(w2 - 0.002, k.h * 0.6, 0, 0.004, 0.04, 0.08, col('#f2f2f2'), 4); }
       else { m.box(0, k.h / 2, 0, w2, k.h / 2, d2, col('#b89a6a')); m.box(0, k.h * 0.6, d2 + 0.002, 0.12, 0.05, 0.002, col('#f2eee4'), 1); } break;
     case 'tub': m.box(0, k.h / 2, 0, w2, k.h / 2, d2, col('#3f86b8'), 1 | 2 | 4 | 8 | 32); m.box(0, k.h - 0.06, 0, w2 - 0.05, 0.005, d2 - 0.05, col('#e8f2f6'), 16);

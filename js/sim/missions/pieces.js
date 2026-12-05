@@ -1,4 +1,4 @@
-// Set pieces of missions 1 to 8 (docs/story-bible.md section 4): the pure rules that the game's runner
+// Set pieces of missions 1 to 9 (docs/story-bible.md section 4): the pure rules that the game's runner
 // (js/game/systems/setpieces.js) drives with the real world and the Node bot (js/test/tests_pieces.js) with scripted
 // players. No DOM, no three.js; nothing is allocated per step once a piece is made.
 //   PIECES                       stub name -> kind: the stubs that have a set piece (the other missions' stubs are still skipped)
@@ -44,9 +44,12 @@
 //                                delayed) -> 'made' | 'missed' | null; ferryLift(delayed), ferryRoute(from, D),
 //                                ferryPlan(D), ferryAt(P, t, out) (the ferry at the ramp and leaving)
 //   createPortCheck(ramp)        m08 port_check: step(dt, lead, held, released) -> 'ok' | null
+//   sagraOn(mission), sagraEvening(mission, clockMin), sagraCrowdK()   m09: the Sagra dressing's day, the crowd's festival evening
+//   createBreakwaterFight()      m09 breakwater_fight: the lane fight's rule; lost: phase 'soak' (the climb out of the
+//                                harbour, bw_soak) before 'lost'. paradeRow(stage, n): the finalists' spots on the stage
 //   carryRoute(), chasePath(steps), tailRoute(stop)   routes from the island's roads and the dressing's cliff stair
 //   makePath(pts), pathAt(path, s, out)               a polyline by distance along it (out: x, y, z, yaw)
-//   lunchOpen(clockMin), lunchHours(), missionHour(M), waitHour(beat), tailHour(y, m, d)
+//   lunchOpen(clockMin), lunchHours(), missionHour(M), waitHour(beat), sceneWait(beat, clockMin), tailHour(y, m, d)
 //   createRunner(makers)         one piece at a time: start(name, ref, arg), step(dt, ...), stop(), save(), load(d), resume
 // Room-local frames are js/sim/world/places.js's: x across, z toward the front wall, yaw a turn from +z.
 import { register, S, C, pv } from '../params.js';
@@ -855,23 +858,78 @@ export function createPortCheck(ramp) {
   return st;
 }
 
+// ================= missions 9 and 10 =================
+register({}, {
+  // m09: the Sagra night
+  sagra_from: C(20, 'h', 'meltemi_bible', 'ESTIMATE (design, from the story bible): the Sagra night begins (the crowd at its festival density from here)', [19, 21]),
+  sagra_to: C(1, 'h', 'meltemi_bible', 'ESTIMATE (design, from the story bible): the night ends at one in the morning', [0, 2]),
+  sagra_dens: S([0.03, 0.25], 'ped/m2', 'moussaid2010', 'pedestrian density on the Toulouse shopping street on a weekday (low) and on a Saturday (moderate): the nearest sourced proxy for an ordinary evening stroll and a festival night (no count for a promenade, a passeggiata or a festival was found)'),
+  sagra_crowd_k: C(4, '', 'moussaid2010', 'ESTIMATE: the people out on the Sagra night against an ordinary evening (the crowd\'s festival factor); the Saturday over weekday density (8.3) is the ceiling, and the crowd\'s own cap (crowd_cap) bounds the count whatever the factor', [2, 8.3]),
+  parade_gap: C(0.75, 'm', 'meltemi_bible', 'ESTIMATE (design): the ten finalists side by side in a row across the stage', [0.6, 0.9]),
+  // m09 breakwater_fight
+  bw_soak: C(4, 's', 'meltemi_bible', 'ESTIMATE (design): after a lost fight Nico climbs the quay steps out of the harbour this long with no control', [2, 8]),
+});
+Object.assign(PIECES, { breakwater_fight: 'fight' });
+// the Sagra dressing is up on mission 9's day; the crowd is at its festival density through the evening (sagra_from to
+// sagra_to, past midnight)
+export const sagraOn = (missionId) => missionId === 'm09';
+export function sagraEvening(missionId, clockMin) { if (!sagraOn(missionId)) return false; const h = clockMin / 60; return h >= pv('sagra_from') || h < pv('sagra_to'); }
+export const sagraCrowdK = () => pv('sagra_crowd_k');
+// ---- m09 breakwater_fight: the lane fight's rule on the breakwater cap; lost: Nico, thrown in the harbour, climbs out
+// by the quay steps (phase 'soak', bw_soak seconds, no control) before the outcome comes back ----
+export function createBreakwaterFight() {
+  const R = createLaneFight();
+  const st = {
+    t: 0, checkpoint: null, soak: -1,
+    get phase() { return st.soak >= 0 ? 'soak' : 'fight'; },
+    step(dt, bebeDown, nicoDown) {
+      if (st.soak >= 0) { st.soak += dt; return st.soak >= pv('bw_soak') ? 'lost' : null; }
+      const o = R.step(dt, bebeDown, nicoDown); st.t = R.t;
+      if (o === 'lost') { st.soak = 0; return null; }
+      return o;
+    },
+  };
+  return st;
+}
+// ---- m09_parade: the ten finalists in a row across the front of the stage, facing the square; stage: the place's
+// { x, z, yaw, w, d, y } (js/sim/world/places.js sagra_stage.stage). -> [{ x, y, z, yaw }] left to right as the square sees them
+export function paradeRow(stage, n = 10) {
+  const c = Math.cos(stage.yaw), s = Math.sin(stage.yaw), g = pv('parade_gap'), lz = stage.d / 2 - 1.1, out = [];
+  for (let i = 0; i < n; i++) { const lx = (i - (n - 1) / 2) * g; out.push({ x: stage.x + lx * c + lz * s, y: stage.y, z: stage.z - lx * s + lz * c, yaw: stage.yaw }); }
+  return out;
+}
+
 // ---- the mission clock ----
-// a mission's first hour: the earliest start of its scenes on its own date
+// a mission's first hour: the earliest start of its scenes on its own date (an hour earlier than its first scene's is
+// the next morning's: m09 runs from 20:00 past midnight, m10 ends at 06:00 the next day)
 export function missionHour(M) {
-  let h = Infinity;
+  let h = Infinity, first = null;
   const visit = (b) => {
     if (b.tracks) { for (const l of Object.values(b.tracks)) l.forEach(visit); return; }
     const s = b.scene && SCENES[b.scene]; if (!s || !s.when || !s.when.hours || (s.when.date && s.when.date !== M.date) || b.date) return;
-    h = Math.min(h, s.when.hours[0]);
+    const h0 = s.when.hours[0]; if (first === null) first = h0;
+    if (h0 >= first) h = Math.min(h, h0);
   };
   M.beats.forEach(visit);
   return Number.isFinite(h) ? h : null;
 }
-// scenes that wait for their hour (m02: the collision fires at 19:30 when both halves are done)
-export const WAIT_SCENES = new Set(['m02_collide']);
+// scenes that wait for their hour (m02: the collision fires at 19:30 when both halves are done; m09: the parade at 21:30,
+// the back step after the crown; m10: the offer at Teresa's at five, the tellings at nine, the bar at six next morning)
+export const WAIT_SCENES = new Set(['m02_collide', 'm09_parade', 'm09_marisa_kiss', 'm10_offer_lena', 'm10_tell_nico', 'm10_tell_lena', 'm10_marisa']);
 export function waitHour(beat) {
   if (!beat || !beat.scene || !WAIT_SCENES.has(beat.scene)) return null;
   const s = SCENES[beat.scene]; return s && s.when && s.when.hours ? s.when.hours[0] : null;
+}
+// what a waiting scene waits for at clockMin (game minutes): { at (minutes), next (the next day) } or null (it plays now).
+// Before its hour: that hour today. Well past an early hour (before 08:00; six hours or more after it, so the evening
+// before): that hour tomorrow. Inside its hours, or past a later hour: now
+export function sceneWait(beat, clockMin) {
+  const h = waitHour(beat); if (h === null) return null;
+  const hr = SCENES[beat.scene].when.hours, h0 = hr[0] * 60, h1 = hr[1] * 60;
+  if (clockMin >= h0 - 1 && clockMin <= h1) return null;
+  if (clockMin < h0) return { at: h0, next: false };
+  if (h0 < 8 * 60 && clockMin - h1 >= 6 * 60) return { at: h0, next: true };
+  return null;
 }
 
 // ---- one piece at a time ----

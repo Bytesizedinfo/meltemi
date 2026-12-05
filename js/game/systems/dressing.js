@@ -16,7 +16,11 @@
 //              jetty and moles (y the ground, h the mounting height, cls the EN 13201 class; emissive lanterns only,
 //              no lights: the lighting builds its lamp map from these; pool true where this module draws the pool)
 //   harbourLights [{ x, y, z, color: 'G' | 'R', period, flash }]  the harbour's navigation lights (focal height y)
-//   surfaceAt(x, z)  the walkable height of a deck or step there, else null (set-up only: it scans)
+//   surfaceAt(x, z)  the walkable height of a deck, step or raised floor there, else null (it scans: set-up and once-a-
+//              second plans, not per frame; a floor of a mission's day counts on that day only)
+//   event(name, on)  a mission's day (name 'm09', systems/setpieces.js): the things placed for it (ev: the Sagra stage,
+//              chairs, bulbs, barriers, Valli's launch) drawn, collided and stood on, what they stand over (off) gone
+//   events     { name: true } the days on now
 // }   (all empty under ?nodress)
 // Publishes ctx.places (js/sim/world/places.js placeIndex over the baked D.places and D.rooms, also under ?nodress):
 //   get(id) -> { x, y, z, yaw, kind, label, stand: { x, y, z, yaw }, entries? } for every FEATURES id, room(id),
@@ -32,11 +36,13 @@ import { createDressingColliders } from '../../phys/dressing.js';
 
 export function create(ctx) {
   ctx.places = placeIndex(DRESSING.places, DRESSING.rooms); ctx.expose({ places: ctx.places });
-  if (ctx.q.has('nodress')) { ctx.dressing = { seats: [], paths: [], obstacles: [], ferry: null, bays: [], stops: [], lights: [], harbourLights: [], surfaceAt: () => null }; ctx.expose({ dressing: ctx.dressing }); return {}; }
+  if (ctx.q.has('nodress')) { ctx.dressing = { seats: [], paths: [], obstacles: [], ferry: null, bays: [], stops: [], lights: [], harbourLights: [], surfaceAt: () => null, event() {}, events: {} }; ctx.expose({ dressing: ctx.dressing }); return {}; }
   // nothing of ours on a car's path: the traffic's connectors (laid after the bake) keep a metre's clearance
   const { D, removed } = clearOfPaths(DRESSING, ctx.traffic && ctx.traffic.connectors, 1.0), dr = createDressing(ctx.scene, D), colliders = createDressingColliders(ctx.RAPIER, ctx.world, D, 1);
   const p0 = ctx.player(); colliders.update(p0.x, p0.z);
-  ctx.dressing = { seats: D.seats, paths: D.paths, obstacles: D.obstacles, ferry: D.ferry, bays: D.bays, stops: D.stops, lights: D.lamps, harbourLights: D.lights, surfaceAt: (x, z) => surfaceAt(D, x, z) };
+  const events = {};
+  ctx.dressing = { seats: D.seats, paths: D.paths, obstacles: D.obstacles, ferry: D.ferry, bays: D.bays, stops: D.stops, lights: D.lamps, harbourLights: D.lights, surfaceAt: (x, z) => surfaceAt(D, x, z, events), events,
+    event(name, on) { if (!!events[name] === !!on) return; if (on) events[name] = true; else delete events[name]; dr.event(name, on); colliders.event(name, on); const p = ctx.player(); colliders.update(p.x, p.z); } };
   ctx.expose({ dressing: ctx.dressing, dressingView: dr, dressingCleared: removed });
   // ?dressoff=quay,pave,conc,props,boats,leaves,shadows hides parts (performance probes)
   const off = (ctx.q.get('dressoff') || '').split(',');

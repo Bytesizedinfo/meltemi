@@ -16,11 +16,14 @@ import { missionById } from '../sim/missions/defs.js';
 import { PIECES, boxesOf, inCone, clearLine, sees, fillStep, createArchive, createLunch, createCarry, createChase, createTail, carryRoute, chasePath,
   tailRoute, makePath, pathAt, lunchOpen, missionHour, waitHour, tailHour, createRunner, createColdStore, createEscape, boatStations, scooterRoute, boatHit,
   toninoRoute, createTailFoot, meetingPlan, meetingTalk, createRecord, createLaneFight, searchPlan, createSearch, createDelivery, deliveryRoute, grovePlan, createGrove,
-  caveRoute, createToCave, chaseRoute, chaseStart, meltemiPace, meltemiDies, createBoatChase, ferryLift, createFerryRace, ferryRoute, ferryPlan, ferryAt, createPortCheck, topSpeed } from '../sim/missions/pieces.js';
+  caveRoute, createToCave, chaseRoute, chaseStart, meltemiPace, meltemiDies, createBoatChase, ferryLift, createFerryRace, ferryRoute, ferryPlan, ferryAt, createPortCheck, topSpeed,
+  sagraOn, sagraEvening, sagraCrowdK, createBreakwaterFight, paradeRow, sceneWait } from '../sim/missions/pieces.js';
+import { surfaceAt } from '../sim/world/dressing.js';
+import '../sim/dialogue.js';            // talk_reach
 import { Boat, boatSpec } from '../sim/boat.js';
 import { createPilot } from '../sim/pilot.js';
 import { shoalDepth } from '../sim/world/places.js';
-import { createFight, ST } from '../sim/fight.js';
+import { createFight, ST, fighterSpec } from '../sim/fight.js';
 import { createPolice } from '../sim/police/brain.js';
 import { matchScore } from '../sim/police/knowledge.js';
 import { rel } from '../sim/social/state.js';
@@ -216,9 +219,9 @@ const LETS = DRESSING.places.lets, TERESA = DRESSING.places.teresa_house, VILLA 
 const DT60 = 1 / 60;
 // the lane fight with the real fight model (js/sim/fight.js): Nico punches on a script ('punch'), stands still ('stand')
 // or keeps his guard up ('block'); Bebè fights back and moves as the model asks
-function playLaneFight(how, seed = 3) {
-  const F = createFight({ seed, bystanders: 0 }), p = F.add({ side: 'player', who: 'Nico', x: 0, z: 0, yaw: 0 }), n = F.add({ side: 'npc', x: 0, z: 1.0, yaw: Math.PI, target: p.i, fightback: true });
-  p.target = n.i; const piece = createLaneFight(); let next = 0.5, k = 0;
+function playLaneFight(how, seed = 3, make = createLaneFight) {   // (make: m09's breakwater rule, which climbs out after a loss)
+  const F = createFight({ seed, bystanders: 0 }), p = F.add({ side: 'player', who: 'Nico', x: 0, z: 0, yaw: 0 }), n = F.add({ side: 'npc', x: 0, z: 1.0, yaw: Math.PI, target: p.i, fightback: true, fighter: fighterSpec('bebe') });
+  p.target = n.i; const piece = make(); let next = 0.5, k = 0, soakAt = null;
   for (let t = 0; t < 120; t += DT60) {
     if (how === 'punch' && t >= next && (p.state === ST.guard || p.state === ST.block)) { F.press(p, k++ % 3 === 2 ? 'heavy' : 'light'); next = t + 0.55; }
     p.blockHeld = how === 'block';
@@ -226,7 +229,8 @@ function playLaneFight(how, seed = 3) {
     p.yaw = Math.atan2(n.x - p.x, n.z - p.z); if (n.state !== ST.flee) n.yaw = Math.atan2(p.x - n.x, p.z - n.z);
     F.step(DT60);
     const o = piece.step(DT60, n.knockdowns > 0, p.knockdowns > 0);
-    if (o) return { o, t: +t.toFixed(1), bebeDowns: n.knockdowns, nicoDowns: p.knockdowns, piece };
+    if (soakAt === null && piece.phase === 'soak') soakAt = +t.toFixed(1);
+    if (o) return { o, t: +t.toFixed(1), soakAt, bebeDowns: n.knockdowns, nicoDowns: p.knockdowns, piece };
   }
   return { o: null, piece };
 }
@@ -322,6 +326,7 @@ function stubHook(want, seen, choose = null) {
     const k = b.stub, w = Array.isArray(want[k]) ? want[k][Math.min(tries, want[k].length - 1)] : want[k] === 'retry' ? (tries === 0 ? 'bad' : 'good') : want[k];
     let r;
     if (k === 'lane_fight') r = playLaneFight(w);
+    else if (k === 'breakwater_fight') r = playLaneFight(w, 3, createBreakwaterFight);
     else if (k === 'search') r = playSearch(w);
     else if (k === 'delivery_drive') r = playDelivery(w === 'late' ? 2.2 : 9);
     else if (k === 'grove') r = playGrove(w);
@@ -405,6 +410,10 @@ function playPortCheck(how) {
   }
   return { o: null };
 }
+function m0910Chooser(pick) {   // m09's midnight walk, m10's answer to the offer (and for the rest the warm player)
+  const base = chooser('warm'), RE = { jetty: /old jetty/, mole: /lee mole/, home: /home/, refuse: /^Refuse/, pretend: /^Pretend/, accept: /^Accept/ };
+  return (e, r, S) => { for (const k of pick) { const o = e.options.find((x) => RE[k].test(x.text)); if (o) return o.pos; } return base(e, r, S); };
+}
 function m0708Chooser(pick) {
   const base = chooser('warm'), RE = { davide: /We go with you/, alone: /We go first/, channel: /Take him through it/, police: /Call the Marshal/, take: /Take the money/, watch: /Just photograph/ };
   return (e, r, S) => { for (const k of pick) { const o = e.options.find((x) => RE[k].test(x.text)); if (o) return o.pos; } return base(e, r, S); };
@@ -416,7 +425,8 @@ const ALL_PARAMS = ['sp_cone', 'sp_eye_h', 'sp_body_h', 'sp_low_h', 'sp_fill', '
   'cold_clock', 'cold_rate', 'cold_hold', 'cold_take', 'cold_tip', 'cold_fight_t', 'esc_wait', 'esc_catch_r', 'esc_catch_t', 'esc_hit_v', 'esc_end_r', 'esc_gap', 'esc_van_v',
   'tt_pace', 'tt_near', 'tt_far', 'tt_lost', 'tt_lost_t', 'tt_look', 'tt_cue', 'tt_start', 'feast_crowd_k', 'rec_ear', 'rec_line_s', 'rec_wait', 'rec_late', 'rec_glance_t', 'rec_glance_d', 'statue_h',
   'fight_time', 'drop_hold', 'home_reach', 'search_sev', 'dlv_ready', 'dlv_due', 'dlv_late', 'dlv_rate', 'grove_hand', 'grove_hand_d', 'grove_look1', 'grove_look2', 'grove_look3', 'grove_look_d', 'grove_cue', 'grove_photo_r', 'grove_tree_r',
-  'cave_cruise', 'cave_r', 'cave_channel', 'bc_wait', 'bc_gap', 'bc_lost', 'bc_lost_t', 'bc_reach', 'bc_pace', 'bc_dies', 'ferry_lift', 'ferry_delay', 'ferry_rate', 'ferry_ramp_s', 'ferry_out_v', 'ferry_acc_s', 'ferry_gone', 'port_through'];
+  'cave_cruise', 'cave_r', 'cave_channel', 'bc_wait', 'bc_gap', 'bc_lost', 'bc_lost_t', 'bc_reach', 'bc_pace', 'bc_dies', 'ferry_lift', 'ferry_delay', 'ferry_rate', 'ferry_ramp_s', 'ferry_out_v', 'ferry_acc_s', 'ferry_gone', 'port_through',
+  'sagra_from', 'sagra_to', 'sagra_dens', 'sagra_crowd_k', 'parade_gap', 'bw_soak'];
 
 export const TESTS_PIECES = [
   {
@@ -527,7 +537,7 @@ export const TESTS_PIECES = [
       const m1 = missionHour(missionById('m01')), m2 = missionHour(missionById('m02'));
       const collide = missionById('m02').beats.find((b) => b.scene === 'm02_collide'), wh = waitHour(collide), other = waitHour({ scene: 'm02_townhall' });
       const res = { m1, m2, wh, other, pieces: Object.keys(PIECES) };
-      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 17, info: res };
+      return { pass: m1 === 5.5 && m2 === 9 && wh === 19.5 && other === null && res.pieces.length === 18, info: res };
     },
   },
   {
@@ -676,15 +686,20 @@ export const TESTS_PIECES = [
     },
   },
   {
-    name: 'pieces_lane_fight', tag: 'F', covers: ['fight_time'],
+    name: 'pieces_lane_fight', tag: 'F', covers: ['fight_time', 'bebe_power', 'bebe_gap', 'bebe_block', 'bebe_reach', 'bebe_speed'],
     run() {
       // the rule: Bebè down is won, Nico down is lost, nobody down within fight_time is lost; then two duels with the real
-      // fight model: Nico punching knocks Bebè down (won); Nico only standing his ground downs nobody in time (lost)
+      // fight model and Bebè's own values (fighterSpec: he hits harder and oftener than an islander, blocks more, winds up
+      // slower): Nico punching knocks Bebè down (won); Nico only standing his ground is knocked down well inside fight_time
+      // (lost), which an islander's values never did (the loss was always the timer)
       const R = createLaneFight(), r1 = R.step(1, true, false), R2 = createLaneFight(), r2 = R2.step(1, false, true), R3 = createLaneFight(); let r3 = null, t3 = 0;
       for (; t3 < 200 && !r3; t3 += 0.5) r3 = R3.step(0.5, false, false);
-      const won = playLaneFight('punch'), lost = playLaneFight('stand');
-      const pass = r1 === 'won' && r2 === 'lost' && r3 === 'lost' && near(t3, pv('fight_time'), 0.6) && won.o === 'won' && won.bebeDowns > 0 && lost.o === 'lost' && near(lost.t, pv('fight_time'), 0.1) && !lost.bebeDowns;
-      return { pass, info: { rule: [r1, r2, r3, t3], won: { o: won.o, t: won.t }, lost: { o: lost.o, t: lost.t } } };
+      const won = playLaneFight('punch'), lost = playLaneFight('stand'), B = fighterSpec('bebe');
+      let wins = 0, downs = 0; for (let sd = 1; sd <= 20; sd++) { if (playLaneFight('punch', sd).o === 'won') wins++; const l = playLaneFight('stand', sd); if (l.o === 'lost' && l.nicoDowns > 0 && l.t < pv('fight_time') / 2) downs++; }
+      const spec = B.power === pv('bebe_power') && B.gap === pv('bebe_gap') && B.block === pv('bebe_block') && B.reach === pv('bebe_reach') && B.speed === pv('bebe_speed') && B.power > 1 && B.gap < pv('npc_attack_gap') && B.block > pv('npc_block') && B.speed < 1;
+      const pass = r1 === 'won' && r2 === 'lost' && r3 === 'lost' && near(t3, pv('fight_time'), 0.6) && won.o === 'won' && won.bebeDowns > 0 && lost.o === 'lost' && lost.nicoDowns > 0 && lost.t < pv('fight_time') / 2 && !lost.bebeDowns
+        && spec && wins >= 16 && downs >= 18;
+      return { pass, info: { rule: [r1, r2, r3, t3], won: { o: won.o, t: won.t }, lost: { o: lost.o, t: lost.t, nicoDowns: lost.nicoDowns }, of20: { punchWins: wins, standDowns: downs }, bebe: B } };
     },
   },
   {
@@ -909,6 +924,95 @@ export const TESTS_PIECES = [
       const ref = pending(S)[0].ref, S2 = restore(JSON.parse(JSON.stringify(snapshot(S)))), ref2 = pending(S2)[0];
       const pass = Object.values(res).every((x) => x.resumed && x.saved.ref === '1' && x.after.t === 0 && x.before.t > 9) && res.boat_chase.before.far > 9 && res.boat_chase.after.far === 0
         && res.port_check.before.held && !res.port_check.after.held && ref2.ref === ref && ref2.beat.stub === 'to_cave';
+      return { pass, info: res };
+    },
+  },
+  {
+    name: 'pieces_sagra_evening', tag: 'F', covers: ['sagra_from', 'sagra_to', 'sagra_dens', 'sagra_crowd_k'],
+    run() {
+      // the Sagra dressing is up on mission 9's day only; the crowd's festival factor is on through its evening (20:00 to
+      // 01:00, past midnight) and on no other mission's; the factor stays under the sourced density ratio
+      const H = [12, 19.9, 20, 21.5, 23.9, 0.2, 0.99, 1.0, 6];
+      const m9 = H.map((h) => sagraEvening('m09', h * 60)), others = ['m04', 'm08', 'm10', null].some((id) => H.some((h) => sagraEvening(id, h * 60)));
+      const [lo, hi] = pv('sagra_dens'), k = sagraCrowdK();
+      const pass = m9.join() === 'false,false,true,true,true,true,true,false,false' && !others && sagraOn('m09') && !sagraOn('m10') && k > 1 && k <= hi / lo + 1e-9;
+      return { pass, info: { m9, others, k, ratio: +(hi / lo).toFixed(2) } };
+    },
+  },
+  {
+    name: 'pieces_breakwater_fight', tag: 'F', covers: ['bw_soak'],
+    run() {
+      // the lane fight's rule; lost (Nico down, or nobody down within fight_time) first holds the outcome bw_soak seconds
+      // while he climbs out of the harbour (phase 'soak'), then 'lost'; the real fight model with Bebè's values: punching wins, standing is knocked down
+      const R = createBreakwaterFight(), r1 = R.step(1, true, false), R2 = createBreakwaterFight(); const r2 = R2.step(1, false, true), ph2 = R2.phase; let r2b = null, t2 = 0;
+      for (; t2 < 20 && !r2b; t2 += 0.25) r2b = R2.step(0.25, false, false);
+      const won = playLaneFight('punch', 3, createBreakwaterFight), lost = playLaneFight('stand', 3, createBreakwaterFight);
+      const pass = r1 === 'won' && r2 === null && ph2 === 'soak' && r2b === 'lost' && near(t2, pv('bw_soak'), 0.3) && won.o === 'won' && won.bebeDowns > 0 && lost.o === 'lost'
+        && lost.nicoDowns > 0 && lost.soakAt < pv('fight_time') / 2 && near(lost.t, lost.soakAt + pv('bw_soak'), 0.15);
+      return { pass, info: { rule: [r1, r2, ph2, r2b, t2], won: { o: won.o, t: won.t }, lost: { o: lost.o, soakAt: lost.soakAt, t: lost.t } } };
+    },
+  },
+  {
+    name: 'pieces_parade_row', tag: 'F', covers: ['parade_gap'],
+    run() {
+      // the ten finalists side by side across the front of the stage (on its floor, inside its edges), facing the square;
+      // Giulia's spot within talking reach of Nico's place in front of the stage
+      const S = DRESSING.places.sagra_stage, g = S.stage, row = paradeRow(g), c = Math.cos(g.yaw), s = Math.sin(g.yaw), F = DRESSING.places.sagra_front.stand;
+      const local = row.map((p) => { const dx = p.x - g.x, dz = p.z - g.z; return [dx * c - dz * s, dx * s + dz * c]; });
+      const inside = local.every(([x, z]) => Math.abs(x) < g.w / 2 - 0.2 && Math.abs(z) < g.d / 2 - 0.2), gaps = row.slice(1).map((p, i) => Math.hypot(p.x - row[i].x, p.z - row[i].z));
+      const onFloor = row.every((p) => p.y === g.y && surfaceAt(DRESSING, p.x, p.z, { m09: true }) === g.y && p.yaw === g.yaw), giulia = Math.hypot(row[6].x - F.x, row[6].z - F.z);
+      const pass = row.length === 10 && inside && gaps.every((d) => near(d, pv('parade_gap'), 1e-6)) && onFloor && giulia < pv('talk_reach');
+      return { pass, info: { inside, onFloor, giuliaToNico: +giulia.toFixed(2) } };
+    },
+  },
+  {
+    name: 'pieces_scene_wait', tag: 'F',
+    run() {
+      // what the "wait until" objective (Z) waits for: the parade at 21:30 that evening; the back step after midnight (the
+      // next day from the evening, now just after midnight); Teresa's at 17:00; the bar at 06:00 the next morning; nothing
+      // inside a scene's hours or for a scene that does not wait
+      const w = (scene, h) => { const r = sceneWait({ scene }, h * 60); return r ? `${r.at / 60}${r.next ? '+' : ''}` : '-'; };
+      const got = [w('m09_parade', 20.2), w('m09_parade', 21.7), w('m09_marisa_kiss', 22.7), w('m09_marisa_kiss', 0.1), w('m09_marisa_kiss', 0.7), w('m10_offer_lena', 9.6), w('m10_marisa', 21.5), w('m10_marisa', 6.2), w('m09_guard', 20), w('m02_collide', 15)];
+      const h9 = missionHour(missionById('m09')), h10 = missionHour(missionById('m10'));   // (m09 starts at 20:00, not at its after-midnight scenes' hour)
+      const pass = got.join() === '21.5,-,0.3+,0.3,-,17,6+,-,-,19.5' && h9 === 20 && h10 === 9;
+      return { pass, info: { got, h9, h10 } };
+    },
+  },
+  {
+    name: 'pieces_bot_m09_m10', tag: 'F',
+    run() {
+      // m09: Bebè looks at the sea (Nico spared him in June), or the breakwater fight won or lost (lost: the contract photo
+      // gone after the launch), each ending at the jetty, the mole or home; m10 for each tempted lead with each answer to
+      // the offer (refuse, pretend, accept), through the real rules to the end of the mission
+      const runs = {}, sc = (S, id) => S.log.some((e) => e.scene === id && e.kind === 'end');
+      for (const [k, spared, fight, end] of [['looked_jetty', true, 'punch', 'jetty'], ['won_mole', false, 'punch', 'mole'], ['lost_home', false, 'stand', 'home'], ['lost_jetty', false, 'stand', 'jetty']]) {
+        const S = createState(), seen = {}, choose = m0910Chooser([end]); if (spared) S.flags.nico_spared_bebe = true; S.flags.lena_davide_dinner = true;
+        playMission(S, 'm09', { choose, stub: stubHook({ breakwater_fight: fight }, seen, choose) });
+        runs[k] = { done: !!S.flags.m09_done, fight: (seen.breakwater_fight || []).join(), looked: !!S.flags.bebe_looked_away, contract: !!S.evidence.sale_contract, launch: sc(S, 'm09_launch'), jetty: sc(S, 'm09_jetty'), mole: sc(S, 'm09_mole') };
+      }
+      for (const lead of ['nico', 'lena']) for (const how of ['refuse', 'pretend', 'accept']) {
+        const S = createState(); if (lead === 'nico') rel(S, 'tonino', 'nico').t = 0.7; const choose = m0910Chooser([how]);
+        playMission(S, 'm10', { choose, stub: stubHook({}, {}, choose) });
+        runs[`m10_${lead}_${how}`] = { done: !!S.flags.m10_done, tempted: S.flags.tempted_nico ? 'nico' : S.flags.tempted_lena ? 'lena' : '-', offer: sc(S, `m10_offer_${lead}`), tell: sc(S, `m10_tell_${lead}`), accepted: !!S.flags.offer_accepted, fake: !!S.lies.told[`${lead}_fake_accept`], marisa: sc(S, 'm10_marisa') };
+      }
+      const r = runs, m9 = (x, fight, contract, end) => x.done && x.fight === fight && x.contract === contract && x.launch && x.jetty === (end === 'jetty') && x.mole === (end === 'mole');
+      const pass = m9(r.looked_jetty, '', true, 'jetty') && r.looked_jetty.looked && m9(r.won_mole, 'won', true, 'mole') && m9(r.lost_home, 'lost', false, 'home') && m9(r.lost_jetty, 'lost', false, 'jetty')
+        && ['nico', 'lena'].every((l) => ['refuse', 'pretend', 'accept'].every((h) => { const x = r[`m10_${l}_${h}`]; return x.done && x.tempted === l && x.offer && x.tell && x.marisa && x.accepted === (h === 'accept') && x.fake === (h === 'pretend'); }));
+      return { pass, info: runs };
+    },
+  },
+  {
+    name: 'pieces_save_load_m09', tag: 'F',
+    run() {
+      // a save in the middle of the breakwater fight, and in the middle of the climb out: the load restarts the fight at its
+      // checkpoint (the clock at 0, no climb)
+      const makers = { breakwater_fight: () => createBreakwaterFight() }, res = {};
+      for (const [k, nicoDown] of [['fight', false], ['soak', true]]) {
+        const r = createRunner(makers); r.start('breakwater_fight', '1'); for (let i = 0; i < 90; i++) r.step(DT, false, i === 45 && nicoDown);
+        const before = { t: +r.piece.t.toFixed(1), phase: r.piece.phase }, saved = JSON.parse(JSON.stringify(r.save())), r2 = createRunner(makers); r2.load(saved); const p = r2.start(saved.name, saved.ref);
+        res[k] = { before, resumed: p.resumed, after: { t: p.t, phase: p.phase } };
+      }
+      const pass = res.fight.resumed && res.fight.before.phase === 'fight' && res.fight.before.t > 2.9 && res.fight.after.t === 0 && res.soak.before.phase === 'soak' && res.soak.after.phase === 'fight' && res.soak.resumed;
       return { pass, info: res };
     },
   },

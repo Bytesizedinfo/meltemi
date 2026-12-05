@@ -160,6 +160,61 @@ export const TESTS_PLACES = [
     },
   },
   {
+    name: 'places_missions_9_10', tag: 'F', covers: ['pl_stage_w', 'pl_stage_d', 'pl_stage_h', 'pl_backdrop_h', 'pl_backstage', 'pl_chair_rows', 'pl_chairs_row', 'pl_row_gap', 'pl_bulb_gap', 'pl_launch_l', 'pl_launch_b', 'pl_barrier', 'pl_terr_w', 'pl_terr_d'],
+    run() {
+      // the Sagra stage and its chairs in the harbour piazza on the promenade's open deck (every corner on the deck, off
+      // the carriageway and the parking bays, outside the buildings), all of it of mission 9's day (ev), its floor
+      // pl_stage_h up, stood on only that day; Valli's launch afloat alongside the breakwater's inner face (deep water
+      // under her, no boat within reach) and of that day too; Tano's terrace three risers up; the back step at Marisa's bar
+      const isl = island(), inB = footprintIndex(town()), bad = [], f = FEATURES.piazza_marina, S = D.places.sagra_stage, g = S.stage;
+      const W = (lx, lz) => ({ x: g.x + lx * Math.cos(g.yaw) + lz * Math.sin(g.yaw), z: g.z - lx * Math.sin(g.yaw) + lz * Math.cos(g.yaw) });
+      const Lc = (pv('pl_chair_rows') - 1) * pv('pl_row_gap'), pts = [];
+      for (const lx of [-g.w / 2, 0, g.w / 2]) for (const lz of [-g.d / 2 - pv('pl_backstage'), -g.d / 2, g.d / 2, g.d / 2 + 1.4 + Lc]) pts.push(W(lx, lz));
+      for (const p of pts) { const r = isl.road(p.x, p.z); if (surfaceAt(D, p.x, p.z) === null || inB(p.x, p.z, 0) || (r && r.excess < 0.5) || D.bays.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 2.6)) bad.push(['stage', +p.x.toFixed(1), +p.z.toFixed(1)]); }
+      const dist = Math.hypot(g.x - f.x, g.z - f.z), deck = surfaceAt(D, g.x, g.z), onDay = surfaceAt(D, g.x, g.z, { m09: true });
+      const sagra = D.items.filter((i) => ['pstage', 'pchairs', 'pfestoon', 'pbarrier'].includes(i.t)), allEv = sagra.every((i) => i.ev === 'm09') && D.floors.filter((q) => q.ev).length >= 6;
+      const stageH = +(onDay - deck).toFixed(2), festoons = sagra.filter((i) => i.t === 'pfestoon').length;
+      // the launch
+      const Lb = D.evboats.find((b) => b.ev === 'm09'), B = D.bw, [p0, p1] = B.pts, L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), ux = (p1[0] - p0[0]) / L, uz = (p1[1] - p0[1]) / L;
+      const c = (Lb.x - p0[0]) * B.sx + (Lb.z - p0[1]) * B.sz, gapToFace = -B.capW / 2 - (c + Lb.B / 2);
+      let shallow = 0; for (const s of [-Lb.L / 2, 0, Lb.L / 2]) for (const w of [-Lb.B / 2, Lb.B / 2]) if (isl.height(Lb.x + ux * s + B.sx * w, Lb.z + uz * s + B.sz * w) > -1.5) shallow++;
+      const clear = !D.boats.some((b) => Math.hypot(b.x - Lb.x, b.z - Lb.z) < Lb.L / 2 + b.L / 2 + 1);
+      const launchOk = Lb.L === pv('pl_launch_l') && Lb.B === pv('pl_launch_b') && Lb.lit && !shallow && clear && gapToFace > 0.3 && gapToFace < 1.2 && D.places.valli_launch.stand.y < 0.5;
+      // the terrace and the back step
+      const T = D.places.tano_terrace, tg = surfaceAt(D, D.places.tano_terrace.x, D.places.tano_terrace.z), terrH = +(T.stand.y - tg).toFixed(2), Bk = D.places.marisa_back;
+      const terrOk = Math.abs(terrH - 0.48) < 0.03 && surfaceAt(D, T.stand.x, T.stand.z) === T.stand.y && Math.hypot(T.x - D.places.tano_bar.x, T.z - D.places.tano_bar.z) < 12;
+      const backOk = !!Bk && Math.hypot(Bk.stand.x - D.places.marisa_bar.x, Bk.stand.z - D.places.marisa_bar.z) < 8 && surfaceAt(D, Bk.stand.x, Bk.stand.z) === Bk.stand.y;
+      const pass = !bad.length && dist < 40 && Math.abs(stageH - pv('pl_stage_h')) < 0.12 && allEv && festoons >= 3 && launchOk && terrOk && backOk && D.items.some((i) => i.off === 'm09');
+      return { pass, info: { stage: { fromPiazzaM: +dist.toFixed(1), stageH, festoons, allEv, problems: bad.slice(0, 4) }, launch: { gapToFace: +gapToFace.toFixed(2), shallow, clear, launchOk }, terrH, terrOk, backOk } };
+    },
+  },
+  {
+    name: 'places_breakwater_walkable', tag: 'F', covers: [],
+    async run() {
+      // a walker along the breakwater cap from its root to its head stays on the cap the whole way (never below it); at
+      // the fight's spot pushed hard toward the harbour on mission 9's day the barriers hold him on the cap, and toward
+      // the sea the crown wall does; the quay steps along the wall take him from the water up and across onto the cap
+      const R = await rapier(), isl = island(), B = D.bw, [p0, p1] = B.pts, L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), ux = (p1[0] - p0[0]) / L, uz = (p1[1] - p0[1]) / L;
+      const at = (a, c) => ({ x: p0[0] + ux * a + B.sx * c, z: p0[1] + uz * a + B.sz * c }), world = new R.World({ x: 0, y: -pv('g'), z: 0 }); world.timestep = 1 / 60;
+      const terrain = createTerrain(R, world, isl, 1), dc = createDressingColliders(R, world, D, 1), out = {};
+      const s0 = at(3, 0); terrain.update(s0.x, s0.z, 99); for (let k = 0; k < 9; k++) dc.update(s0.x, s0.z);
+      const W = createWalker(R, world, { x: s0.x, y: B.capY + 0.1, z: s0.z }); let minY = Infinity, a = 0;
+      for (let i = 0; i < 60 * 150 && a < L - 4; i++) { const f = W.feet(); dc.update(f.x, f.z); terrain.update(f.x, f.z, 1); W.step(1 / 60, { fx: ux, fz: uz, run: true }); world.step(); const g = W.feet(); a = (g.x - p0[0]) * ux + (g.z - p0[1]) * uz; if (i > 30) minY = Math.min(minY, g.y); }
+      out.walked = +a.toFixed(1); out.minY = +minY.toFixed(2);
+      // the fight's spot: the launch's stern less 5 m
+      const Lb = D.evboats[0], aL = (Lb.x - p0[0]) * ux + (Lb.z - p0[1]) * uz - Lb.L / 2 - 5, sp = at(aL, 0);
+      dc.event('m09', true); for (let k = 0; k < 9; k++) dc.update(sp.x, sp.z);
+      const push = (sx, sz) => { W.place(sp.x, B.capY + 0.05, sp.z, 0); let lo = Infinity; for (let i = 0; i < 180; i++) { W.step(1 / 60, { fx: sx, fz: sz, run: true }); world.step(); lo = Math.min(lo, W.feet().y); } const f = W.feet(); return { c: +((f.x - p0[0]) * B.sx + (f.z - p0[1]) * B.sz).toFixed(2), lowest: +lo.toFixed(2) }; };
+      out.harbourward = push(-B.sx, -B.sz); out.seaward = push(B.sx, B.sz);
+      // up the quay steps from the bottom tread
+      const st = D.places.bw_steps; W.place(st.bottom.x, st.bottom.y + 0.1, st.bottom.z, 0); dc.update(st.bottom.x, st.bottom.z); let top = -Infinity;
+      for (let i = 0; i < 60 * 8; i++) { const sd = i > 60 * 5; W.step(1 / 60, { fx: sd ? B.sx : ux, fz: sd ? B.sz : uz, run: false }); world.step(); top = Math.max(top, W.feet().y); }   // up the flight, then across onto the cap
+      out.stepsTop = +top.toFixed(2); world.free();
+      const pass = out.walked >= L - 6 && out.minY > B.capY - 0.1 && out.harbourward.lowest > B.capY - 0.1 && out.harbourward.c > -B.capW / 2 && out.seaward.lowest > B.capY - 0.1 && out.seaward.c < B.capW / 2 + 0.1 && out.stepsTop > B.capY - 0.1;
+      return { pass, info: out };
+    },
+  },
+  {
     name: 'places_rooms', tag: 'S', covers: ['pl_room_h'],
     run() {
       // each room inside its building's walls (a 0.3 m wall all round) at its real floor (the archive on the first,
@@ -176,7 +231,7 @@ export const TESTS_PLACES = [
         for (const k of R.kit) if (Math.abs(k.x) > R.w / 2 || Math.abs(k.z) > R.d / 2 || k.y > R.h || (k.y < 0.01 && k.h > R.h)) bad.push([R.id, 'kit outside', k.k]);
       }
       const ids = P.rooms.map((r) => r.id).sort().join(',');
-      return { pass: !bad.length && ids === 'archive,cella3,townhall_back' && P.floorAt(P.rooms[0].x, P.rooms[0].z) === P.rooms[0].y && P.floorAt(0, 0) === null, info: { rooms: P.rooms.map((r) => [r.id, r.w, r.d, r.h, r.kit.length]), problems: bad.slice(0, 5) } };
+      return { pass: !bad.length && ids === 'archive,cella3,teresa_kitchen,townhall_back' && P.floorAt(P.rooms[0].x, P.rooms[0].z) === P.rooms[0].y && P.floorAt(0, 0) === null, info: { rooms: P.rooms.map((r) => [r.id, r.w, r.d, r.h, r.kit.length]), problems: bad.slice(0, 5) } };
     },
   },
   {
@@ -211,19 +266,24 @@ export const TESTS_PLACES = [
   {
     name: 'places_room_save_load', tag: 'F', covers: [],
     async run() {
-      // saved inside the archive (where the lead stood in it, and the door they came by), loaded into a fresh world
-      // after the leads were put back where they were: inside the same room at the same spot, the building's collider
-      // off; going out then puts them at the door they came in by
-      const R = await rapier(), isl = island(), P = placeIndex(D.places, D.rooms), Rm = P.room('archive'), pl = P.get('workshop'), e = pl.entries[0];
+      // saved inside the archive and inside Teresa's kitchen (where the lead stood in it, and the door they came by),
+      // loaded into a fresh world after the leads were put back where they were: inside the same room at the same spot,
+      // the building's collider off; going out then puts them at the door they came in by
+      const R = await rapier(), isl = island(), P = placeIndex(D.places, D.rooms), res = {}; let pass = true;
+      for (const id of ['archive', 'teresa_kitchen']) {
+      const Rm = P.room(id), pl = P.get(Rm.place), e = pl.entries[0];
       const make = () => { const world = new R.World({ x: 0, y: -pv('g'), z: 0 }); world.timestep = 1 / 60; const terrain = createTerrain(R, world, isl, 1), walls = createBuildingColliders(R, world, town(), 1); terrain.update(e.x, e.z, 99); walls.update(e.x, e.z); const W = createWalker(R, world, { x: e.out.x, y: e.out.y + 0.05, z: e.out.z }); return { world, W, core: createInteriorsCore(R, world, P, [W]) }; };
-      const A = make(); A.core.enter(0, 'archive', 0, { x: e.out.x, y: e.out.y, z: e.out.z, yaw: e.out.yaw });
+      const A = make(); A.core.enter(0, id, 0, { x: e.out.x, y: e.out.y, z: e.out.z, yaw: e.out.yaw });
       for (let i = 0; i < 40; i++) { A.W.step(1 / 60, { fx: -Math.sin(Rm.yaw), fz: -Math.cos(Rm.yaw), run: false }); A.world.step(); }
       const spot = A.W.feet(), saved = JSON.parse(JSON.stringify({ interiors: A.core.save(), lead: { x: spot.x, y: spot.y, z: spot.z } })); A.world.free();
       const B = make(); B.W.place(saved.lead.x, saved.lead.y, saved.lead.z, 0); B.core.load(saved.interiors);
       for (let i = 0; i < 60; i++) { B.W.step(1 / 60, { fx: 0, fz: 0, run: false }); B.world.step(); }
-      const f = B.W.feet(), inRoom = B.core.roomOf(0) === 'archive' && B.core.inside(Rm, f.x, f.y, f.z), same = Math.hypot(f.x - spot.x, f.z - spot.z);
+      const f = B.W.feet(), inRoom = B.core.roomOf(0) === id && B.core.inside(Rm, f.x, f.y, f.z), same = Math.hypot(f.x - spot.x, f.z - spot.z);
       B.core.leave(0); const out = B.W.feet(), atDoor = Math.hypot(out.x - e.out.x, out.z - e.out.z); B.world.free();
-      return { pass: inRoom && same < 0.1 && Math.abs(f.y - Rm.y) < 0.06 && atDoor < 0.05 && saved.interiors.rooms[0] === 'archive', info: { saved: saved.interiors, inRoom, movedM: +same.toFixed(3), floorDy: +(f.y - Rm.y).toFixed(3), outAtDoorM: +atDoor.toFixed(3) } };
+      if (!(inRoom && same < 0.1 && Math.abs(f.y - Rm.y) < 0.06 && atDoor < 0.05 && saved.interiors.rooms[0] === id)) pass = false;
+      res[id] = { saved: saved.interiors, inRoom, movedM: +same.toFixed(3), floorDy: +(f.y - Rm.y).toFixed(3), outAtDoorM: +atDoor.toFixed(3) };
+      }
+      return { pass, info: res };
     },
   },
 ];

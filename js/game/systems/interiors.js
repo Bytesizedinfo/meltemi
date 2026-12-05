@@ -1,5 +1,5 @@
-// Interiors: the three rooms behind story places' doors (js/sim/world/places.js: the archive above the float workshop,
-// the town hall's back room, Cella 3 at the cold stores), each a small set (js/render/interiors.js) standing inside its
+// Interiors: the rooms behind story places' doors (js/sim/world/places.js: the archive above the float workshop,
+// the town hall's back room, Cella 3 at the cold stores, Teresa's kitchen behind her door), each a small set (js/render/interiors.js) standing inside its
 // building at its real floor, out of the scene graph until a lead is inside. Walking into one of the place's doors fades
 // to black and puts the lead in the room; walking into the door inside fades back out to where the lead came in. While
 // a lead is in a room the building's collider (the cold store's box) is switched off, the room's own floor, walls and

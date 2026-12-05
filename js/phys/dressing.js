@@ -5,13 +5,17 @@
 // boats are obstacles in the buildings'
 // group (walkers and car bodies stop at them, wheel rays pass through), as are the parapets along the cliff roads and the
 // boxes the story's places carry (it.col: walls, the church front, the bars, the cold store; Cella 3's slip is a deck).
-//   const dc = createDressingColliders(RAPIER, world, D, radius); dc.update(x, z); dc.count()
+// The raised floors (D.floors: the Sagra stage and its treads, Tano's terrace, quay steps, a back step) are boxes whose
+// tops walkers stand on. Things of one mission's day (ev, js/sim/world/places.js) are in chunks of their own built only
+// on that day (dc.event(name, on)); things with off are there every day but that one.
+//   const dc = createDressingColliders(RAPIER, world, D, radius); dc.update(x, z); dc.count(); dc.event(name, on)
 import { GROUP_BUILDING } from './buildings.js';
 import { DCHUNK } from '../sim/world/dressing.js';
 
 export function createDressingColliders(RAPIER, world, D, radius = 1) {
-  const byChunk = new Map(), key = (x, z) => Math.floor(x / DCHUNK) + ',' + Math.floor(z / DCHUNK);
-  const at = (x, z) => { const k = key(x, z); if (!byChunk.has(k)) { const [i, j] = k.split(',').map(Number); byChunk.set(k, { i, j, V: [], I: [], shapes: [] }); } return byChunk.get(k); };
+  const byChunk = new Map(), key = (x, z) => Math.floor(x / DCHUNK) + ',' + Math.floor(z / DCHUNK), evOn = {}, TAGS = new Set(['']);
+  const tagOf = (it) => (it.ev ? it.ev : it.off ? '!' + it.off : ''), shown = (tag) => !tag || (tag[0] === '!' ? !evOn[tag.slice(1)] : !!evOn[tag]);
+  const at = (x, z, tag = '') => { const k = (tag ? tag + '|' : '') + key(x, z); if (!byChunk.has(k)) { byChunk.set(k, { i: Math.floor(x / DCHUNK), j: Math.floor(z / DCHUNK), tag, V: [], I: [], shapes: [] }); TAGS.add(tag); } return byChunk.get(k); };
   const quad = (c, a, b, d, e) => { const o = c.V.length / 3; c.V.push(...a, ...b, ...d, ...e); c.I.push(o, o + 1, o + 2, o, o + 2, o + 3); };
   // ground: the promenade deck and kerb
   { const R = D.prom.rows, C = D.prom.cols, pt = (r, j) => [r[j * 3], r[j * 3 + 1], r[j * 3 + 2]];
@@ -34,15 +38,17 @@ export function createDressingColliders(RAPIER, world, D, radius = 1) {
   // obstacles
   // (pots get no collider: hundreds of tiny shapes would cost more to stream than walkers bumping into them is worth)
   const SH = { bollard: { cyl: [0.15, 0.17] }, bollard30: { cyl: [0.19, 0.2] }, table: { cyl: [0.37, 0.3] }, bench: { box: [0.9, 0.45, 0.25] }, kiosk: { box: [1.3, 1.3, 1.3] }, booth: { box: [1.5, 1.2, 0.9] }, shelter: { box: [3.0, 1.3, 0.1] } };
-  for (const it of D.items) { const s = SH[it.t]; if (s) at(it.x, it.z).shapes.push({ ...s, x: it.x, y: it.y + (s.cyl ? s.cyl[0] : s.box[1]), z: it.z, yaw: it.yaw });
-    else if (it.t === 'tree') at(it.x, it.z).shapes.push({ cyl: [it.h * 0.31, 0.17], x: it.x, y: it.y + it.h * 0.31, z: it.z, yaw: 0 });
+  for (const it of D.items) { const s = SH[it.t], c0 = at(it.x, it.z, tagOf(it)); if (s) c0.shapes.push({ ...s, x: it.x, y: it.y + (s.cyl ? s.cyl[0] : s.box[1]), z: it.z, yaw: it.yaw });
+    else if (it.t === 'tree') c0.shapes.push({ cyl: [it.h * 0.31, 0.17], x: it.x, y: it.y + it.h * 0.31, z: it.z, yaw: 0 });
     // the story's places carry their own boxes [hx, hy, hz, ox, oy, oz] in the item's frame (walls, the church front, the bars, the shed)
-    if (it.col) { const c = Math.cos(it.yaw), sn = Math.sin(it.yaw); for (const [hx, hy, hz, ox, oy, oz] of it.col) at(it.x, it.z).shapes.push({ box: [hx, hy, hz], x: it.x + ox * c + oz * sn, y: it.y + oy, z: it.z - ox * sn + oz * c, yaw: it.yaw }); } }
+    if (it.col) { const c = Math.cos(it.yaw), sn = Math.sin(it.yaw); for (const [hx, hy, hz, ox, oy, oz] of it.col) c0.shapes.push({ box: [hx, hy, hz], x: it.x + ox * c + oz * sn, y: it.y + oy, z: it.z - ox * sn + oz * c, yaw: it.yaw }); } }
   for (const run of D.walls) for (let i = 0; i < run.length - 1; i++) { const [ax, az, at2, ab] = run[i], [bx, bz, bt, bb] = run[i + 1], y0 = Math.min(ab, bb), y1 = Math.max(at2, bt);
     at((ax + bx) / 2, (az + bz) / 2).shapes.push({ box: [Math.hypot(bx - ax, bz - az) / 2 + 0.05, (y1 - y0) / 2, 0.225], x: (ax + bx) / 2, y: (y0 + y1) / 2, z: (az + bz) / 2, yaw: Math.atan2(-(bz - az), bx - ax) }); }
   for (const l of D.lamps) at(l.x, l.z).shapes.push({ cyl: [l.h / 2, 0.1], x: l.x, y: l.y + l.h / 2, z: l.z, yaw: 0 });
   for (const l of D.lights) at(l.x, l.z).shapes.push({ cyl: [(l.y - l.base) / 2, 1.0], x: l.x, y: (l.y + l.base) / 2, z: l.z, yaw: 0 });
-  for (const b of D.boats) at(b.x, b.z).shapes.push({ box: [b.L / 2, 0.55, b.B / 2], x: b.x, y: 0.25, z: b.z, yaw: b.yaw });
+  for (const b of D.boats.concat(D.evboats || [])) at(b.x, b.z, tagOf(b)).shapes.push({ box: [b.L / 2, 0.55, b.B / 2], x: b.x, y: 0.25, z: b.z, yaw: b.yaw });
+  // raised floors: a box under each, its top the floor (0.6 m deep: a walker meets its side, not its underside)
+  for (const f of D.floors || []) at(f.x, f.z, tagOf(f)).shapes.push({ box: [f.hx, 0.3, f.hz], x: f.x, y: f.y - 0.3, z: f.z, yaw: f.yaw });
 
   const live = new Map(), groups = (GROUP_BUILDING << 16) | 0xffff; let lastCi = null, lastCj = null, complete = false;
   const build = (c) => {
@@ -50,7 +56,7 @@ export function createDressingColliders(RAPIER, world, D, radius = 1) {
     if (c.I.length) world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(c.V), new Uint32Array(c.I)).setFriction(0.9), body);
     for (const s of c.shapes) { const h = s.yaw / 2, desc = s.box ? RAPIER.ColliderDesc.cuboid(...s.box) : RAPIER.ColliderDesc.cylinder(s.cyl[0], s.cyl[1]);
       world.createCollider(desc.setTranslation(s.x, s.y, s.z).setRotation({ x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) }).setFriction(0.6).setRestitution(0.1).setCollisionGroups(groups), body); }
-    return { body, i: c.i, j: c.j };
+    return { body, i: c.i, j: c.j, tag: c.tag };
   };
   return {
     update(x, z) {
@@ -59,9 +65,11 @@ export function createDressingColliders(RAPIER, world, D, radius = 1) {
       lastCi = ci; lastCj = cj; complete = true;
       // the player's own chunk at once, the ring around it one chunk per call (spreads the collider builds over steps)
       let built = 0;
-      for (let r = 0; r <= radius; r++) for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue; const k = (ci + di) + ',' + (cj + dj); if (live.has(k) || !byChunk.has(k) || (r > 0 && built >= 1)) { if (!live.has(k) && byChunk.has(k)) complete = false; continue; } live.set(k, build(byChunk.get(k))); built++; }
-      for (const [k, v] of live) if (Math.abs(v.i - ci) > radius + 1 || Math.abs(v.j - cj) > radius + 1) { world.removeRigidBody(v.body); live.delete(k); }
+      for (let r = 0; r <= radius; r++) for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+        for (const tag of TAGS) { if (!shown(tag)) continue; const k = (tag ? tag + '|' : '') + (ci + di) + ',' + (cj + dj); if (live.has(k) || !byChunk.has(k) || (r > 0 && built >= 1)) { if (!live.has(k) && byChunk.has(k)) complete = false; continue; } live.set(k, build(byChunk.get(k))); built++; } }
+      for (const [k, v] of live) if (Math.abs(v.i - ci) > radius + 1 || Math.abs(v.j - cj) > radius + 1 || !shown(v.tag)) { world.removeRigidBody(v.body); live.delete(k); }
     },
     count: () => live.size,
+    event(name, on) { if (!!evOn[name] === !!on) return; evOn[name] = !!on; complete = false; lastCi = null; },   // the next update builds or drops its chunks
   };
 }

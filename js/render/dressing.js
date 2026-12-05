@@ -12,6 +12,8 @@
 //   dr.update(camera, darkness, dt)    every frame: shows the chunks near the camera, advances the animation
 //   dr.stats()                         { dressChunks, dressPlants, dressVerts }
 //   dr.warmed()                        after the shell's compileAsync: hides the night-only stand-ins
+//   dr.event(name, on)                 a mission's day (name 'm09'): its own things in the batches shown, what they stand
+//                                      over hidden (items, boats and plants tagged ev / off, js/sim/world/places.js); no draw calls of its own
 //   ferryGeometry(L, B) -> { geometry, ramp }, ferryRamp(geometry, ramp, up 0..1)   the car ferry of m08 (systems/setpieces.js)
 import * as THREE from 'three';
 import { polyHaven } from './world.js';
@@ -98,10 +100,12 @@ function propsShader(U) {
 function boatShader(U) {
   return (sh) => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = `attribute vec4 aBob; attribute float aBobW; uniform float uTime;\n` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.vertexShader = `attribute vec4 aBob; attribute float aBobW; attribute float aGlow; uniform float uTime, uNight; varying vec3 vGlow;\n` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  vGlow = vColor.rgb * aGlow * uNight * 2.4;   // a lit cabin's windows after dark (Valli's launch)
   { vec2 rel = transformed.xz - aBob.xy, f = vec2(cos(aBob.z), -sin(aBob.z)); float t = uTime, ph = aBob.w;
     float along = dot(rel, f), across = dot(rel, vec2(-f.y, f.x));
     transformed.y += aBobW * (0.035 * sin(t * 1.1 + ph) + 0.03 * sin(t * 0.9 + ph * 1.3) * along / 3.0 + 0.04 * sin(t * 0.7 + ph * 2.0) * across); }`);
+    sh.fragmentShader = 'varying vec3 vGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vGlow;');
   };
 }
 
@@ -161,7 +165,7 @@ function hireHut(m, k) {
 // | 'open', hull, accent, ph, lines, tubes?, jockey? }; bow along (cos yaw, -sin yaw). Exported for the rideable boats
 // (js/render/rides.js builds theirs at the origin, yaw 0, and drops the bob attributes). ----
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const GLASS = col('#16222a'), BOAT_EXTRAS = { aBob: 4, aBobW: 1 };
+const GLASS = col('#16222a'), LIT = col('#ffd9a0'), BOAT_EXTRAS = { aBob: 4, aBobW: 1, aGlow: 1 };
 export function boatGeometry(bt, hi) {
   const m = new MB(BOAT_EXTRAS, 0), L = bt.L, Bm = bt.B, hull = col(bt.hull), acc = col(bt.accent), open = bt.kind === 'open';
   m.cur.aBob[0] = bt.x; m.cur.aBob[1] = bt.z; m.cur.aBob[2] = bt.yaw; m.cur.aBob[3] = bt.ph; m.cur.aBobW[0] = 1;
@@ -205,14 +209,19 @@ export function boatGeometry(bt, hi) {
   for (const u of [0.3, 0.62]) { const y = sheer(u) - 0.18; m.box(0, y, (u - 0.5) * L, hw(u) * 0.88, 0.025, 0.11, WOOD, 0, hi ? 63 : 17); }
   if (bt.kind === 'gozzo') { m.box(0, fy + 0.22, -0.05 * L, Bm * 0.16, 0.2, L * 0.07, mul(WOOD, 0.9)); if (hi) { m.box(0, fy + 0.43, -0.05 * L, Bm * 0.17, 0.015, L * 0.075, mul(WOOD, 1.1)); m.cyl(Bm * 0.08, fy + 0.42, -0.05 * L - L * 0.05, 0.03, 0.03, 0.35, IRON, 5); } }   // the inboard's casing, its lid and exhaust
   if (bt.kind === 'cabin') { const z0 = 0.05 * L, hl = L * 0.13, hwc = Bm * 0.3, y0 = fy, h = 1.35;
-    if (!hi) { m.box(0, y0 + h / 2, z0, hwc, h / 2, hl, inside); m.box(0, y0 + h * 0.78, z0 + 0.01, hwc + 0.01, h * 0.12, hl + 0.01, GLASS, 0, 15); m.box(0, y0 + h + 0.03, z0, hwc + 0.08, 0.03, hl + 0.1, acc); }
+    const G = bt.lit ? LIT : GLASS; m.cur.aGlow[0] = 0;
+    if (!hi) { m.box(0, y0 + h / 2, z0, hwc, h / 2, hl, inside); m.cur.aGlow[0] = bt.lit ? 1 : 0; m.box(0, y0 + h * 0.78, z0 + 0.01, hwc + 0.01, h * 0.12, hl + 0.01, G, 0, 15); m.cur.aGlow[0] = 0; m.box(0, y0 + h + 0.03, z0, hwc + 0.08, 0.03, hl + 0.1, acc); }
     else {   // the wheel shelter: a low house, a band of windows on posts, a raked windscreen, a roof that overhangs, a mast light
       m.box(0, y0 + 0.4, z0, hwc, 0.4, hl, inside); const wy0 = y0 + 0.8, wy1 = y0 + h;
       for (const [x, z] of [[-hwc, -hl], [hwc, -hl], [-hwc, hl - 0.25], [hwc, hl - 0.25]]) m.box(x * 0.97, (wy0 + wy1) / 2, z0 + z, 0.035, (wy1 - wy0) / 2, 0.035, inside, 0, 15);
-      for (const sd of [-1, 1]) m.box(sd * hwc * 0.985, (wy0 + wy1) / 2, z0 - 0.12, 0.01, (wy1 - wy0) / 2 - 0.03, hl - 0.15, GLASS, 0, sd > 0 ? 4 : 8);
-      m.qf([-hwc, wy0, z0 + hl], [hwc, wy0, z0 + hl], [hwc * 0.95, wy1, z0 + hl - 0.25], [-hwc * 0.95, wy1, z0 + hl - 0.25], GLASS, [0, 0.4, 1], false);
+      m.cur.aGlow[0] = bt.lit ? 1 : 0; for (const sd of [-1, 1]) m.box(sd * hwc * 0.985, (wy0 + wy1) / 2, z0 - 0.12, 0.01, (wy1 - wy0) / 2 - 0.03, hl - 0.15, G, 0, sd > 0 ? 4 : 8);
+      m.qf([-hwc, wy0, z0 + hl], [hwc, wy0, z0 + hl], [hwc * 0.95, wy1, z0 + hl - 0.25], [-hwc * 0.95, wy1, z0 + hl - 0.25], G, [0, 0.4, 1], false); m.cur.aGlow[0] = 0;
       m.box(0, wy1 + 0.035, z0 - 0.05, hwc + 0.1, 0.035, hl + 0.12, acc); m.box(0, wy1 + 0.07, z0 - 0.05, hwc * 0.8, 0.012, hl * 0.8, mul(acc, 1.1), 0, 16);
-      m.cyl(0, wy1 + 0.07, z0 - hl * 0.6, 0.025, 0.02, 0.9, IRON, 5); m.box(0, wy1 + 0.98, z0 - hl * 0.6, 0.05, 0.05, 0.05, col('#f3f0e8')); } }
+      m.cyl(0, wy1 + 0.07, z0 - hl * 0.6, 0.025, 0.02, 0.9, IRON, 5); m.box(0, wy1 + 0.98, z0 - hl * 0.6, 0.05, 0.05, 0.05, col('#f3f0e8')); }
+    if (bt.lit) {   // the cockpit aft of the cabin: a table with the papers on it, a lamp over it on a pole (glowing), cushioned benches
+      const tz = -0.25 * L; m.box(0, fy + 0.72, tz, 0.45, 0.02, 0.35, col('#7a5636')); m.box(0, fy + 0.36, tz, 0.05, 0.36, 0.05, IRON, 0, 15); m.box(0.05, fy + 0.745, tz + 0.02, 0.15, 0.004, 0.11, col('#f4f1ea'), 0, 16);
+      for (const sd of [-1, 1]) m.box(sd * Bm * 0.3, fy + 0.25, tz, Bm * 0.09, 0.25, 0.9, col('#e9e4d6'));
+      m.box(-0.5, fy + 1.0, tz - 0.4, 0.015, 1.0, 0.015, IRON, 0, 15); m.cur.aGlow[0] = 1; m.box(-0.5, fy + 2.02, tz - 0.4, 0.07, 0.07, 0.07, LIT); m.cur.aGlow[0] = 0; } }
   if (open) { const cz = 0.02 * L;
     m.box(0, fy + 0.45, cz, Bm * 0.17, 0.42, 0.25, col('#efede6'));   // console
     if (hi) { m.qf([-Bm * 0.17, fy + 0.87, cz + 0.24], [Bm * 0.17, fy + 0.87, cz + 0.24], [Bm * 0.16, fy + 1.12, cz + 0.08], [-Bm * 0.16, fy + 1.12, cz + 0.08], GLASS, [0, 0.5, 1], false);
@@ -515,6 +524,73 @@ function placeItem(m, it) {
       break; }
     case 'pcave': { m.frame(it.x, 0, it.z, it.yaw); caveRock(m, it); break; }   // (drawn from sea level; it.y is the seabed at its face)
     case 'prock': { rock(m, it.s, Math.max(0, -it.y - it.s * 0.7), it.top - it.y, -it.y, it.x * 7.1 + it.z * 3.3); break; }   // (the frame is at the seabed, it.y: a boulder round the waterline)
+    // ---- missions 9 and 10 ----
+    case 'pstage': { const W = it.w / 2, Dd = it.d / 2, T = it.top, bk = it.bk, bh = it.bh, n = it.n, rz = T / n, tr = it.tread, BOARD = col('#8a6a46'), SKIRT = col('#24283a'), NAVY = col('#1d4a7e'), SEA2 = col('#3f9cc4'), GOLD = col('#f4cf6a'), WH = col('#f3efe6'), RED = col('#9e2f2a');
+      // the platform: boards on top (the stage lights' glow after dark: kind 3), a dark skirt to the paving, the steps at its end
+      kindOf(m, 3); m.box(0, T - 0.02, 0, W, 0.02, Dd, mul(BOARD, 0.75), 0, 16); kindOf(m, 0);
+      for (let x = -W + 0.5; x < W - 0.1; x += 1.0) m.box(x, T + 0.001, 0, 0.006, 0.002, Dd, mul(BOARD, 0.35), 0, 16);
+      m.box(0, (T - 0.5) / 2, 0, W, (T + 0.5) / 2, Dd, SKIRT, 0, 1 | 2 | 4 | 8); m.box(0, T - 0.06, Dd + 0.005, W, 0.04, 0.005, GOLD, 0, 1);
+      for (let k = 1; k < n; k++) { const x0 = W + (n - 1 - k) * tr; m.box(x0 + tr / 2, (k * rz - 0.4) / 2, Dd - 0.8, tr / 2, (k * rz + 0.4) / 2, it.sw / 2, mul(BOARD, 0.7 + 0.05 * k), 0, 63 - 32); }
+      // footlights along the front edge
+      kindOf(m, 3); for (let x = -W + 0.4; x < W; x += 0.8) m.box(x, T + 0.05, Dd - 0.08, 0.09, 0.05, 0.05, col('#fff1cf'), 0, 1 | 16); kindOf(m, 0);
+      // the painted backdrop: a sea-blue board in a white frame, waves at its foot, SAGRA DEL MARE in gold (lit after dark)
+      const z0 = -Dd + 0.06, y0 = T, y1 = T + bh;
+      kindOf(m, 3); m.box(0, (y0 + y1) / 2, z0 - 0.04, W, bh / 2, 0.04, mul(NAVY, 0.8), 0, 1);
+      for (let i = 0; i < 16; i++) { const xa = -W + (2 * W) * i / 16, xb = -W + (2 * W) * (i + 1) / 16, ym = y0 + 0.42, yt = ym + 0.18; m.qf([xa, y0 + 0.02, z0 + 0.002], [xb, y0 + 0.02, z0 + 0.002], [xb, ym, z0 + 0.002], [xa, ym, z0 + 0.002], mul(SEA2, 0.75), [0, 0, 1], false);
+        m.tri([xa, ym, z0 + 0.002], [xb, ym, z0 + 0.002], [(xa + xb) / 2, yt, z0 + 0.002], mul(SEA2, 0.75)); }
+      letters(m, 'SAGRA DEL MARE', 0, y0 + bh * 0.6, z0 + 0.004, Math.min(0.14, (2 * W - 0.6) / 55), GOLD); kindOf(m, 0);
+      m.box(0, (y0 + y1) / 2, z0 - 0.04, W, bh / 2, 0.04, col('#3a3530'), 0, 2 | 4 | 8 | 16);
+      for (const [x, y, hx, hy] of [[0, y1, W + 0.06, 0.06], [0, y0 + 0.03, W + 0.06, 0.03], [-W, (y0 + y1) / 2, 0.06, bh / 2], [W, (y0 + y1) / 2, 0.06, bh / 2]]) m.box(x, y, z0 - 0.02, hx, hy, 0.06, WH, 0, 63 - 32);
+      for (const x of [-W + 0.6, W - 0.6]) { m.box(x, y1 / 2, z0 - 0.14, 0.05, y1 / 2, 0.05, col('#5a4a3a')); m.box(x, y1 * 0.4, z0 - 0.6, 0.03, 0.03, 0.5, col('#5a4a3a'), 0, 63); }   // posts and braces behind
+      // backstage: a fabric screen on poles closing the dressing space, a rail of silk costumes, a stool and a mirror
+      const zs = -Dd - bk; m.box(0, 1.15, zs, W + 0.5, 1.05, 0.02, mul(RED, 0.8)); for (const x of [-W - 0.5, 0, W + 0.5]) m.box(x, 1.1, zs, 0.03, 1.1, 0.03, IRON);
+      { const zr = -Dd - bk * 0.55, x0 = -W + 0.5, SILK = ['#d8b4e2', '#f2d16b', '#c0392b', '#7fb3d5', '#f5ece0', '#e59866'].map(col);
+        m.box(x0 + 1.0, 1.75, zr, 1.05, 0.015, 0.015, IRON); for (const x of [x0 - 0.05, x0 + 2.05]) m.box(x, 0.88, zr, 0.02, 0.88, 0.02, IRON);
+        for (let k = 0; k < 6; k++) { const x = x0 + 0.15 + k * 0.34, c = SILK[k]; m.box(x, 1.32, zr, 0.02, 0.4, 0.17, c, 0, 63 - 32); m.box(x, 1.12, zr, 0.025, 0.12, 0.21, mul(c, 0.92), 0, 63 - 32); m.box(x + 0.022, 1.38, zr, 0.004, 0.15, 0.1, GOLD, 0, 4); } }
+      m.box(W - 1.2, 0.23, -Dd - bk * 0.5, 0.17, 0.23, 0.17, col('#6b4a30')); m.box(W - 0.6, 0.9, -Dd - bk + 0.12, 0.3, 0.6, 0.02, col('#c9d6dc'), 0, 2);
+      break; }
+    case 'pchairs': { const per = it.per, half = per / 2, R = it.rows, gp = it.gap, PL = col('#ece9e2'), LEG = col('#8d9296');   // plain folding chairs facing the stage (local -z)
+      for (let r = 0; r < R; r++) for (let i = 0; i < per; i++) { const sd = i < half ? -1 : 1, j = i % half, x = sd * (0.85 + j * 0.55), z = -(R - 1) * gp / 2 + r * gp;
+        m.box(x, 0.44, z, 0.21, 0.015, 0.2, PL, 0, 63 - 32); m.box(x, 0.72, z + 0.2, 0.21, 0.13, 0.012, PL, 0, 63 - 32);
+        for (const [lx, lz] of [[-0.18, -0.17], [0.18, -0.17], [-0.18, 0.18], [0.18, 0.18]]) m.box(x + lx, 0.22, z + lz, 0.012, 0.22, 0.012, LEG, 0, 15); m.box(x - 0.19, 0.6, z + 0.19, 0.01, 0.17, 0.01, LEG, 0, 15); m.box(x + 0.19, 0.6, z + 0.19, 0.01, 0.17, 0.01, LEG, 0, 15); }
+      break; }
+    case 'pfestoon': { const a = [it.a[0] - it.x, it.a[1] - it.y, it.a[2] - it.z], b = [it.b[0] - it.x, it.b[1] - it.y, it.b[2] - it.z], L = Math.hypot(b[0] - a[0], b[2] - a[2]), N = Math.max(2, Math.round(L / it.gap));   // a sagging wire, a bulb every gap
+      const P = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - it.sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t], BULB = ['#fff0c2', '#fff0c2', '#ffd27a', '#ff8a6a', '#fff0c2', '#9fd3ff'].map(col);
+      const segs = Math.max(4, Math.round(L / 1.5)); for (let k = 0; k < segs; k++) { const p = P(k / segs), q = P((k + 1) / segs); m.quad([p[0], p[1] - 0.008, p[2]], [q[0], q[1] - 0.008, q[2]], q, p, IRON); m.quad(p, q, [q[0], q[1] - 0.008, q[2]], [p[0], p[1] - 0.008, p[2]], IRON); }
+      kindOf(m, 3); for (let k = 1; k < N; k++) { const p = P(k / N); m.box(p[0], p[1] - 0.07, p[2], 0.035, 0.045, 0.035, BULB[k % BULB.length], 0, 63); } kindOf(m, 0);
+      break; }
+    case 'pbarrier': { const hl = it.L / 2 - 0.04, ST = col('#a3a9ac');   // a steel crowd barrier section on its two feet, along local x
+      for (const y of [1.08, 0.2]) m.box(0, y, 0, hl, 0.02, 0.02, ST); for (const x of [-hl, hl]) { m.box(x, 0.55, 0, 0.022, 0.55, 0.022, ST, 0, 15); m.box(x, 0.02, 0, 0.03, 0.02, 0.32, mul(ST, 0.8)); }
+      for (let x = -hl + 0.14; x < hl - 0.07; x += 0.14) m.box(x, 0.64, 0, 0.008, 0.43, 0.008, ST, 0, 15);
+      m.box(0, 0.86, 0.025, 0.25, 0.09, 0.004, col('#f2efe7'), 0, 1); letters(m, 'PRIVATO', 0, 0.86, 0.03, 0.018, col('#b5362c'));
+      break; }
+    case 'pseastep': { const n = it.n, tr = it.tread, rz = it.riser, hw = it.w / 2, ST = col('#a89a84'), WET = col('#5b5648');   // quay steps down the wall's face, toward local -x, into the water
+      for (let k = 1; k <= n; k++) { const y = -(k - 1) * rz, yb = -it.y - 0.6, x1 = -(k - 1) * tr + tr / 2, x0 = x1 - tr, under = y > -it.y + 0.3 ? ST : WET; m.box((x0 + x1) / 2, (y + yb) / 2, 0, (x1 - x0) / 2, (y - yb) / 2, hw, under, 0, 63 - 32);
+        m.box((x0 + x1) / 2, y - 0.01, 0, (x1 - x0) / 2 + 0.01, 0.012, hw + 0.01, mul(under, 1.1), 0, 16); }
+      m.box(tr / 2 - 0.1, -0.1, hw - 0.05, 0.03, 0.3, 0.03, IRON);   // the iron hand-hold at the head (the item stands on the top tread)
+      break; }
+    case 'pbackstep': { const GR = col('#56685c'), ST = col('#cfc6b4');   // the back door of the pavilion, a stone step, crates of pastry trays, a lamp
+      m.box(0, 1.03, 0.012, 0.47, 1.03, 0.012, GR, 0, 1); m.box(0, 2.1, 0.02, 0.55, 0.05, 0.02, col('#f7f3ec')); for (const x of [-0.5, 0.5]) m.box(x, 1.05, 0.02, 0.05, 1.05, 0.02, col('#f7f3ec'));
+      m.box(0.3, 1.0, 0.03, 0.02, 0.06, 0.01, col('#c8c8c4'));
+      m.box(0, 0.08, 0.2, 0.55, 0.08, 0.2, ST, 0, 63 - 32);
+      kindOf(m, 3); m.box(0, 2.3, 0.08, 0.07, 0.09, 0.07, col('#ffd79a')); kindOf(m, 0); m.box(0, 2.42, 0.06, 0.09, 0.03, 0.09, IRON);
+      for (const [y, c] of [[0.0, '#2f6e9e'], [0.28, '#3f8f5a'], [0.56, '#2f6e9e']]) m.box(-0.95, y + 0.14, 0.3, 0.3, 0.13, 0.22, col(c), 0, 63 - 32);
+      m.box(-0.95, 0.85, 0.3, 0.26, 0.02, 0.18, col('#e9dcc0'), 0, 16);
+      break; }
+    case 'pterrace': { m.frame(...m.w([0, 0, it.oz]), it.yaw); const hw = it.w / 2, hd = it.d / 2, T = it.top, sd = it.sd, tr = it.tread, DECK = col('#9a7a55'), POST = col('#efe9dc'), GREEN = col('#2f6b4f'), CREAM = col('#f3efe4');   // Tano's raised terrace
+      m.box(0, (T - 0.4) / 2, 0, hw, (T + 0.4) / 2, hd, mul(col('#cfc6b4'), 0.9), 0, 1 | 2 | 4 | 8); m.box(0, T - 0.02, 0, hw + 0.03, 0.02, hd + 0.03, DECK, 0, 63 - 32);
+      for (let x = -hw + 0.15; x < hw; x += 0.15) m.box(x, T + 0.001, 0, 0.004, 0.002, hd, mul(DECK, 0.7), 0, 16);
+      const sx = sd * (hw - 0.75); for (let k = 1; k < 3; k++) m.box(sx, (k * T / 3 - 0.3) / 2, hd + (3 - k - 0.5) * tr, 0.7, (k * T / 3 + 0.3) / 2, tr / 2, mul(col('#cfc6b4'), 0.95 + 0.04 * k), 0, 63 - 32);
+      // the rail: posts and a top rail along the back, the outer end and the front (a gap for the steps)
+      const rail = (ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 1.1)); m.box((ax + bx) / 2, T + 0.92, (az + bz) / 2, Math.abs(bx - ax) / 2 + 0.03, 0.03, Math.abs(bz - az) / 2 + 0.03, POST);
+        m.box((ax + bx) / 2, T + 0.45, (az + bz) / 2, Math.abs(bx - ax) / 2 + 0.01, 0.015, Math.abs(bz - az) / 2 + 0.01, POST); for (let k = 0; k <= n; k++) m.box(ax + (bx - ax) * k / n, T + 0.46, az + (bz - az) * k / n, 0.03, 0.46, 0.03, POST, 0, 15); };
+      rail(-hw, -hd, hw, -hd); rail(sd * hw, -hd, sd * hw, hd); rail(-sd * hw, hd, sx - sd * 0.72, hd);
+      // the awning: four posts, a striped canvas falling toward the front
+      for (const [x, z] of [[-hw + 0.1, -hd + 0.1], [hw - 0.1, -hd + 0.1], [-hw + 0.1, hd - 0.1], [hw - 0.1, hd - 0.1]]) m.box(x, T + 1.2, z, 0.04, 1.2, 0.04, mul(GREEN, 0.8), 0, 15);
+      const ns = 10; for (let j = 0; j < ns; j++) { const xa = -hw - 0.15 + (2 * hw + 0.3) * j / ns, xb = -hw - 0.15 + (2 * hw + 0.3) * (j + 1) / ns, c = j % 2 ? CREAM : GREEN;
+        for (const sg of [1, -1]) {   // (both faces: it is seen from under it on the terrace and from above on the slope)
+          m.qf([xa, T + 2.55, -hd - 0.15], [xb, T + 2.55, -hd - 0.15], [xb, T + 2.3, hd + 0.2], [xa, T + 2.3, hd + 0.2], mul(c, sg > 0 ? 1 : 0.8), [0, sg, 0.1 * sg], false); m.qf([xa, T + 2.3, hd + 0.2], [xb, T + 2.3, hd + 0.2], [xb, T + 2.12, hd + 0.22], [xa, T + 2.12, hd + 0.22], mul(c, 0.9), [0, 0, sg], false); } }
+      break; }
     case 'plemon': { const h = it.h; m.cyl(0, -0.02, 0, 0.08, 0.05, h * 0.55, BARK, 6, false); m.cyl(0, -0.02, 0, 0.45, 0.45, 0.04, SOIL, 9);
       for (let k = 0; k < 16; k++) { const a = k * 2.399, r = 0.35 + 0.3 * ((k * 7) % 5) / 5, yy = h * 0.5 + 0.15 + 0.6 * ((k * 3) % 7) / 7; m.box(Math.cos(a) * r, yy, Math.sin(a) * r, 0.045, 0.05, 0.045, k % 5 ? col('#f2d33b') : col('#e7c22a'), a, 63); }
       break; }
@@ -537,15 +613,16 @@ export function createDressing(scene, D) {
   mats.props.onBeforeCompile = mats.small.onBeforeCompile = propsShader(U); mats.boats.onBeforeCompile = boatShader(U);
   mats.props.customProgramCacheKey = mats.small.customProgramCacheKey = () => 'dress-props'; mats.boats.customProgramCacheKey = () => 'dress-boats';
   for (const m of Object.values(mats)) applyLampLight(m);
-  const EXTRAS = { quay: {}, pave: {}, conc: {}, props: { aAnim: 4, aKind: 1 }, small: { aAnim: 4, aKind: 1 }, boats: { aBob: 4, aBobW: 1 } };
+  const EXTRAS = { quay: {}, pave: {}, conc: {}, props: { aAnim: 4, aKind: 1 }, small: { aAnim: 4, aKind: 1 }, boats: BOAT_EXTRAS };
   const UVS = { quay: quayT.s, pave: paveT.s, conc: concT.s, props: 0, small: 0, boats: 0 };
   // small things (bollards, chairs, tables, lanterns, pots, paint) go in a batch that casts no shadow
   const SMALL = new Set(['bollard', 'bollard30', 'chair', 'table', 'lantern', 'pot', 'potbig', 'sign']);
 
   // ---- builders per chunk ----
-  const chunks = new Map();
-  const chunkKey = (x, z) => Math.floor(x / DCHUNK) + ',' + Math.floor(z / DCHUNK);
-  const mb = (x, z, m) => { const k = chunkKey(x, z); if (!chunks.has(k)) { const [i, j] = k.split(',').map(Number); chunks.set(k, { i, j, cx: (i + 0.5) * DCHUNK, cz: (j + 0.5) * DCHUNK, mb: {}, plants: [] }); } const c = chunks.get(k); if (!c.mb[m]) c.mb[m] = new MB(EXTRAS[m], UVS[m]); return c.mb[m]; };
+  // a chunk's tag: '' (every day), an event ('m09': only on that mission's day) or '!' and an event (every day but that one)
+  const chunks = new Map(), evOn = {}, tagOf = (it) => (it.ev ? it.ev : it.off ? '!' + it.off : ''), shown = (tag) => !tag || (tag[0] === '!' ? !evOn[tag.slice(1)] : !!evOn[tag]);
+  const chunkKey = (x, z, tag = '') => (tag ? tag + '|' : '') + Math.floor(x / DCHUNK) + ',' + Math.floor(z / DCHUNK);
+  const mb = (x, z, m, tag = '') => { const k = chunkKey(x, z, tag); if (!chunks.has(k)) { const i = Math.floor(x / DCHUNK), j = Math.floor(z / DCHUNK); chunks.set(k, { i, j, tag, cx: (i + 0.5) * DCHUNK, cz: (j + 0.5) * DCHUNK, mb: {}, plants: [] }); } const c = chunks.get(k); if (!c.mb[m]) c.mb[m] = new MB(EXTRAS[m], UVS[m]); return c.mb[m]; };
   const QUAY = col('#a89a84'), COPE = col('#d8d0c0'), KERB = col('#b9b2a4'), PAVE = mul(col('#f4ece0'), 1.12), CONC = col('#bdb7ad'), STAIN = col('#4d4a3c'), WEED = col('#2c3428');
   const wallCols = (yTop) => [[yTop, QUAY], [0.5, QUAY], [0.3, mul(STAIN, 1.2)], [0.05, WEED], [-2.5, WEED]].filter(([y], i) => i === 0 || y < yTop);
   // a vertical masonry wall face from a to b (world xz), top heights ya and yb, down to the sea floor, with the
@@ -631,7 +708,7 @@ export function createDressing(scene, D) {
   for (const it of D.items) {
     if (it.t === 'pwall') { const q = mb(it.x, it.z, 'quay'); q.frame(it.x, it.y, it.z, it.yaw); const L = it.L / 2, w = it.w / 2, c0 = it.kind === 'garden' || it.kind === 'terrace' ? col('#d6c4a0') : QUAY;   // the places' walls: masonry with a cope
       q.box(0, (it.base + it.h) / 2, 0, L, (it.h - it.base) / 2, w, c0, 0, 1 | 2 | 4 | 8); q.box(0, it.h + 0.04, 0, L + 0.01, 0.04, w + 0.06, COPE, 0, 31); q.frame(); continue; }
-    const m = mb(it.x, it.z, SMALL.has(it.t) ? 'small' : 'props'); m.frame(it.x, it.y, it.z, it.yaw); setKind(m, 0);
+    const m = mb(it.x, it.z, SMALL.has(it.t) ? 'small' : 'props', tagOf(it)); m.frame(it.x, it.y, it.z, it.yaw); setKind(m, 0);
     const cc = CAFE[Math.floor(hash(Math.round(it.x / 12), Math.round(it.z / 12)) * CAFE.length)];
     switch (it.t) {
       case 'bollard': case 'bollard30': { const [h, w, b] = it.t === 'bollard' ? [b20h, b20w, b20b] : [b30h, b30w, b30b];
@@ -712,7 +789,7 @@ export function createDressing(scene, D) {
   // within BOAT_NEAR of the camera the fine hull (more sections, rubbing strake, cabin with windows and windscreen),
   // beyond it the coarse one; each boat is its own geometry in the boats batch, so the swap is per boat ----
   const buildBoat = boatGeometry;
-  const boatGeos = D.boats.map((bt) => ({ bt, hi: buildBoat(bt, true), lo: buildBoat(bt, false) }));
+  const boatGeos = D.boats.concat(D.evboats || []).map((bt) => ({ bt, hi: buildBoat(bt, true), lo: buildBoat(bt, false) }));   // (Valli's launch: on m09's day only)
 
   // ---- plants: leaf cards like js/render/flora.js, in one instanced mesh streamed by chunk ----
   for (const p of D.plants) { const k = chunkKey(p.x, p.z); if (!chunks.has(k)) mb(p.x, p.z, 'props'); chunks.get(k).plants.push(p); }
@@ -727,7 +804,7 @@ export function createDressing(scene, D) {
   let verts = 0;
   for (const name of Object.keys(mats)) {
     const list = [];
-    if (name === 'boats') { for (const b of boatGeos) { list.push([{ boat: b.bt, lod: 1, cx: b.bt.x, cz: b.bt.z }, b.hi]); list.push([{ boat: b.bt, lod: 0, cx: b.bt.x, cz: b.bt.z }, b.lo]); } }
+    if (name === 'boats') { for (const b of boatGeos) { const tag = tagOf(b.bt); list.push([{ boat: b.bt, lod: 1, cx: b.bt.x, cz: b.bt.z, tag }, b.hi]); list.push([{ boat: b.bt, lod: 0, cx: b.bt.x, cz: b.bt.z, tag }, b.lo]); } }
     else for (const c of chunks.values()) if (c.mb[name] && c.mb[name].I.length) list.push([c, c.mb[name].geometry()]);
     if (!list.length) continue;
     const nv = list.reduce((a, [, g]) => a + g.attributes.position.count, 0), ni = list.reduce((a, [, g]) => a + g.index.count, 0); verts += nv;
@@ -745,7 +822,7 @@ export function createDressing(scene, D) {
   const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
   const hl = new THREE.BufferGeometry(); hl.setAttribute('position', new THREE.Float32BufferAttribute(D.lights.flatMap((l) => [l.x, l.y, l.z]), 3)); hl.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(D.lights.length * 3), 3));
   const halos = new THREE.Points(hl, new THREE.PointsMaterial({ map: glowTex, vertexColors: true, size: 7, sizeAttenuation: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const lan = D.items.filter((i) => i.t === 'lantern'), lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lan.flatMap((l) => [l.x, l.y + 0.06, l.z]), 3));
+  const lan = D.items.filter((i) => i.t === 'lantern' && !i.ev), lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lan.flatMap((l) => [l.x, l.y + 0.06, l.z]), 3));
   const lanterns = new THREE.Points(lg, new THREE.PointsMaterial({ map: glowTex, color: new THREE.Color(1.0, 0.7, 0.35), size: 0.7, sizeAttenuation: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
   for (const p of [halos, lanterns]) { p.frustumCulled = false; p.layers.set(2); scene.add(p); }
   const lightCol = D.lights.map((l) => (l.color === 'G' ? [0.3, 1.0, 0.5] : [1.0, 0.25, 0.18]));
@@ -769,7 +846,7 @@ export function createDressing(scene, D) {
   const rebuildPlants = (ci, cj, px, pz) => {
     let n = 0;
     for (const c of chunks.values()) { if (Math.abs(c.i - ci) > PLANT_R || Math.abs(c.j - cj) > PLANT_R) continue;
-      for (const p of c.plants) { if (n >= CAP) break; if (Math.abs(p.x - px) > PLANT_D || Math.abs(p.z - pz) > PLANT_D) continue;
+      for (const p of c.plants) { if (n >= CAP) break; if (Math.abs(p.x - px) > PLANT_D || Math.abs(p.z - pz) > PLANT_D || (p.off && evOn[p.off])) continue;
         o3.position.set(p.x, p.y, p.z); o3.rotation.set(0, p.yaw, 0); o3.scale.set(p.w, p.h, p.d); o3.updateMatrix(); leaves.setMatrixAt(n, o3.matrix);
         const h = hash(p.x, p.z); if (p.t === 'boug') cTmp.copy(p.w < 0.4 ? GREENS[1] : BOUG[Math.floor(h * 4)]); else if (p.t === 'tree') cTmp.copy(OAK).multiplyScalar(0.85 + 0.3 * h); else if (p.t === 'lemon') cTmp.copy(LEMONG).multiplyScalar(0.85 + 0.3 * h); else cTmp.copy(h < 0.22 ? BLOOM[Math.floor(h * 13.6) % 3] : GREENS[Math.floor(h * 16) % 4]);
         leaves.setColorAt(n, cTmp); n++; } }
@@ -783,11 +860,11 @@ export function createDressing(scene, D) {
       // boats: the fine hull within BOAT_NEAR (a few metres of hysteresis), the coarse one out to the chunks' range
       if (batches.boats && Math.hypot(cx - boatCx, cz - boatCz) > 2) { boatCx = cx; boatCz = cz; const B = batches.boats;
         for (let k = 0; k < B.inst.length; k++) { const [c, id] = B.inst[k], d = Math.hypot(c.cx - cx, c.cz - cz), near = c.near = c.near ? d < BOAT_NEAR + 4 : d < BOAT_NEAR - 4, far = d < VIS_R + DCHUNK * 0.71;
-          B.bm.setVisibleAt(id, c.lod ? near : !near && far); } }
+          B.bm.setVisibleAt(id, shown(c.tag) && (c.lod ? near : !near && far)); } }
       if (Math.hypot(cx - lastCx, cz - lastCz) > 12) {
         lastCx = cx; lastCz = cz; shownChunks = 0;
-        for (let b = 0; b < batchList.length; b++) { const B = batchList[b]; for (let k = 0; k < B.inst.length; k++) { const c = B.inst[k][0]; B.bm.setVisibleAt(B.inst[k][1], Math.hypot(c.cx - cx, c.cz - cz) < VIS_R + DCHUNK * 0.71); } }
-        for (const c of chunks.values()) if (Math.hypot(c.cx - cx, c.cz - cz) < VIS_R + DCHUNK * 0.71) shownChunks++;
+        for (let b = 0; b < batchList.length; b++) { const B = batchList[b]; for (let k = 0; k < B.inst.length; k++) { const c = B.inst[k][0]; B.bm.setVisibleAt(B.inst[k][1], shown(c.tag) && Math.hypot(c.cx - cx, c.cz - cz) < VIS_R + DCHUNK * 0.71); } }
+        for (const c of chunks.values()) if (shown(c.tag) && Math.hypot(c.cx - cx, c.cz - cz) < VIS_R + DCHUNK * 0.71) shownChunks++;
       }
       const ci = Math.floor(cx / DCHUNK), cj = Math.floor(cz / DCHUNK), pk = Math.floor(cx / 32) * 65536 + Math.floor(cz / 32); if (pk !== lastPk) { lastPk = pk; rebuildPlants(ci, cj, cx, cz); }
       // parasols close as the dark comes; harbour lights run from dusk to dawn, flashing their characters
@@ -800,6 +877,8 @@ export function createDressing(scene, D) {
     },
     // the night-only glows stay in the scene until the shell has compiled their programs
     warmed() { warm = false; },
+    // a mission's day: its things shown (ev), what they stand over hidden (off); the chunks and plants re-shown at once
+    event(name, on) { if (!!evOn[name] === !!on) return; evOn[name] = !!on; lastCx = lastCz = boatCx = boatCz = Infinity; lastPk = null; },
     stats: () => ({ dressChunks: shownChunks, dressPlants: plantsShown, dressVerts: verts }),
   };
 }

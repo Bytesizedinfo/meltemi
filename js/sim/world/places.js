@@ -66,6 +66,21 @@ register({
   pl_shoal_r: C(12, 'm', 'meltemi_bible', 'ESTIMATE (design): radius of the Corricella shoal (rocks awash off the landing)', [8, 20]),
   pl_shoal_off: C(30, 'm', 'meltemi_bible', 'ESTIMATE (design): the shoal\'s middle this far off the landing', [20, 50]),
   pl_shoal_top: C(0.3, 'm', 'ya_gozzo', 'ESTIMATE: water over the shoal\'s top: less than the gozzo\'s draft (0.6-0.9 m) and the RHIB\'s, so a boat grounds on it', [0.1, 0.4]),
+  // missions 9 and 10
+  pl_stage_w: C(8, 'm', 'meltemi_bible', 'ESTIMATE (design): the Sagra stage along the promenade: ten finalists in a row about 0.75 m apart', [6, 12]),
+  pl_stage_d: C(4.5, 'm', 'meltemi_bible', 'ESTIMATE (design): the stage across the promenade', [3, 6]),
+  pl_stage_h: C(0.8, 'm', 'pl_dm236', 'ESTIMATE: a low event stage, five DM 236 risers of 16 cm up from the promenade', [0.48, 1.2]),
+  pl_backdrop_h: C(3.0, 'm', 'meltemi_bible', 'ESTIMATE (design): the painted backdrop above the stage floor', [2.2, 4]),
+  pl_backstage: C(2.2, 'm', 'meltemi_bible', 'ESTIMATE (design): the dressing space between the backdrop and the screen behind it', [1.5, 3]),
+  pl_chair_rows: C(4, '', 'meltemi_bible', 'ESTIMATE (design): rows of plain chairs in front of the stage (most of the square stands)', [2, 6]),
+  pl_chairs_row: C(10, '', 'meltemi_bible', 'ESTIMATE (design): chairs in a row, five either side of the aisle', [6, 14]),
+  pl_row_gap: C(0.9, 'm', 'dr_napoli_dehors', 'ESTIMATE: from one row of chairs to the next (a chair and a passage between rows)', [0.8, 1.1]),
+  pl_bulb_gap: C(0.5, 'm', 'meltemi_bible', 'ESTIMATE (design): bulbs on a festoon string', [0.3, 1.0]),
+  pl_launch_l: C(10, 'm', 'meltemi_bible', 'ESTIMATE (design): Valli\'s motor launch, longer than the harbour\'s gozzi (a 9-12 m cabin launch)', [8, 13]),
+  pl_launch_b: C(3.2, 'm', 'meltemi_bible', 'ESTIMATE (design): the launch\'s beam', [2.8, 4]),
+  pl_barrier: C(2.0, 'm', 'meltemi_bible', 'ESTIMATE (design): one section of the temporary steel barriers on the breakwater', [1.5, 2.5]),
+  pl_terr_w: C(5, 'm', 'dr_napoli_dehors', 'ESTIMATE: Tano\'s raised terrace along the promenade (a dehors beside the pavilion; the canone rules give no size)', [4, 7]),
+  pl_terr_d: C(4, 'm', 'dr_napoli_dehors', 'ESTIMATE: the terrace across the promenade', [3, 5]),
 });
 
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
@@ -76,9 +91,10 @@ export const PLACE_LABELS = {
   workshop: 'Float workshop', abbey: 'San Michele', corricella_wall: 'Corricella parapet', corricella_landing: 'Corricella landing', teresa_house: "Teresa's house",
   marta_balcony: "Signora Marta's balcony", lets: 'The lets', town_hall: 'Municipio', station: 'Carabinieri', aldo_house: "Aldo's lemon garden",
   assunta_house: "Nonna Assunta's", chiaia_beach: 'Chiaia beach', valli_villa: 'Villa on Poggio Chiaia', punta_est_cave: 'Punta Est cave', capo_faro: 'Capo Faro',
-  fishmonger: 'Pescheria',
+  fishmonger: 'Pescheria', sagra_stage: 'Sagra stage', sagra_backstage: 'Backstage', sagra_front: 'Sagra stage', valli_launch: "Valli's launch", bw_steps: 'Breakwater steps',
+  marisa_back: "Marisa's back step", tano_terrace: "Tano's terrace", teresa_kitchen: "Teresa's kitchen",
 };
-export const ROOM_LABELS = { archive: 'The archive', townhall_back: 'Town hall back room', cella3: 'Cella 3' };
+export const ROOM_LABELS = { archive: 'The archive', townhall_back: 'Town hall back room', cella3: 'Cella 3', teresa_kitchen: "Teresa's kitchen" };
 
 export function placeStory(isl, buildings, D, surfaceAt) {
   const inB = footprintIndex(buildings), places = {}, rooms = {};
@@ -149,8 +165,9 @@ export function placeStory(isl, buildings, D, surfaceAt) {
 
   // ================= Terra Alta =================
   // ---- Teresa's house: a door on a lane with room for her pots (no shop front), and the seamstress's sign ----
+  let teresaDoor = null;
   { const d = doors('teresa_house', { maxD: 32, ok: (b) => !b.shops && b.floors >= 2, minEx: 0.45 })[0];
-    if (d) { const yaw = d.yaw, b = d.b;
+    if (d) { const yaw = d.yaw, b = d.b; teresaDoor = d;
       clearBox(d.x + d.nx * 1.2, d.z + d.nz * 1.2, yaw, 1.6, 1.2);
       facadeItem('pdoor', d, 0, { w: pv('pl_door_w')[0] + 0.15, h: 2.3, style: 'house', b: b.id });
       for (const [o, big] of [[-0.95, true], [0.95, true], [1.4, false]]) { const p = at(d, 0.22, o), [dd, hh] = big ? [pv('pot_sizes')[2], pv('pot_sizes')[3]] : [pv('pot_sizes')[0], pv('pot_sizes')[1]], gy = surf(p.x, p.z);
@@ -481,6 +498,112 @@ export function placeStory(isl, buildings, D, surfaceAt) {
     for (let k = 0; k < 7; k++) { const a = k * 2.399 + 0.6, rr = R * (k ? 0.25 + 0.5 * ((k * 5) % 7) / 7 : 0), x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
       item('prock', x, r2(Math.min(-0.5, H(x, z))), z, r3(a), { s: r2(1.1 + 0.9 * ((k * 3) % 5) / 5), top: r2(0.15 + 0.5 * ((k * 2) % 5) / 5) }); } }
 
+  // ================= missions 9 and 10 =================
+  D.floors = D.floors || []; D.evboats = D.evboats || [];
+  // a place that is not one of FEATURES (a stage, a launch, a room, a terrace): where a beat's cast wait (defs.js `at`)
+  const putX = (id, kind, zone, pos, yaw, stand, extra = {}) => { places[id] = { id, kind, label: PLACE_LABELS[id] || id, zone, built: true, ...spot(pos, yaw), yaw: r3(yaw), stand, ...extra }; return places[id]; };
+  // a raised floor (a stage and its treads, a terrace, a step, quay steps, a boat's cockpit): stood on (surfaceAt),
+  // walked on (js/phys/dressing.js: a box under it); ev: only on that mission's day
+  const floor = (p, yaw, hx, hz, y, ev) => { const o = { x: r2(p.x), z: r2(p.z), yaw: r3(yaw), hx: r2(hx), hz: r2(hz), y: r2(y) }; if (ev) o.ev = ev; D.floors.push(o); return o; };
+  const turn = (x0, z0, yaw) => { const c = Math.cos(yaw), s = Math.sin(yaw); return (lx, lz) => ({ x: x0 + lx * c + lz * s, z: z0 - lx * s + lz * c }); };
+  const EV9 = 'm09', riser = 0.16, tread = r2((pv('stair_blondel')[0] + pv('stair_blondel')[1]) / 2 - 2 * riser);
+  // ---- the Sagra night (m09): a low stage on the promenade by the harbour piazza with its back to the water (a painted
+  // backdrop, the dressing space behind it closed by a screen), a flight of steps at its end, rows of plain chairs in
+  // front, strings of bulbs from the walk's lamps to the backdrop. All of it carries ev 'm09' (drawn, collided and stood
+  // on only on mission 9's day); a quay tree or pot it stands over carries off 'm09' (gone that day). The walkers'
+  // obstacles over it stay every day (js/sim/peds keeps one list) ----
+  { const f = FEATURES.piazza_marina, p0 = promAt(f.x, f.z), Sw = pv('pl_stage_w'), Sd = pv('pl_stage_d'), Sh = pv('pl_stage_h'), Bk = pv('pl_backstage'), nR = pv('pl_chair_rows'), gap = pv('pl_row_gap');
+    const nStep = Math.round(Sh / riser), run = (nStep - 1) * tread, eBack = p0.E - 1.6, eDrop = eBack - Bk, eFront = eDrop - Sd, eRow0 = eFront - 1.4, eRowN = eRow0 - (nR - 1) * gap;
+    const HIDE = new Set(['tree', 'pot', 'potbig']), yaw = Math.atan2(-p0.ux, -p0.uz);   // local +z toward the kerb (the audience), +x along the promenade
+    const inRect = (x, z, t, m) => { const dx = x - p0.kx, dz = z - p0.kz, e = dx * p0.ux + dz * p0.uz, a = dx * p0.tx + dz * p0.tz - t; return e >= eRowN - 0.8 - m && e <= eBack + 0.3 + m && a >= -Sw / 2 - 0.8 - m && a <= Sw / 2 + run + 0.8 + m; };
+    const blocked = (t) => D.items.some((it) => !HIDE.has(it.t) && inRect(it.x, it.z, t, it.t.startsWith('p') ? 3 : RAD[it.t] ?? 0.3)) || D.lamps.some((l) => inRect(l.x, l.z, t, 0.3)) || D.bays.some((b) => inRect(b.x, b.z, t, 0.5))
+      || Object.values(places).some((p) => inRect(p.stand.x, p.stand.z, t, 1));
+    let t = null; for (let k = 0; k <= 40 && t === null; k++) { const c = (k % 2 ? 1 : -1) * Math.ceil(k / 2); if (eRowN > WALK + 0.8 && !blocked(c)) t = c; }
+    if (t !== null) {
+      const C = promPt(p0, (eFront + eDrop) / 2, t), W = turn(C.x, C.z, yaw), g = surf(C.x, C.z), front = W(0, Sd / 2), yTop = Math.max(surf(front.x, front.z), g) + Sh;
+      for (const it of D.items) if (HIDE.has(it.t) && inRect(it.x, it.z, t, 0.6)) { it.off = EV9; if (it.t === 'tree') for (const p of D.plants) if (p.t === 'tree' && Math.hypot(p.x - it.x, p.z - it.z) < 2.6) p.off = EV9; }
+      const top = r2(yTop - g), backH = pv('pl_backdrop_h');
+      item('pstage', C.x, g, C.z, yaw, { ev: EV9, w: Sw, d: Sd, top, bk: Bk, n: nStep, tread, sw: 1.2, bh: backH,
+        col: [[r2(Sw / 2), r2((top + backH) / 2), 0.06, 0, r2((top + backH) / 2), r2(-Sd / 2 - 0.06)], [r2(Sw / 2 + 0.5), 1.1, 0.04, 0, 1.1, r2(-Sd / 2 - Bk)]] });
+      floor(C, yaw, Sw / 2, Sd / 2, yTop, EV9);
+      for (let k = 1; k < nStep; k++) { const x0 = Sw / 2 + (nStep - 1 - k) * tread; floor(W(x0 + tread / 2, Sd / 2 - 0.8), yaw, tread / 2, 0.6, yTop - Sh + k * riser, EV9); }
+      box(W(run / 2, -Bk / 2).x, W(run / 2, -Bk / 2).z, (Sw + run) / 2 + 0.1, (Sd + Bk) / 2 + 0.1, yaw); D.obstacles[D.obstacles.length - 1].ev = EV9;
+      // the chairs: rows across the promenade's walk side, two blocks either side of an aisle, facing the stage
+      const lzC = Sd / 2 + 1.4 + (nR - 1) * gap / 2, Q = W(0, lzC);
+      item('pchairs', Q.x, surf(Q.x, Q.z), Q.z, yaw, { ev: EV9, rows: nR, per: pv('pl_chairs_row'), gap });
+      box(Q.x, Q.z, pv('pl_chairs_row') * 0.29 + 0.9, (nR - 1) * gap / 2 + 0.4, yaw); D.obstacles[D.obstacles.length - 1].ev = EV9;
+      // bulbs: from the two walk lamps nearest the stage to the backdrop's top corners, and between the two lamps
+      const lamps = D.lamps.filter((l) => l.kind === 'promenade').map((l) => ({ l, d: Math.hypot(l.x - C.x, l.z - C.z) })).filter((o) => o.d < 28).sort((a, b) => a.d - b.d).slice(0, 2).map((o) => o.l);
+      const corner = (sx) => { const p = W(sx * Sw / 2, -Sd / 2 + 0.05); return [p.x, yTop + backH - 0.1, p.z]; }, head = (l) => [l.x, l.y + l.h - 0.12, l.z];
+      const string = (a, b) => { const mx = (a[0] + b[0]) / 2, mz = (a[2] + b[2]) / 2, L = Math.hypot(b[0] - a[0], b[2] - a[2]); item('pfestoon', mx, surf(mx, mz), mz, 0, { ev: EV9, a: a.map(r2), b: b.map(r2), sag: r2(0.25 + 0.03 * L), gap: pv('pl_bulb_gap') }); };
+      for (const l of lamps) for (const sx of [-1, 1]) string(head(l), corner(sx));
+      if (lamps.length === 2) string(head(lamps[0]), head(lamps[1]));
+      string(corner(-1), corner(1));
+      const sp = W(0, Sd / 2 - 0.9), bs = W(-Sw / 2 + 1.0, -Sd / 2 - Bk / 2), fr = W(0.9, Sd / 2 + 0.7);
+      putX('sagra_stage', 'stage', f.zone, sp, yaw, { x: r2(sp.x), y: r2(yTop), z: r2(sp.z), yaw: r3(yaw) }, { ev: EV9, stage: { x: r2(C.x), z: r2(C.z), yaw: r3(yaw), w: Sw, d: Sd, y: r2(yTop) } });
+      putX('sagra_backstage', 'stage', f.zone, bs, yaw + Math.PI / 2, spot(bs, yaw + Math.PI / 2), { ev: EV9 });
+      putX('sagra_front', 'stage', f.zone, fr, yaw + Math.PI, spot(fr, yaw + Math.PI), { ev: EV9 }); } }
+  // ---- Valli's launch (m09): a white motor launch with a lit cabin alongside the breakwater's inner face, moored
+  // fore and aft to the cap, where the water is deep and no boat lies (D.evboats: drawn and collided with the boats on
+  // mission 9's day only); its cockpit is a floor the signing's cast stand on. Temporary barriers along the cap's inner
+  // edge keep the breakwater "private" (and the fight on it); quay steps down the inner face a few metres short of the
+  // fight (always there: a thrown man climbs out by them) ----
+  { const B = D.bw, [p, q] = B.pts, L = Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) / L, uz = (q[1] - p[1]) / L, f = FEATURES.breakwater;
+    const Ll = pv('pl_launch_l'), Bl = pv('pl_launch_b'), hc = B.capW / 2, c = -hc - 0.7 - Bl / 2, at2 = (a, cc) => ({ x: p[0] + ux * a + B.sx * cc, z: p[1] + uz * a + B.sz * cc });
+    const a0 = (f.x - p[0]) * ux + (f.z - p[1]) * uz; let best = null;
+    for (let k = 0; k <= 40 && !best; k++) { const a = a0 + 6 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 2; if (a < 30 || a > L - Ll - 6) continue; const P = at2(a, c);
+      const deep = [-Ll / 2, 0, Ll / 2].every((s) => [-Bl / 2, Bl / 2].every((w) => isl.height(P.x + ux * s + B.sx * w, P.z + uz * s + B.sz * w) < -1.5));
+      if (deep && !D.boats.some((b) => Math.hypot(b.x - P.x, b.z - P.z) < Ll / 2 + b.L / 2 + 1.5)) best = { a, P }; }
+    if (best) { const { a, P } = best, yaw = Math.atan2(-uz, ux), fa = Math.atan2(ux, uz), fs = Math.atan2(B.sx, B.sz);   // bow toward the head (an item frame with +x along the cap, +z into the harbour); a person facing the head, the sea
+      const bollard = (s) => { const w = at2(a + s, -hc + 0.25); return [r2(w.x), r2(B.capY + 0.05), r2(w.z)]; }, cleat = (s) => { const w = at2(a + s, c + Bl / 2 - 0.2); return [r2(w.x), 0.85, r2(w.z)]; };
+      D.evboats.push({ ev: EV9, kind: 'cabin', L: Ll, B: Bl, hull: '#f4f2ec', accent: '#1d3557', ph: 1.7, x: r2(P.x), z: r2(P.z), yaw: r3(yaw), lit: true, lines: [[...cleat(-Ll * 0.4), ...bollard(-Ll * 0.45)], [...cleat(Ll * 0.3), ...bollard(Ll * 0.38)]] });
+      const ck = at2(a - Ll * 0.25, c); floor(ck, yaw, Ll * 0.17, Bl * 0.3, 0.12, EV9);
+      const st = at2(a - Ll * 0.25, c - 0.2), bw = at2(a - Ll * 0.25, -hc + 0.6);
+      putX('valli_launch', 'boat', f.zone, bw, fs + Math.PI, { x: r2(st.x), y: 0.12, z: r2(st.z), yaw: r3(fs) }, { ev: EV9, boat: { x: r2(P.x), z: r2(P.z), yaw: r3(yaw), L: Ll, B: Bl } });
+      // barriers along the inner edge from the steps' gap to the launch's bow (sections of pl_barrier, a gap for the steps)
+      const aS = a - Ll / 2 - 12, sW = 1.0, nS = Math.round(B.capY / 0.2), sTr = 0.3;
+      for (let s = aS - 14; s < a + Ll / 2; s += pv('pl_barrier')) { if (s > aS - sTr * nS - 1.2 && s < aS + 0.8) continue; const w = at2(s + pv('pl_barrier') / 2, -hc + 0.3); item('pbarrier', w.x, B.capY, w.z, yaw, { ev: EV9, L: pv('pl_barrier'), col: [[r2(pv('pl_barrier') / 2), 0.55, 0.05, 0, 0.55, 0]] }); }
+      // the quay steps: a flight along the wall, its head at the cap (aS), down toward the root into the water
+      const head = at2(aS - sTr / 2, -hc - sW / 2); item('pseastep', head.x, B.capY, head.z, yaw, { n: nS, tread: sTr, riser: r2(B.capY / nS), w: sW });   // (at the top tread)
+      for (let k = 1; k <= nS; k++) floor(at2(aS - (k - 0.5) * sTr, -hc - sW / 2), yaw, sTr / 2, sW / 2, B.capY - (k - 1) * B.capY / nS);   // (the top one a landing level with the cap)
+      const top = at2(aS + 0.8, -hc + 1.0), bot = at2(aS - (nS - 0.5) * sTr, -hc - sW / 2);
+      putX('bw_steps', 'steps', f.zone, top, fa, { x: r2(top.x), y: B.capY, z: r2(top.z), yaw: r3(fa) }, { bottom: { x: r2(bot.x), y: r2(B.capY / nS), z: r2(bot.z) }, cap: { a: r2(aS), ux: r3(ux), uz: r3(uz), sx: B.sx, sz: B.sz, hc } }); } }
+  // ---- the back step of Marisa's bar (m09_marisa_kiss): a door in the pavilion's back wall, a step, crates ----
+  { const it = D.items.find((i) => i.t === 'pbar' && i.theme === 'marisa');
+    if (it) { const W = turn(it.x, it.z, it.yaw), u = it.w / 2 - 0.9, p = W(u, -it.d / 2 - 0.01), g = surf(p.x, p.z), yaw = it.yaw + Math.PI;
+      item('pbackstep', p.x, g, p.z, yaw, { col: [[0.32, 0.42, 0.25, -0.95, 0.42, 0.3]] }); box(W(u + 0.95, -it.d / 2 - 0.3).x, W(u + 0.95, -it.d / 2 - 0.3).z, 0.35, 0.3, yaw);
+      floor(W(u, -it.d / 2 - 0.22), yaw, 0.55, 0.19, g + 0.16);
+      const st = W(u, -it.d / 2 - 0.2), pos = W(u, -it.d / 2 - 1.6);
+      putX('marisa_back', 'door', FEATURES.marisa_bar.zone, pos, yaw, { x: r2(st.x), y: r2(g + 0.16), z: r2(st.z), yaw: r3(yaw) }); } }
+  // ---- Tano's terrace (m10): a raised deck at the bar's far end from the piazza (its end table set moved off), three
+  // DM 236 risers up from the walk side, a rail round it, an awning on posts, two tables ----
+  { const it = D.items.find((i) => i.t === 'pbar' && i.theme === 'tano');
+    if (it) { const Tw = pv('pl_terr_w'), Td = pv('pl_terr_d'), Th = 3 * riser, sd = -1, cx = sd * (it.w / 2 + 0.25 + Tw / 2), Wb = turn(it.x, it.z, it.yaw), C = Wb(cx, -0.4), g = surf(C.x, C.z), yTop = g + Th, yaw = it.yaw, W = turn(C.x, C.z, yaw);
+      const drop = Wb(sd * (it.w / 2 + 1.3), it.d / 2 + 0.2);   // (the end set of table, lantern and chairs the bar laid there)
+      D.items = D.items.filter((o) => !(['table', 'chair', 'lantern'].includes(o.t) && Math.hypot(o.x - drop.x, o.z - drop.z) < 1.3));
+      D.obstacles = D.obstacles.filter((o) => !(o.r && Math.hypot(o.x - drop.x, o.z - drop.z) < 0.5)); D.seats = D.seats.filter((s) => Math.hypot(s.x - drop.x, s.z - drop.z) > 1.3);
+      clearBox(C.x, C.z, yaw, Tw / 2 + 0.2, Td / 2 + 1.0);
+      const o = W(0, -Td / 2 - 0.06), go = surf(o.x, o.z), oz = r2(Td / 2 + 0.06), T = r2(yTop - go);   // (the item stands just behind its back rail, off its own floor)
+      item('pterrace', o.x, go, o.z, yaw, { w: Tw, d: Td, top: T, oz, tread, sd, col: [[r2(Tw / 2), 0.55, 0.03, 0, r2(T + 0.55), r2(oz - Td / 2)], [0.03, 0.55, r2(Td / 2), r2(sd * Tw / 2), r2(T + 0.55), oz], [r2(Tw / 2 - 0.75), 0.55, 0.03, r2(-sd * 0.75), r2(T + 0.55), r2(oz + Td / 2)]] });
+      floor(C, yaw, Tw / 2, Td / 2, yTop); for (let k = 1; k < 3; k++) floor(W(sd * (Tw / 2 - 0.75), Td / 2 + (3 - k - 0.5) * tread), yaw, 0.7, tread / 2, g + k * riser);
+      box(C.x, C.z, Tw / 2 + 0.1, Td / 2 + 0.1, yaw);
+      const [tabH] = pv('table_size');
+      for (const [lx, lz] of [[-sd * 0.9, -0.5], [sd * 1.1, -0.3]]) { const q = W(lx, lz); item('table', q.x, yTop, q.z, yaw); item('lantern', q.x, yTop + tabH, q.z, 0);
+        for (const k of [0, 1]) { const a = yaw + Math.PI / 2 + k * Math.PI, ch = { x: q.x + Math.sin(a) * 0.62, z: q.z + Math.cos(a) * 0.62 }; item('chair', ch.x, yTop, ch.z, a + Math.PI); } }
+      const st = W(0, 0.55);
+      putX('tano_terrace', 'terrace', FEATURES.tano_bar.zone, W(sd * (Tw / 2 - 0.75), Td / 2 + 1.4), yaw, { x: r2(st.x), y: r2(yTop), z: r2(st.z), yaw: r3(yaw + Math.PI) }); } }
+  // ---- Teresa's kitchen (m10_offer_lena): the front room behind her door, at the street's floor; the table, the stove
+  // against the back wall, her sewing machine at the window, a dresser; walking into her door goes in ----
+  if (teresaDoor && places.teresa_house) { const d = teresaDoor, b = d.b, F = frame(b), rw = Math.min(4.4, b.w - 1.0), rd = Math.min(3.8, b.d - 1.2), h = pv('pl_room_h')[0];
+    const u0 = Math.max(-b.w / 2 + 0.35 + rw / 2, Math.min(b.w / 2 - 0.35 - rw / 2, d.bay.u)), v0 = b.d / 2 - 0.35 - rd / 2, ctr = F.W(u0, v0), doorU = Math.max(-rw / 2 + 0.7, Math.min(rw / 2 - 0.7, d.bay.u - u0));
+    const wb = bays(b).filter((q) => Math.abs(q.u - d.bay.u) > 1.2 && Math.abs(q.u - u0) < rw / 2 - 0.6).sort((p2, q2) => Math.abs(p2.u - u0) - Math.abs(q2.u - u0))[0], winU = wb ? r2(wb.u - u0) : r2(doorU > 0 ? -rw / 4 : rw / 4);
+    const ent = { x: r2(d.x), y: r2(d.g), z: r2(d.z), yaw: r3(d.yaw), w: r2(pv('pl_door_w')[0] + 0.15), room: 'teresa_kitchen', out: spot(at(d, 1.0), d.yaw) };
+    places.teresa_house.entries = [ent];
+    rooms.teresa_kitchen = { id: 'teresa_kitchen', place: 'teresa_house', label: ROOM_LABELS.teresa_kitchen, x: r2(ctr.x), y: r2(b.floor0), z: r2(ctr.z), yaw: r3(b.yaw), w: r2(rw), d: r2(rd), h, b: b.id,
+      doors: [{ x: r2(doorU), z: r2(rd / 2), w: 0.9, entry: 0 }], win: [{ wall: 'n', at: winU, w: 1.0, y0: 1.0, y1: 2.2 }], kit: kitKitchen(rw, rd, h, winU, doorU) };
+    const R0 = rooms.teresa_kitchen, Wk = turn(R0.x, R0.z, R0.yaw), sp = Wk(-0.6 * (doorU > 0 ? -1 : 1) * Math.sign(winU - doorU || 1), 0.85);
+    places.teresa_kitchen = { id: 'teresa_kitchen', kind: 'room', label: ROOM_LABELS.teresa_kitchen, zone: places.teresa_house.zone, built: true, x: r2(ctr.x), y: r2(b.floor0), z: r2(ctr.z), yaw: r3(b.yaw + Math.PI), stand: { x: r2(sp.x), y: r2(b.floor0), z: r2(sp.z), yaw: r3(b.yaw + Math.PI) }, room: 'teresa_kitchen' }; }
+
   // ================= every other feature: the nearest free ground (land or a deck, outside the buildings) =================
   for (const [id, f] of Object.entries(FEATURES)) {
     if (places[id]) continue;
@@ -516,6 +639,19 @@ function kitArchive(w, d, h, winU, doorU) {
   k.push({ k: 'chair', x: dx - 0.1, y: 0, z: hd - 1.2, yaw: 0.25, w: 0.45, h: 0.9, d: 0.45 });
   k.push({ k: 'crate', x: cx, y: 0, z: hd - 0.45, yaw: 0.2, w: 0.55, h: 0.35, d: 0.4, var: 'box', col: true }, { k: 'crate', x: cx + 0.04, y: 0.35, z: hd - 0.47, yaw: -0.1, w: 0.5, h: 0.3, d: 0.38, var: 'box' });
   k.push({ k: 'lamp', x: 0, y: h - 0.6, z: 0.6, yaw: 0, w: 0.4, h: 0.6, d: 0.4, var: 'pendant' });
+  return k.map(round);
+}
+// Teresa's kitchen: the table in the middle with three chairs, the stove and a dresser against the back wall, her sewing
+// machine on its table against the side wall by the window, the pendant over the table
+function kitKitchen(w, d, h, winU, doorU) {
+  const k = [], hw = w / 2, hd = d / 2, sg = winU >= doorU ? 1 : -1, side = doorU > 0 ? -1 : 1;
+  k.push({ k: 'table', x: -side * 0.2, y: 0, z: -0.25, yaw: 0, w: 1.2, h: 0.76, d: 0.8, col: true });
+  for (const [x, z, yaw] of [[-side * 0.2 - 0.85, -0.25, Math.PI / 2], [-side * 0.2 + 0.85, -0.25, -Math.PI / 2], [-side * 0.2, -0.95, 0]]) k.push({ k: 'chair', x, y: 0, z, yaw, w: 0.44, h: 0.9, d: 0.44 });
+  k.push({ k: 'stove', x: side * (hw - 0.75), y: 0, z: -hd + 0.33, yaw: 0, w: 0.75, h: 0.88, d: 0.62, col: true });
+  k.push({ k: 'cabinet', x: -side * (hw - 0.7), y: 0, z: -hd + 0.27, yaw: 0, w: 1.1, h: 1.9, d: 0.45, var: 'dresser', col: true });
+  k.push({ k: 'sewing', x: sg * (hw - 0.27), y: 0, z: hd - 0.95, yaw: -sg * Math.PI / 2, w: 0.9, h: 0.74, d: 0.5, col: true });   // against the side wall by the window
+  k.push({ k: 'chair', x: sg * (hw - 0.85), y: 0, z: hd - 0.95, yaw: sg * Math.PI / 2, w: 0.44, h: 0.9, d: 0.44 });
+  k.push({ k: 'lamp', x: -side * 0.2, y: h - 0.7, z: -0.25, yaw: 0, w: 0.4, h: 0.7, d: 0.4, var: 'pendant' });
   return k.map(round);
 }
 function kitBackRoom(w, d, h, win) {
