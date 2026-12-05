@@ -212,6 +212,21 @@ During the boat chase of mission 7 (`?piecedemo=boat_chase&plan=auto`, `tools/cp
 
 Look comparison (`docs/look/*-p5b.webp`): no change from the last push in any of the four views; still behind the mockup on the items the plan lists.
 
+## Push check after missions 9 to 12 (2026-12-05)
+
+Against the last pushed commit (689a0f1, served from a second checkout on port 8953), `tools/rotate.py 4 30`, medians, main thread p50 / p95, GPU p50, simulation p50, in ms (processor load checked first: about 28 %):
+
+| View | now | pushed |
+|---|---|---|
+| harbour | 8.7 / 13.5, GPU 24.3, sim 2.8 | 8.5 / 14.2, GPU 24.1, sim 2.6 |
+| night | 7.1 / 27.7, GPU 26.3, sim 2.3 | 6.8 / 18.8, GPU 25.3, sim 2.2 |
+
+Level in both views (the night p95 moved with one slow run of four). Draw calls at the harbour read 127 or 152 now and 134 pushed; at night 80 or 108 in both.
+
+Set pieces while they run (`tools/cpuprof.py`, 120 s): the storm crossing of mission 11 costs the set-piece system 0.22 ms a frame, 175 draw calls on the promenade in the gale (spray 1, the notice 1); the fire in Cella 3 is 2 draw calls; the Sagra night's dressing adds none (it is in the dressing's batches), the parade about 10 while it stands.
+
+Look comparison (`docs/look/*-p5c.webp`): no change from the last push in any of the four views; still behind the mockup on the items the plan lists.
+
 ## Next levers
 
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.
