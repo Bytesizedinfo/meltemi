@@ -5,14 +5,24 @@
 // street chip leads with its name (in a room, the room's); the current mission's places are marked on the minimap.
 // Reads: ctx.lead(), ctx.leads, ctx.active, ctx.carNear, ctx.driverOf (systems/leads.js), ctx.cars, ctx.clock, ctx.hud, ctx.weather,
 //   ctx.rideNear, ctx.seaZone (systems/rides.js, optional; lead.ride is the scooter or boat a lead rides), ctx.places
-//   (systems/dressing.js), ctx.interior and ctx.interiors (systems/interiors.js), ctx.story.mission() (the pending beats' places).
+//   (systems/dressing.js), ctx.interior and ctx.interiors (systems/interiors.js), ctx.story.mission() (the pending beats' places);
+//   for the key hints: ctx.fight.active(), ctx.cam.look (the mouse is captured), ctx.looks.owned(lead), and the open panels
+//   (ctx.phone.isOpen(), ctx.shops.panel(), ctx.property.panel()). All optional.
 import * as THREE from 'three';
 import { createMinimap } from '../../ui/minimap.js';
 
 const fmtClock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
-const KEYS = { scooter: '<b>W</b> throttle &nbsp; <b>S</b> brake &nbsp; <b>A D</b> lean &nbsp; <b>E</b> get off &nbsp; <b>Tab</b> switch', boat: '<b>W</b> ahead &nbsp; <b>S</b> astern &nbsp; <b>A D</b> helm &nbsp; <b>E</b> step ashore at a landing &nbsp; <b>Tab</b> switch', car: '<b>W A S D</b> drive &nbsp; <b>Space</b> handbrake &nbsp; <b>E</b> get out &nbsp; <b>Tab</b> switch &nbsp; <b>R</b> back to the road', foot: '<b>W A S D</b> walk &nbsp; <b>Shift</b> run &nbsp; <b>E</b> get in &nbsp; <b>Tab</b> switch &nbsp; <b>click</b> look around, then punch &nbsp; <b>J</b> punch &nbsp; <b>K</b> heavy &nbsp; <b>Q</b> block &nbsp; <b>Space</b> dodge &nbsp; <b>F</b> shove &nbsp; <b>T</b> talk &nbsp; <b>P</b> phone',
+// the key hints name only what applies now: Tab stands on the lead's chip, E on the prompt it belongs to, and a panel
+// (phone, shop counter, home) carries its own line; on foot the fight's keys show while a fight is on
+const K = (k, what) => `<b>${k}</b> ${what}`, LINE = (...a) => a.filter(Boolean).join(' &nbsp; ');
+const KEYS = {
+  scooter: LINE(K('W', 'throttle'), K('S', 'brake'), K('A D', 'lean'), K('E', 'get off')),
+  boat: LINE(K('W', 'ahead'), K('S', 'astern'), K('A D', 'helm'), K('E', 'step ashore at a landing')),
+  car: LINE(K('W A S D', 'drive'), K('Space', 'handbrake'), K('E', 'get out'), K('R', 'back to the road')),
+  fight: LINE(K('J', 'or <b>click</b> punch'), K('K', 'heavy'), K('Q', 'block'), K('Space', 'dodge'), K('F', 'shove')),
   talk: '<b>1</b>-<b>4</b> choose &nbsp; <b>Enter</b> skip the line',
-  phone: '<b>W S</b> choose &nbsp; <b>E</b> open &nbsp; <b>A D</b> tabs &nbsp; <b>1</b>-<b>4</b> reply &nbsp; <b>P</b> close the phone' };
+};
+const footKeys = (look, worn) => LINE(K('W A S D', 'walk'), K('Shift', 'run'), look ? '' : K('click', 'look around'), K('J', 'punch'), K('T', 'talk'), worn ? K('C', 'hat and glasses') : '', K('P', 'phone'));
 
 const STREET_REACH = 25;   // m from the street's edge: ESTIMATE, the chip's reach (not measured)
 const PLACE_REACH = 16;    // m from a story place where the chip names it: ESTIMATE (not measured)
@@ -42,7 +52,9 @@ export function create(ctx) {
   const wxEl = document.createElement('span'); let wxKind = '';
   wxEl.style.cssText = 'display:inline-block;width:17px;height:17px;margin-right:7px;vertical-align:-1px;color:var(--mute)';
   if (hud.clock && hud.clock.parentElement) hud.clock.parentElement.insertBefore(wxEl, hud.clock);
-  let hudMode = null;
+  let hudMode = null, hudHint = 0, wornTick = 0, wornLead = -1, wornHas = false;
+  // does the played lead own a hat or glasses (C cycles them)? Asked once in ten HUD draws: the answer is a copied list
+  const ownsWorn = () => { if (wornLead !== ctx.active || wornTick++ % 10 === 0) { wornLead = ctx.active; wornHas = !!(ctx.looks && ctx.looks.owned && ctx.looks.owned(ctx.active).length); } return wornHas; };
   // the current mission's places as minimap markers (the beats the played lead can do; the mission waypoint they replace)
   const placeMarks = [], marks = [], LEAD_ID = ['lena', 'nico'];
   function missionMarks() {
@@ -54,8 +66,12 @@ export function create(ctx) {
   }
   return {
     hud() {
-      const L = ctx.lead(), C = L.car, R = L.ride, mode = ctx.phone && ctx.phone.isOpen() ? 'phone' : ctx.dialogue && ctx.dialogue.busy() ? 'talk' : C ? 'car' : R ? R.kind : 'foot', other = leads[1 - ctx.active].name;
-      if (mode !== hudMode) { hudMode = mode; hud.keys.innerHTML = KEYS[mode]; hud.speedBox.hidden = mode === 'foot' || mode === 'talk' || mode === 'phone'; const unit = hud.speed.nextElementSibling; if (unit) unit.textContent = mode === 'boat' ? 'kn' : 'km/h'; if (hud.gear.parentElement) hud.gear.parentElement.hidden = mode === 'scooter'; }
+      const L = ctx.lead(), C = L.car, R = L.ride, panel = (ctx.phone && ctx.phone.isOpen()) || (ctx.shops && ctx.shops.panel && ctx.shops.panel()) || (ctx.property && ctx.property.panel && ctx.property.panel()),
+        mode = panel ? 'phone' : ctx.dialogue && ctx.dialogue.busy() ? 'talk' : C ? 'car' : R ? R.kind : ctx.fight && ctx.fight.active && ctx.fight.active() ? 'fight' : 'foot', other = leads[1 - ctx.active].name,
+        look = !!(ctx.cam && ctx.cam.look), worn = mode === 'foot' && ownsWorn(),
+        hint = mode === 'foot' ? (look ? 2 : 0) + (worn ? 1 : 0) : 0;
+      if (mode !== hudMode || hint !== hudHint) { hudMode = mode; hudHint = hint; hud.keys.hidden = mode === 'phone'; if (mode !== 'phone') hud.keys.innerHTML = mode === 'foot' ? footKeys(look, worn) : KEYS[mode];
+        hud.speedBox.hidden = mode === 'foot' || mode === 'fight' || mode === 'talk' || mode === 'phone'; const unit = hud.speed.nextElementSibling; if (unit) unit.textContent = mode === 'boat' ? 'kn' : 'km/h'; if (hud.gear.parentElement) hud.gear.parentElement.hidden = mode === 'scooter'; }
       hud.lead.innerHTML = `<span class="av">${L.name[0]}</span><div><b>${L.name}</b><small>Tab: switch to ${other}</small></div>`;
       hud.clock.textContent = fmtClock(ctx.clock);
       if (ctx.weather) { const k = wxKindOf(ctx.weather, ctx.env ? ctx.env.night : 0); if (k !== wxKind) { wxKind = k; wxEl.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${WX_GLYPH[k]}</svg>`; } }
