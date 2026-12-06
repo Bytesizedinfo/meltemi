@@ -281,7 +281,51 @@ Earlier rotations the same evening are not used: the laptop slept in one (its ba
 
 Look comparison (`docs/look/*-p7a.webp`): no change from the last push in any of the four views (the key hint line is shorter); still behind the mockup on the items the plan lists.
 
+## Push check after pause, settings and presets (2026-12-07)
+
+Against 21b7d57 (the last push), served from a second checkout. Four rounds of 30 s, varied order, `scale=0.75&cap=30`, the laptop at 11 % load. Medians, main thread p50 / p95, GPU p50 / p95, simulation p50, ms.
+
+| View | now (eb52992) | 21b7d57 |
+|---|---|---|
+| harbour | 12.4 / 18.0, GPU 20.4 / 24.4, sim 3.5 | 13.1 / 19.6, GPU 21.0 / 25.5, sim 3.8 |
+| night | 10.4 / 15.9, GPU 19.9 / 23.5, sim 2.8 | 10.5 / 15.9, GPU 19.2 / 24.1, sim 2.8 |
+
+Level. With the settings at their defaults (Balanced) none of the new setters is called.
+
+The presets at the harbour, adaptive scale, `cap=30`, four rounds of 30 s (main thread p50 / p95, GPU p50 / p95):
+
+| Preset | Main thread | GPU | What it changes |
+|---|---|---|---|
+| Balanced | 10.9 / 15.1 | 16.9 / 22.5 | the game as it was: shadows 2048 px, reflection on, facades to 80 m, all plants, scale 0.55 to 1 |
+| Quality | 13.2 / 18.3 | 20.3 / 24.4 | facades to 112 m (6 detailed chunks against 4), scale never under 0.75 |
+| Quality with facades at 80 m | 12.2 / 16.8 | 20.1 / 23.8 | so the wider facades cost about 1 ms and the scale floor about 1.3 ms of the main thread and 3 ms of the GPU |
+
+Quality is inside the gate (33 ms) on both. Without the frame cap its main thread p95 read 37 ms in the builder's rotation: the uncapped figure includes waiting on a saturated GPU, which is why the gate is read with the cap. Performance (shadows 1024 px, no reflection, facades to 56 m, 60 % of the plants, scale 0.45 to 0.85) read 18.9 / 28.9 against Balanced's 19.4 / 30.2 uncapped: it saves little at the harbour because the adaptive scale spends the headroom on resolution. Its real saving is with shadows off (36 draw calls) and on a slower GPU, which this laptop cannot show.
+
+The audio thread: 7.8 to 9.2 % of a core for a usual harbour moment, the same as 21b7d57 read in the same session (8.7 to 8.9 %).
+
+## Start-up (2026-12-06)
+
+Measured from navigation to the first drawn frames, headless Edge on the Iris Xe, a fresh browser profile each time, the laptop at about 10 % load. (The 34 to 41 s recorded with the loading screen was taken at 30 to 50 % load.)
+
+| Step | 21b7d57 | now |
+|---|---|---|
+| World, traffic, police | 3.9 to 4.1 s | the same |
+| Lena and Nico | 1.1 to 1.5 s | the same |
+| Islanders | 4.4 to 4.7 s | 2.7 to 2.8 s |
+| Cast | 0.7 to 0.9 s | the same |
+| Shaders and the first 20 frames | 10.5 to 12.0 s | the same |
+| **Total** | **20.9 to 23.7 s** | **19.8 to 22.2 s** |
+
+- **Islanders:** drawing the cast's 52 atlas images (2048 px) into the crowd's sheet decoded each on the main thread, 2.3 to 3.3 s. They are now decoded and scaled in the background (`createImageBitmap`, `js/render/crowd.js`).
+- **Shaders:** 62 programs (31 standard-material variants of about 98 kB of GLSL each, 14 basic, 9 depth). The browser compiles them in its GPU process for 6.3 to 6.5 s while the game's thread waits. The first frames then take about 5 s more: 2.7 s of texture uploads (the cast's 2048 px atlases at 90 to 180 ms each, the ground materials at 20 to 75 ms each), about 0.5 s of depth programs compiled on first use, about 1 s waiting on programs at their first draw.
+- **Tried and taken out:** uploading the textures during the compile wait (`renderer.initTexture` for every material's maps). The first upload blocked for 5.7 s behind the compile, so the wait only moved; the step's time did not change (12.1 against 11.9 s).
+- **A second visit is no faster** with the development server, which sends everything again: 41 MB in 250 requests on every start. On a static host the browser's cache will hold the files; the first visit downloads the 41 MB.
+- Tool: `tools/bootprof.py` (the main thread's profile per loading step; `--callers="^texSubImage2D$"` names who uploads). The upload and program timings above came from one-off probes that wrapped the WebGL calls.
+
 ## Next levers
+
+- Start-up: fewer standard-material variants (31 programs are compiled for 6.3 s; halving them would save about 3 s), and the cast's and ground's textures decoded in the background as the islanders' now are (about 2 s of the first frames; needs the flip and alpha handling of bitmaps checked per texture).
 
 - The steady ambience (sea, wind, the murmur) as two or three pre-rendered loops in place of live synthesis: each live voice costs the audio thread about 1 % of a core, and the sound running costs the game about 1 ms a frame.
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.

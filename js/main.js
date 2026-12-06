@@ -9,11 +9,12 @@ const say = (s, replaceLast = false) => { progress(s); if (replaceLast) diag.tex
 if (q.has('test') || q.has('debug')) diag.hidden = false;
 
 // The loading screen: the title, the step in hand and a bar. Each row is a status line of the start-up, where the bar
-// stands when that step ends and how many seconds the step took on the reference laptop (measured 2026-12-06: about
-// 34 s in all, the islanders 8 s and the shaders 15 s). The bar moves by a transform, so it keeps moving while the
+// stands when that step ends and how many seconds the step took on the reference laptop (measured 2026-12-06 with
+// the laptop quiet, tools/bootprof.py: about 21 s in all, the islanders 3 s, the shaders and the first frames 12 s;
+// a busier or slower machine waits at each step's end). The bar moves by a transform, so it keeps moving while the
 // page is busy. Not shown to the tools (?debug, ?test, ?view), whose screenshots must not catch it fading.
 const load = document.getElementById('load');
-const LOAD = [['', 0.09, 3], ['Building the traffic', 0.19, 3.3], ['Calling the police', 0.2, 0.5], ['Loading Lena and Nico', 0.26, 2], ['Loading the islanders', 0.5, 7.8], ['Placing the cast', 0.55, 1.9], ['Preparing shaders', 0.98, 15]];
+const LOAD = [['', 0.08, 1.8], ['Building the traffic', 0.19, 2.2], ['Calling the police', 0.21, 0.4], ['Loading Lena and Nico', 0.26, 1.2], ['Loading the islanders', 0.39, 2.8], ['Placing the cast', 0.44, 1], ['Preparing shaders', 0.98, 12]];
 function progress(s) {
   if (!load || !load.isConnected) return;
   const fill = document.getElementById('ld-fill');

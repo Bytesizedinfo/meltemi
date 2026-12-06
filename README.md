@@ -40,6 +40,7 @@ python -I tools/look.py                                 # look parity: mockup an
 python -I tools/soak.py "auto&debug&scale=0.75&cap=30" 120 1920 1080 --page=index.html --out=docs/perf/x.json   # frame-time soak (docs/perf)
 python -I tools/rotate.py 4 30 "on=8951:view=harbour&debug&scale=0.75&cap=30" "off=8951:view=harbour&debug&scale=0.75&cap=30&nopolice"   # A/B by rotating runs and comparing medians (a busy laptop)
 python -I tools/cpuprof.py 8951 "view=harbour&debug&scale=0.75&cap=30" 20 --incl="systems/"   # CPU profile per file and function, ms per frame
+python -I tools/bootprof.py 8951 debug                  # the start-up: when each loading step began and where the main thread's time went (docs/perf)
 python -I tools/audiocheck.py                           # the sound without ears: each voice rendered offline, its level, strongest frequencies and spectrogram
 python -I tools/audioload.py idle static churn          # what the sound costs the browser's audio thread, as a share of one core (docs/perf)
 node tools/bake_town.mjs                                # re-bake data/town.js after changing the island or the town rules
