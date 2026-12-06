@@ -9,7 +9,7 @@
 //   idQuality(d, lux)           0..1: that accuracy above chance, relative to the best (5 m in daylight)
 //   colourSeen(lux)             0..1: how far colours are made out at this light (mesopic vision)
 //   reportRate(kind, severity)  share of such crimes the police hear of (ISTAT victim survey)
-//   describe(rng, truth, view)  a description of truth { who, sex, outfit, vkind, vcolour, plate } from a view
+//   describe(rng, truth, view)  a description of truth { who, sex, outfit, vkind, vcolour, plate, cover } from a view
 //                               { d, lux, role: 'witness' | 'victim' | 'owner' | 'officer' }
 //   matchScore(profile, look, d, lux)   0..1: how well a person seen at d metres fits the profile
 //   createKnowledge()           { profile, merge(desc, weight), strength, decay(gameHours), clear(), save(), load() }
@@ -127,7 +127,7 @@ export function describe(rng, truth, view) {
   if (view.role === 'owner') { out.vkind = truth.vkind; out.vcolour = truth.vcolour; out.plate = truth.plate; out.q = 1; return out; }
   const q = idQuality(view.d, view.lux), col = colourSeen(view.lux), dg = distShare(view.d);
   out.q = q;
-  if (truth.who && rng.next() < idAccuracy(view.d, view.lux) - pv('id_chance') * (1 - q)) out.who = truth.who;   // a correct pick, less the lucky guesses
+  if (truth.who && rng.next() < (idAccuracy(view.d, view.lux) - pv('id_chance') * (1 - q)) * (1 - (truth.cover || 0))) out.who = truth.who;   // a correct pick, less the lucky guesses; less what covers the face (truth.cover)
   if (truth.sex && rng.next() < 0.5 + 0.5 * clamp01(2 * q)) out.sex = truth.sex;
   if (truth.outfit) { const p = pv('colour_right') * col * (0.5 + 0.5 * dg); if (rng.next() < p) out.outfit = truth.outfit; else if (col > 0.3 && rng.next() < 0.5) out.outfit = otherColour(rng, truth.outfit); }
   if (truth.vkind) {
@@ -184,7 +184,8 @@ export function matchScore(P, look, d, lux, known = null) {
   const q = idQuality(d, lux), col = colourSeen(lux), dg = distShare(d);
   MS.s = 0; MS.w = 0;
   // a verbal description of a face and build is weaker than a line-up; a face on record is as good as a photo
-  const faceSeen = known && look.who && known.has(look.who) ? Math.max(q, 0.5 * dg) : 0.7 * q, dv = carSeen(d);
+  // look.cover (0..1, js/sim/economy/looks.js coverOf): the share of the face hidden by sunglasses or a hat
+  const faceSeen = (known && look.who && known.has(look.who) ? Math.max(q, 0.5 * dg) : 0.7 * q) * (1 - (look.cover || 0)), dv = carSeen(d);
   field(P.who, P.whoC, faceSeen, 2, look.who);
   field(P.sex, P.sexC, Math.min(1, 2 * q + 0.2 * dg), 0.5, look.sex);
   field(P.outfit, P.outfitC, col * dg, 1.5, look.outfit);

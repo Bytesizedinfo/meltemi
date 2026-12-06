@@ -70,7 +70,27 @@ export function create(ctx) {
     },
     where(J) { const o = ctx.crowd && ctx.crowd.person(J.who); if (!o) return false; J.ax = o.x; J.az = o.z; return true; },
     dest(J) {
-      if (quick && ctx.alongRoad) { const r = ctx.alongRoad(420, 0); J.bx = r.x; J.bz = r.z; return true; }   // ?fare: a short ride on along the start's road
+      if (quick && ctx.alongRoad) {   // ?fare: a short ride on along the start's road; where that way starts behind the stopped taxi (the fare was
+        // found up a side street), the door nearest 120 m the other way instead: the play check's keys need no turning round in a narrow street
+        const r = ctx.alongRoad(420, 0), c = ctx.lead().car, p = P(); J.bx = r.x; J.bz = r.z;
+        if (c && G && routeAnyWay(G, p.x, p.z, r.x, r.z, path) && path.pts.length > 2) {
+          const qq = c.cur.q, fx = 1 - 2 * (qq.y * qq.y + qq.z * qq.z), fz = 2 * (qq.x * qq.z - qq.w * qq.y), a0 = path.pts[0], b0 = path.pts[Math.min(path.pts.length - 1, 6)], l0 = Math.hypot(b0.x - a0.x, b0.z - a0.z) || 1;
+          let hx = (b0.x - a0.x) / l0, hz = (b0.z - a0.z) / l0;   // the street's direction at the car, by that way's first metres
+          if (hx * fx + hz * fz < 0) {
+            hx = -hx; hz = -hz; let bi = -1, bs = 1e9, tries = 0;
+            for (let i = 0; 2 * i < doors.length && tries < 40; i++) {
+              const dx = doors[2 * i] - p.x, dz = doors[2 * i + 1] - p.z, d = Math.hypot(dx, dz), sc = Math.abs(d - 120);
+              if (d < 80 || d > 200 || (dx * hx + dz * hz) / d < 0.7 || sc >= bs) continue;
+              tries++; if (!routeAnyWay(G, p.x, p.z, doors[2 * i], doors[2 * i + 1], path) || path.pts.length < 3) continue;
+              const a = path.pts[0], b = path.pts[Math.min(path.pts.length - 1, 6)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+              if (((b.x - a.x) * hx + (b.z - a.z) * hz) / l < 0.5 || path.length > 1.15 * d) continue;   // straight on up the same street: no side lanes
+              bs = sc; bi = i;
+            }
+            if (bi >= 0) { J.bx = doors[2 * bi]; J.bz = doors[2 * bi + 1]; }
+          }
+        }
+        return true;
+      }
       const r0 = pv('taxi_trip_min'), r1 = pv('taxi_trip_max');
       const i = pickDoor(doors, J.ax, J.az, r0, r1, jobRand(J)); if (i < 0) return false;
       J.bx = doors[2 * i]; J.bz = doors[2 * i + 1]; return true;

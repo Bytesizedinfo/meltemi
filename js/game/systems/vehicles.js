@@ -41,6 +41,7 @@ export function create(ctx) {
   }
   // the car the camera and HUD follow: the active lead's, else the first
   const focusCar = () => ctx.lead().car || cars[0];
+  const STILL = { x: 0, y: 0, z: 0 };
   const autoDriver = new Driver(ctx.testLoop), fwd = new THREE.Vector3();
 
   ctx.cars = cars; ctx.addCar = addCar; ctx.resetCar = reset; ctx.snapCar = snap; ctx.focusCar = focusCar;
@@ -57,7 +58,18 @@ export function create(ctx) {
         else c.sim.input = PARKED;   // nobody at the controls (or the lead in it is not the one being played): brakes on
       }
     },
-    physics(dt) { for (const c of cars) if (c.body.rb.isEnabled()) c.sim.step(dt); },   // a car whose body is switched off (a police car parked away) costs nothing
+    // The ground's colliders follow the played lead (systems/world.js). A car standing where none is loaded hangs where it
+    // is (no gravity, no handling step) until the ground is back; it used to fall through and be put back on the nearest
+    // road point, in the middle of the street. A car whose body is switched off (a police car parked away) costs nothing
+    physics(dt) {
+      const played = ctx.lead().car;
+      for (const c of cars) {
+        const rb = c.body.rb; if (!rb.isEnabled()) continue;
+        const t = rb.translation(), hang = c !== played && !ctx.terrain.has(t.x, t.z);   // never the played lead's car: the ground is built under it
+        if (hang !== !!c.hung) { c.hung = hang; rb.setGravityScale(hang ? 0 : 1, true); if (hang) { rb.setLinvel(STILL, true); rb.setAngvel(STILL, true); } }
+        if (!hang) c.sim.step(dt);
+      }
+    },
     post() { for (const c of cars) { c.prev.p.copy(c.cur.p); c.prev.q.copy(c.cur.q); read(c); if (c.cur.p.y < isl.height(c.cur.p.x, c.cur.p.z) - 5 || c.cur.p.y < -20) reset(c); } },
     frame(dt, a) {
       for (const c of cars) { c.ip.lerpVectors(c.prev.p, c.cur.p, a); c.iq.slerpQuaternions(c.prev.q, c.cur.q, a); c.view.update(c.ip, c.iq, c.sim); }

@@ -25,6 +25,7 @@ import { TESTS_PIECES } from './tests_pieces.js';
 import { TESTS_ECONOMY } from './tests_economy.js';
 import { TESTS_SHOPS } from './tests_shops.js';
 import { TESTS_CLOTHES } from './tests_clothes.js';
+import { TESTS_LOOKS } from './tests_looks.js';
 export { useRapier, near, within };
 
 const CORE = [
@@ -81,7 +82,7 @@ const CORE = [
 ];
 
 // Test groups from later phases are appended here.
-const GROUPS = [CORE, TESTS_VEHICLE, TESTS_WORLD, TESTS_PEDS, TESTS_TRAFFIC, TESTS_DRESSING, TESTS_LIGHT, TESTS_UI, TESTS_POLICE, TESTS_FIGHT, TESTS_DIALOGUE, TESTS_RIDES, TESTS_STORY, TESTS_WEATHER, TESTS_PLACES, TESTS_PIECES, TESTS_ECONOMY, TESTS_SHOPS, TESTS_CLOTHES];
+const GROUPS = [CORE, TESTS_VEHICLE, TESTS_WORLD, TESTS_PEDS, TESTS_TRAFFIC, TESTS_DRESSING, TESTS_LIGHT, TESTS_UI, TESTS_POLICE, TESTS_FIGHT, TESTS_DIALOGUE, TESTS_RIDES, TESTS_STORY, TESTS_WEATHER, TESTS_PLACES, TESTS_PIECES, TESTS_ECONOMY, TESTS_SHOPS, TESTS_CLOTHES, TESTS_LOOKS];
 export function addTests(list) { GROUPS.push(list); }
 const ALL = () => GROUPS.flat();
 

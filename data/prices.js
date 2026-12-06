@@ -20,6 +20,10 @@ export const PRICE_SOURCES = {
   hm_chinos: { t: 'H&M Italia, men\'s chinos: EUR 29.99-39.99 (seen as a search summary; the page returned 403)', u: 'https://www2.hm.com/it_it/uomo/acquista-per-prodotto/pantaloni-e-chinos/chinos.html' },
   hm_denim_jackets: { t: 'H&M Italia, denim jackets: men EUR 34.99-59.99, women 29.99-59.99 (seen as a search summary)', u: 'https://www2.hm.com/it_it/donna/acquista-per-prodotto/giacche-e-cappotti/giacche-jeans.html' },
   hm_women_new: { t: 'H&M Italia, women\'s new arrivals: a pleated mesh skirt EUR 49.99, a suede skirt 129.00 (seen as a search summary)', u: 'https://www2.hm.com/it_it/donna/nuovi-arrivi/abbigliamento.html' },
+  fresha_naples_colour: { t: 'Fresha, hair colouring in Naples (salon listings, 2026): typically EUR 10-70, a professional colourist about 30; listings from 20 for a dye, 30 for a colour, 45 for highlights, 60-80 for bleaching', u: 'https://www.fresha.com/lp/en/tt/hair-colouring/in/it-naples/napoli' },
+  decathlon_hats: { t: 'Decathlon Italia, caps and hats (2026): baseball caps EUR 17.99-23.99, sun and trekking hats with UV protection 9.99-19.99', u: 'https://www.decathlon.it/alimentazione-e-cura-sportiva/cappelli-e-cappellini' },
+  drezzy_hats: { t: 'Drezzy, hats (2026, seen as a search summary): a women\'s wide-brim straw sun hat EUR 24.91; a set of six bandana-style headbands 10.79 (no single bandana found)', u: 'https://www.drezzy.it/accessori/cappelli/p/9?sconti=10%2C80' },
+  decathlon_accessories: { t: 'Decathlon Italia, accessories selection (2026, seen as a search summary): sports sunglasses from EUR 6.99, branded sunglasses from about 59.99, a branded straw hat 59.99', u: 'https://www.decathlon.it/boutique/selezione-accessori' },
 };
 
 // [id, value, unit, 'S' | 'C', source, note, range (estimates)]
@@ -67,4 +71,12 @@ export const PRICES = [
   ['cl_boots', 70, 'EUR', 'C', 'numbeo_naples_clothing', 'ESTIMATE: ankle boots: not found; near the running shoes\' 63.71-140.00 range', [40, 120]],
   ['cl_chef_jacket', 30, 'EUR', 'C', 'hm_denim_jackets', 'ESTIMATE: a cook\'s white double-breasted jacket from a workwear shop: not found', [20, 50]],
   ['cl_apron', 12, 'EUR', 'C', 'businessonline_tshirts', 'ESTIMATE: a long cotton kitchen apron: not found; about a basic top', [6, 20]],
+  // hair colour and accessories (js/sim/economy/looks.js)
+  ['hair_colour', 30, 'EUR', 'S', 'fresha_naples_colour', 'a colour at a salon in Naples: a professional colourist about 30 (listings from 20 for a dye, 30 for a colour); also what taking a colour back out costs here'],
+  ['hair_bleach', 70, 'EUR', 'C', 'fresha_naples_colour', 'ESTIMATE: lightening dark hair before a light colour (blonde, grey): the middle of the listings\' 60-80 for bleaching', [60, 80]],
+  ['acc_cap', 17.99, 'EUR', 'S', 'decathlon_hats', 'a baseball cap: the lowest of the sports chain\'s 17.99-23.99'],
+  ['acc_sunhat', 24.91, 'EUR', 'C', 'drezzy_hats', 'ESTIMATE: a straw sun hat with a wide brim: the 24.91 of the listing (a search summary); a plain sun hat costs 9.99-19.99 and a branded straw hat 59.99', [9.99, 59.99]],
+  ['acc_bandana', 4.0, 'EUR', 'C', 'drezzy_hats', 'ESTIMATE: one cotton bandana: no single bandana price found; between a sixth (1.80) and the whole (10.79) of a set of six headbands (a search summary)', [1.8, 10.79]],
+  ['acc_sunglasses', 19.9, 'EUR', 'C', 'decathlon_accessories', 'ESTIMATE: plain sunglasses with a thin metal frame at an optician\'s: between the 6.99 sports pair and the 59.99 branded pairs (a search summary)', [6.99, 59.99]],
+  ['acc_sunglasses_thick', 29.9, 'EUR', 'C', 'decathlon_accessories', 'ESTIMATE: sunglasses with a thick plastic frame at an optician\'s: inside the same 6.99-59.99', [6.99, 59.99]],
 ];

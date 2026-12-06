@@ -472,6 +472,26 @@ export function create(ctx) {
     rb.setEnabled(on); rb.setTranslation({ x, y, z }, true); rb.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true); rb.setLinvel({ x: 0, y: 0, z: 0 }, true); rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
     for (const w of c.sim.wheels) { w.omega = 0; w.slip.kappa = w.slip.tanAlpha = 0; } c.sim.gear = 1; if (ctx.snapCar) ctx.snapCar(c); c.view.root.visible = on;
   }
+  // a lead's other car standing on a set piece's driven way (m08: her supermini stands on Via Marina's centre line by
+  // the mole, on the race's last leg) goes to the nearest marked promenade bay clear of the way; WAY_CLEAR is two car
+  // half-widths and a driver's margin either side of the line. No bays (?nodress): the car stays where it is
+  const WAY_CLEAR = 4;
+  function offWay(route, keep) {
+    const bays = (ctx.dressing && ctx.dressing.bays) || [], cars = ctx.cars || [];
+    const dWay = (x, z) => { let m = 1e9; for (let i = 1; i < route.length; i++) { const ax = route[i - 1][0], az = route[i - 1][1], bx = route[i][0] - ax, bz = route[i][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1))); m = Math.min(m, Math.hypot(x - ax - bx * t, z - az - bz * t)); } return m; };
+    for (const c of cars) {
+      if (c === keep || c.police || !c.cur || !c.body.rb.isEnabled() || dWay(c.cur.p.x, c.cur.p.z) > WAY_CLEAR) continue;   // not the police's, not a car switched off (the van)
+      let best = null, bd = 1e9;
+      for (const b of bays) {
+        if (b.kind !== 'car' || dWay(b.x, b.z) < WAY_CLEAR + 2 || cars.some((o) => o !== c && o.cur && Math.hypot(o.cur.p.x - b.x, o.cur.p.z - b.z) < 4)) continue;
+        const d = Math.hypot(b.x - c.cur.p.x, b.z - c.cur.p.z); if (d < bd) { bd = d; best = b; }
+      }
+      if (!best) continue;
+      if (L0.car === c) freeLead(L0, 0); if (L1.car === c) freeLead(L1, 1);
+      if (ctx.traffic && ctx.traffic.sim && ctx.traffic.sim.clearParking) ctx.traffic.sim.clearParking(best.x, best.z, 3);
+      vanPlace(c, best.x, best.z, best.yaw || 0, true);
+    }
+  }
   const escape = {
     lead: 1, teleports: true, kind: null, goal: null, st: null, SG: null, M: null, RH: null, homes: new Map(), A: null, B: null, rolling: false, route: null, drv: null, vanDir: null, vanAt: null,
     make() {
@@ -1230,7 +1250,7 @@ export function create(ctx) {
     begin() {
       this.car = nicoCar(); if (frScale === null) { frScale = ctx.timeScale; ctx.timeScale = pv('ferry_rate'); }
       fadeThen(() => {
-        freeLead(L1, 1); if (L0.car === this.car) freeLead(L0, 0);
+        freeLead(L1, 1); if (L0.car === this.car) freeLead(L0, 0); offWay(this.route, this.car);
         const r = this.route, c = this.car, dx = r[1][0] - r[0][0], dz = r[1][1] - r[0][1], yaw = Math.atan2(-dz, dx), x = r[0][0] + Math.sin(yaw) * 1.9, z = r[0][1] + Math.cos(yaw) * 1.9;
         stream(x, z); stow(L0, true); L0.walker.place(x, ctx.isl.height(x, z) + 1, z, 0);
         if (c) { vanPlace(c, x, z, yaw, true); L1.car = c; L1.walker.setEnabled(false); L1.look.root.visible = false; }

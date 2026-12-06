@@ -154,7 +154,7 @@ export async function create(ctx) {
   const adapter = {
     player(o) {
       const L = ctx.lead(), p = ctx.player(), c = L.car;
-      o.x = p.x; o.z = p.z; o.who = L.name; o.sex = L.name === 'Lena' ? 'f' : 'm'; o.outfit = ctx.clothes ? ctx.clothes.colour(L) : null; o.inCar = !!c; o.hidden = hidden;
+      o.x = p.x; o.z = p.z; o.who = L.name; o.sex = L.name === 'Lena' ? 'f' : 'm'; o.outfit = ctx.clothes ? ctx.clothes.colour(L) : null; o.cover = ctx.looks ? ctx.looks.cover(L) : 0; o.inCar = !!c; o.hidden = hidden;
       if (c) { const qq = c.cur.q, fx = 1 - 2 * (qq.y * qq.y + qq.z * qq.z), fz = 2 * (qq.x * qq.z - qq.w * qq.y), fl = Math.hypot(fx, fz) || 1; o.hx = fx / fl; o.hz = fz / fl; o.vkind = c.spec.look && c.spec.look.style === 'boxy' ? 'suv' : 'hatch'; o.vcolour = c.police ? 'dark blue' : colourName(c.spec.look ? c.spec.look.paint : '#888888'); o.plate = c.spec.look ? c.spec.look.plate : null; o.speed = Math.abs(c.sim.vf); }
       else { o.vkind = o.vcolour = o.plate = null; o.speed = L.walker.state.speed; o.hx = Math.sin(L.walker.state.yaw); o.hz = Math.cos(L.walker.state.yaw); }
       return o;

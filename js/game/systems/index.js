@@ -27,5 +27,6 @@ export const SYSTEMS = [
   ['economy', () => import('./economy.js')],     // wallets, prices, fines charged, the taxi and delivery jobs (ctx.economy); ?noeconomy
   ['shops', () => import('./shops.js')],         // every shopfront a shop: types, names, hours, the counter (ctx.shops); ?noshops
   ['clothes', () => import('./clothes.js')],     // outfits the leads buy and wear (every one clip-checked), what witnesses see (ctx.clothes); ?noclothes
+  ['looks', () => import('./looks.js')],         // hair dye and accessories the leads buy and wear (C on foot), a covered face harder to recognise (ctx.looks); ?nolooks
   ['saves', () => import('./saves.js')],         // load at start, save every 20 s and on hide (keep last)
 ];

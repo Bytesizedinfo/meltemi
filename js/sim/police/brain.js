@@ -75,7 +75,7 @@ export function createPolice({ seed = 1, adapter, station = null, anchors = [], 
   // ---- crimes and witnesses ----
   function crime(c) {
     const p = readLook(), x = c.x ?? p.x, z = c.z ?? p.z, sev = Math.max(0, Math.min(1, c.severity ?? 0.5)), kind = c.kind;
-    const truth = { who: p.who, sex: p.sex, outfit: p.outfit, vkind: c.vehicle ? c.vehicle.kind : p.vkind, vcolour: c.vehicle ? c.vehicle.colour : p.vcolour, plate: c.vehicle ? c.vehicle.plate : p.plate };
+    const truth = { who: p.who, sex: p.sex, outfit: p.outfit, cover: p.cover || 0, vkind: c.vehicle ? c.vehicle.kind : p.vkind, vcolour: c.vehicle ? c.vehicle.colour : p.vcolour, plate: c.vehicle ? c.vehicle.plate : p.plate };
     const injury = c.injury !== undefined ? !!c.injury : sev >= 0.5, victimKey = c.victim && typeof c.victim === 'object' ? (c.victim.uid ?? c.victim.crowd ?? null) : c.victim ?? null;
     const cr = { who: p.who, id: idSeq++, kind, x, z, t: now, clock, sev, injury, vehicle: c.vehicle ? c.vehicle.plate || c.vehicle.kind : null, reported: false, received: false, reportAt: -1, done: false, descs: [], seen: false, known: false, witnesses: 0 };
     const lux = A.lux(x, z);

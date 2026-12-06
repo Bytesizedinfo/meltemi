@@ -4,7 +4,7 @@
 export const CHUNK = 128, CELL = 2;
 
 export function createTerrain(RAPIER, world, isl, radius = 1) {
-  const live = new Map(), n = CHUNK / CELL;
+  const live = new Map(), n = CHUNK / CELL, liveN = new Set(), nk = (i, j) => (i + 1024) * 4096 + j + 1024;   // liveN: the same chunks by number, so has() builds no string (asked every step for every car)
   function build(i, j, given = null) {
     const h = given || new Float32Array((n + 1) * (n + 1)), x0 = i * CHUNK, z0 = j * CHUNK;
     if (!given) for (let r = 0; r <= n; r++) for (let c = 0; c <= n; c++) h[r + c * (n + 1)] = isl.height(x0 + c * CELL, z0 + r * CELL);
@@ -24,12 +24,12 @@ export function createTerrain(RAPIER, world, isl, radius = 1) {
       for (const [i, j] of want) {
         const k = i + ',' + j; if (live.has(k)) continue;
         const H = heightsFor ? heightsFor(i, j) : null;
-        if (H) live.set(k, build(i, j, H)); else if (built < budget) { live.set(k, build(i, j)); built++; }
+        if (H) { live.set(k, build(i, j, H)); liveN.add(nk(i, j)); } else if (built < budget) { live.set(k, build(i, j)); liveN.add(nk(i, j)); built++; }
       }
-      for (const [k, v] of live) if (Math.abs(v.i - ci) > radius + 1 || Math.abs(v.j - cj) > radius + 1) { world.removeRigidBody(v.body); live.delete(k); }
+      for (const [k, v] of live) if (Math.abs(v.i - ci) > radius + 1 || Math.abs(v.j - cj) > radius + 1) { world.removeRigidBody(v.body); live.delete(k); liveN.delete(nk(v.i, v.j)); }
       return built;
     },
-    has(x, z) { return live.has(Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK)); },
+    has(x, z) { return liveN.has(nk(Math.floor(x / CHUNK), Math.floor(z / CHUNK))); },
     count: () => live.size,
   };
 }

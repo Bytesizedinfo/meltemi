@@ -265,3 +265,107 @@ export async function setBody(look, avatarId) {
   st.own.parent.add(m); st.graft = m;
   return look;
 }
+
+// ---- the leads' looks (P6): hair dye and a hat's press, in the look's own material ----
+// lookMaterial(look) -> the material of the look's own mesh, replaced once (on the first call) by a copy that can dye
+// the hair and press it under a hat: the same atlas, the lamp light like every character's, the look's own emissive
+// colour object and emissive map (the interiors' room fill), so the shell's compileAsync builds it when called at
+// start. No extra draw call; the uniforms below are all that changes later.
+// setHair(look, colour | null, keep = []) -> Promise<look>: dyes the hair: the hair cell of the atlas (cards) and the
+//   hair painted on the scalp (texels of the head cell nearer the hair's colour than the skin's; in the hair cell all but
+//   texels plainly the skin's colour, as where a nape's cards fade into the neck), except the UV
+//   rectangles in keep ([u0, v0, u1, v1]: brows, lashes, eyes). colour: sRGB hex ('#c9a46a'), the colour the dyed hair
+//   averages to; each texel keeps its light and shade (its luminance over the hair's mean). null: the lead's own. The
+//   mask is built once per look from the atlas (512 x 512, a few milliseconds) when the atlas has loaded.
+// setPress(look, press | null): a hat's press: vertices of the look's own mesh above the hat's band plane (and up to
+//   press.soft metres below it, blended) that stand outside the ellipsoid press.c, press.r are moved toward its centre
+//   onto press.s of it, before skinning; everything in the head frame (press.toHead: geometry space to the head frame,
+//   press.fromHead back). The hair pressed in lies under the hat's crown (or inside the scalp, hidden).
+const looked = new WeakMap();
+export function lookMaterial(look) {
+  let L = looked.get(look); if (L) return L.mat;
+  const own = firstSkinned(look.model), old = own.material, a = AVATARS[look.root.userData.avatar];
+  const U = {
+    uDye: { value: new THREE.Vector4(0, 0, 0, 0) }, uDyeBase: { value: 0.05 }, uDyeMask: { value: new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat) },
+    uPress: { value: new THREE.Vector4(0, 0.01, 0.985, 0) }, uPressC: { value: new THREE.Vector3() }, uPressR: { value: new THREE.Vector3(1, 1, 1) },
+    uBand: { value: new THREE.Vector4(0, 1, 0, 0) }, uToHead: { value: new THREE.Matrix4() }, uFromHead: { value: new THREE.Matrix4() },
+  };
+  U.uDyeMask.value.needsUpdate = true;
+  const mat = new THREE.MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: old.roughness, alphaTest: old.alphaTest, side: old.side, shadowSide: old.shadowSide });
+  if (old.emissive) mat.emissive = old.emissive;   // the same Color: the interiors' fill reaches it
+  if (old.emissiveMap) mat.emissiveMap = old.emissiveMap;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform vec4 uPress, uBand; uniform vec3 uPressC, uPressR; uniform mat4 uToHead, uFromHead;\nvoid main() {')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      if (uPress.x > 0.5) {
+        vec3 hp = (uToHead * vec4(transformed, 1.0)).xyz; float pw = smoothstep(-uPress.y, 0.0, dot(uBand.xyz, hp) - uBand.w);
+        vec3 pe = (hp - uPressC) / uPressR; float ps = length(pe);
+        if (pw > 0.0 && ps > uPress.z) { hp = uPressC + (hp - uPressC) * mix(1.0, uPress.z / ps, pw); transformed = (uFromHead * vec4(hp, 1.0)).xyz; }
+      }`);
+    const dyed = (c, uv) => `{ float dw = texture2D(uDyeMask, ${uv}).r; float dl = dot(${c}.rgb, vec3(0.2126, 0.7152, 0.0722)); ${c}.rgb = mix(${c}.rgb, uDye.rgb * (0.3 + 0.7 * clamp(dl / uDyeBase, 0.0, 1.6)), dw); }`;
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform vec4 uDye; uniform float uDyeBase; uniform sampler2D uDyeMask;\nvoid main() {')
+      .replace('#include <map_fragment>', `#include <map_fragment>\n if (uDye.a > 0.5) ${dyed('diffuseColor', 'vMapUv')}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      #ifdef USE_EMISSIVEMAP
+      if (uDye.a > 0.5) { vec4 dec = texture2D(emissiveMap, vEmissiveMapUv); ${dyed('dec', 'vEmissiveMapUv')} totalEmissiveRadiance = emissive * dec.rgb; }
+      #endif`);
+  };
+  mat.customProgramCacheKey = () => 'lead-look';
+  applyLampLight(mat);
+  look.model.traverse((o) => { if (o.isMesh && o.material === old) o.material = mat; });
+  L = { mat, U, own, a, mask: null }; looked.set(look, L);
+  return mat;
+}
+
+const _c = new THREE.Color();
+export function setHair(look, colour, keep = []) {
+  lookMaterial(look);
+  const L = looked.get(look), U = L.U;
+  L.want = colour || null;
+  if (!colour) { U.uDye.value.w = 0; return Promise.resolve(look); }
+  _c.set(colour); U.uDye.value.set(_c.r, _c.g, _c.b, 0);   // linear (THREE.Color converts sRGB hex); on once the mask is in
+  if (!L.mask) L.mask = hairMask(L, keep);
+  return L.mask.then(() => { if (L.want === colour) U.uDye.value.w = 1; return look; });
+}
+async function hairMask(L, keep) {
+  const map = L.mat.map;
+  for (let k = 0; k < 600 && !(map.image && map.image.complete && map.image.naturalWidth); k++) await new Promise((r) => setTimeout(r, 50));
+  const N = 512, cv = new OffscreenCanvas(N, N), c2 = cv.getContext('2d', { willReadFrequently: true });
+  c2.drawImage(map.image, 0, 0, N, N);
+  const d = c2.getImageData(0, 0, N, N).data, out = new Uint8Array(N * N);
+  const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const kept = (u, v) => keep.some((r) => u >= r[0] && u <= r[2] && v >= r[1] && v <= r[3]);
+  // the hair's mean (the hair cell's opaque texels) and the skin's (the cheeks and nose, middle of the face)
+  let hr = 0, hg = 0, hb = 0, hn = 0, sr = 0, sg = 0, sb = 0, sn = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x + 0.5) / N, v = 1 - (y + 0.5) / N, i = 4 * (y * N + x);
+    if (u < 0.5 && v < 0.5 && d[i + 3] > 128 && !kept(u, v)) { hr += lin(d[i]); hg += lin(d[i + 1]); hb += lin(d[i + 2]); hn++; }
+    if (u > 0.72 && u < 0.78 && v > 0.79 && v < 0.83) { sr += lin(d[i]); sg += lin(d[i + 1]); sb += lin(d[i + 2]); sn++; }
+  }
+  hr /= hn || 1; hg /= hn || 1; hb /= hn || 1; sr /= sn || 1; sg /= sn || 1; sb /= sn || 1;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x + 0.5) / N, v = 1 - (y + 0.5) / N, i = 4 * (y * N + x), row = N - 1 - y;   // DataTexture rows from the bottom
+    let w = 0;
+    const card = u < 0.5 && v < 0.5;   // the hair cell's cards: hair unless a texel is plainly skin (a nape's fade)
+    if (!kept(u, v) && (card || (u >= 0.5 && v >= 0.5))) {
+      const r = lin(d[i]), g = lin(d[i + 1]), b = lin(d[i + 2]);
+      const dh = Math.hypot(r - hr, g - hg, b - hb), ds = Math.hypot(r - sr, g - sg, b - sb);
+      w = Math.min(1, Math.max(0, (ds - dh) / (ds + dh + 1e-6) * 2.5 + (card ? 0.9 : 0.5)));
+    }
+    out[row * N + x] = Math.round(w * 255);
+  }
+  const t = new THREE.DataTexture(out, N, N, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  L.U.uDyeMask.value = t; L.U.uDyeBase.value = Math.max(0.005, 0.2126 * hr + 0.7152 * hg + 0.0722 * hb);
+  L.hairMean = [hr, hg, hb]; L.skinMean = [sr, sg, sb];
+}
+
+export function setPress(look, press) {
+  lookMaterial(look);
+  const U = looked.get(look).U;
+  if (!press) { U.uPress.value.x = 0; return; }
+  U.uPress.value.set(1, press.soft, press.s, 0); U.uPressC.value.copy(press.c); U.uPressR.value.copy(press.r);
+  U.uBand.value.set(press.n.x, press.n.y, press.n.z, press.d); U.uToHead.value.copy(press.toHead); U.uFromHead.value.copy(press.fromHead);
+}
+// the look's own skinned mesh (the accessories' head frame is built from its bind pose)
+export const ownMesh = (look) => firstSkinned(look.model);

@@ -367,7 +367,8 @@ def taxi_check(b):   # systems/economy.js: a taxi shift with real keys: E out of
             while gi < len(goals) - 1 and (d(goals[gi]) < 6 or (d(goals[gi]) < 20 and d(goals[gi + 1]) < d(goals[gi]))): gi += 1
             look = max(10.0, 1.4 * abs(s["v"])); ti = gi
             while ti < len(goals) - 1 and d(goals[ti]) < look: ti += 1
-            want = 0 if left < 5.5 else min(5.0, max(2.0, left * 0.35))
+            turn = abs(wrap(s["yaw"] - math.atan2(-(goals[ti][1] - s["z"]), goals[ti][0] - s["x"])))   # a sharp turn (the U-turn that starts a ride in a narrow street) at walking pace: a wall touched at 5 m/s is a crash to the meter
+            want = 0 if left < 5.5 else min(4.0, max(2.0, left * 0.35), 2.5 if turn > 0.5 else 9.0)   # 4 m/s at most: with the keys' overshoot still under the 5 m/s a crash must lose at once
             if s["v"] < want - 0.5 and not gas: key("KeyW", True); gas = True
             elif s["v"] > want and gas: key("KeyW", False); gas = False
             key("KeyS", s["v"] > want + 1.0)
@@ -445,6 +446,39 @@ def clothes_check(b):   # systems/clothes.js with real keys: E out of the car, W
           and s4["wearing"] == shop["first"] and s4["body"] == shop["first"] + "_body" and abs(s4["money"] - s3["money"]) < 0.005)
     pg.close(); return { "ok": ok, "errors": errs }
 
+def looks_check(b):   # systems/looks.js with real keys: E out of the car, W up to an open optician, E the counter, E buys the first sunglasses (the wallet drops by its price, the look has the accessory mesh), A leaves, C takes them off and C puts them on (each after a moment), the save on hide, a reload: still worn
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&notraffic&nopolice", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(1200)   # out of her car
+    ST = """() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(), n = g.shops.near(f.x, f.z), P = g.shops.panel(), m = L.look.root.getObjectByName('accessories');
+      return { car: !!L.car, near: n ? n.id : null, panel: P ? P.id : null, last: g.shops.last, money: g.economy.money(0), clock: +g.shopClock.toFixed(1), face: g.looks.worn(0).face, own: g.looks.owned(0),
+        mesh: !!(m && m.visible && m.geometry.attributes.position.count > 3), verts: m ? m.geometry.attributes.position.count : 0 }; }"""
+    s0 = pg.evaluate(ST); print("out of the car", {k: s0[k] for k in ("car", "money", "face", "mesh")})
+    pg.evaluate("() => { window.__game.shopClock = 10 * 60 + 30; }"); pg.wait_for_timeout(400)   # mid-morning: the shops open
+    shop = pg.evaluate("""() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(), d = (s) => Math.hypot(s.x - f.x, s.z - f.z), mole = g.places.get('ferry_mole');
+      const s = g.shops.list().filter((s) => s.trade === 'optician' && g.shops.open(s) && (!mole || Math.hypot(s.x - mole.x, s.z - mole.z) > 12)).sort((a, c) => d(a) - d(c))[0];
+      const x = s.x + s.nx * 3.5, z = s.z + s.nz * 3.5; L.walker.place(x, Math.max(g.isl.height(x, z), s.y - 1.3) + 0.15, z, Math.atan2(-s.nx, -s.nz)); L.prev = L.walker.feet(); L.cur = { ...L.prev };
+      return { id: s.id, name: s.name, price: g.economy.price('acc_sunglasses') }; }""")
+    pg.wait_for_timeout(800); pg.keyboard.press("Tab"); pg.wait_for_timeout(300); pg.keyboard.press("Tab"); pg.wait_for_timeout(700)   # the view behind her
+    pg.keyboard.down("KeyW"); t0 = time.time(); s1 = pg.evaluate(ST)
+    while time.time() - t0 < 8 and s1["near"] != shop["id"]: pg.wait_for_timeout(100); s1 = pg.evaluate(ST)
+    pg.wait_for_timeout(250); pg.keyboard.up("KeyW"); pg.wait_for_timeout(900); s1 = pg.evaluate(ST); print("at the optician", shop, {k: s1[k] for k in ("near", "money", "clock")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(700); s2 = pg.evaluate(ST); print("counter       ", {k: s2[k] for k in ("panel", "last")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(2500); s3 = pg.evaluate(ST); print("bought        ", {k: s3[k] for k in ("last", "money", "clock", "face", "mesh", "verts")})
+    pg.keyboard.press("KeyA"); pg.wait_for_timeout(600)
+    pg.keyboard.press("KeyC"); pg.wait_for_timeout(2600); s4 = pg.evaluate(ST); print("C: off       ", {k: s4[k] for k in ("face", "mesh")})
+    pg.keyboard.press("KeyC"); pg.wait_for_timeout(2600); s5 = pg.evaluate(ST); print("C: on        ", {k: s5[k] for k in ("face", "mesh")})
+    pg.evaluate("() => dispatchEvent(new Event('pagehide'))"); pg.wait_for_timeout(300)   # the save the game makes when the page is hidden
+    pg.reload(wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(4000)
+    s6 = pg.evaluate(ST); print("after reload  ", {k: s6[k] for k in ("money", "face", "own", "mesh", "car")})
+    ok = (not s0["car"] and s0["face"] is None and not s0["mesh"] and s1["near"] == shop["id"] and s2["panel"] == shop["id"] and s3["last"] and s3["last"]["what"] == "bought" and s3["last"]["item"] == "lk_shades_round"
+          and abs(s3["money"] - (s1["money"] - shop["price"])) < 0.005 and s3["face"] == "shades_round" and s3["mesh"]
+          and s4["face"] is None and not s4["mesh"] and s5["face"] == "shades_round" and s5["mesh"]
+          and s6["face"] == "shades_round" and s6["mesh"] and "shades_round" in s6["own"] and abs(s6["money"] - s5["money"]) < 0.005)
+    pg.close(); return { "ok": ok, "errors": errs }
+
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -472,6 +506,7 @@ with sync_playwright() as p:
     taxi = taxi_check(b) if "--notaxi" not in sys.argv else {}
     shops = shops_check(b) if "--noshops" not in sys.argv else {}
     clothes = clothes_check(b) if "--noclothes" not in sys.argv else {}
+    looks = looks_check(b) if "--nolooks" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -519,6 +554,9 @@ if shops:
 if clothes:
     checks["clothes: walks Lena to an open clothes shop with real keys, buys the first outfit (the wallet drops by its price), wears it, and still wears it after a reload"] = clothes["ok"]
     errs += clothes["errors"]
+if looks:
+    checks["looks: walks Lena to an open optician with real keys, buys sunglasses (the wallet drops by its price), wears them, C takes them off and puts them on, and still wears them after a reload"] = looks["ok"]
+    errs += looks["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)
