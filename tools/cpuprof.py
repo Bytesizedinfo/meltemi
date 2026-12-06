@@ -21,6 +21,7 @@ with sync_playwright() as p:
     cdp = pg.context.new_cdp_session(pg)
     cdp.send('Profiler.enable'); cdp.send('Profiler.setSamplingInterval', {'interval': 400}); cdp.send('Profiler.start')
     pg.evaluate("() => window.__perf.reset()")
+    f0 = pg.evaluate("() => window.__perf.summary().total")   # every frame drawn so far (the summary's own 'frames' stops at its 900-frame window)
     pg.wait_for_timeout(int(secs * 1000))
     prof = cdp.send('Profiler.stop')['profile']
     s = pg.evaluate("() => window.__perf.summary()")
@@ -35,7 +36,8 @@ for nid, us in self_us.items():
     name = cf.get('functionName') or '(anon)'
     if name in ('(idle)', '(program)', '(garbage collector)'): f = name
     by_file[f] += us; by_fn[(f, name, cf.get('lineNumber', 0) + 1)] += us
-frames = s['frames']
+frames = s['total'] - f0 if f0 is not None and s.get('total') is not None else s['frames']
+if f0 is None: print("NOTE: this build has no frame total; per-frame figures are over the 900-frame window and too high for a longer run")
 print("wall %.1f s, %d frames; per FRAME ms below (self time)" % (wall, frames))
 tot = sum(v for k, v in by_file.items() if k != '(idle)')
 print("total busy: %.2f ms per frame" % (tot / 1000 / frames))

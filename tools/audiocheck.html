@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Meltemi audio check</title>
+<style>body{background:#111;color:#ddd;font:13px/1.4 monospace;margin:12px}canvas{display:block;margin:6px 0 18px}td,th{padding:2px 8px;text-align:right}th{color:#9ab}</style></head>
+<body><div id="out">rendering...</div><div id="pics"></div>
+<script type="module">
+// Offline check of the island's sound (js/game/sound/graph.js, the same graph the game plays), for a reviewer who
+// cannot listen: each voice is rendered through an OfflineAudioContext in a scene of its own (at the level mix.js gives
+// it at a stated distance) and measured: the A-weighted fast maximum (125 ms) and the RMS in dBFS, the three strongest
+// frequencies (Welch spectrum, parabolic peaks), the envelope's modulation period (10 ms blocks up to 2 s, and
+// 250 ms blocks from 1.5 to 8 s: swells and gusts) and, for the siren, the period of its
+// pitch cycle; a spectrogram of each (log frequency 40 Hz-16 kHz, 70 dB of range) is drawn and kept as WebP.
+//   ?only=siren,bell   only those scenes (tools/play.py's audio check)
+//   ?calib             every voice placed at gain 1: the fast maximum each voice plays at (graph.js NORM aims at -12)
+// Results: window.__audiocheck { done, liveState, tones, bellF, results: [{ name, what, dBA, gain, laf, rms, peaks,
+//   envPeriod, pitchPeriod, img }] }. The limiter is left out so that the levels are the mix's own.
+import { pv } from '../js/sim/params.js';
+import { buildGraph, NORM } from '../js/game/sound/graph.js';
+import { dbAt, gainOf, vehicleDb, firing, doppler, bellPartials, seaDb, rainDb, windDb, talkDb, murmurDb, cadence } from '../js/sim/audio/mix.js';
+
+const SR = 48000, Q = new URLSearchParams(location.search), ONLY = Q.get('only') ? Q.get('only').split(',') : null, CALIB = Q.has('calib');
+const D0 = pv('snd_passby_d'), cents = (r) => 1200 * Math.log2(r);
+const at = (V, g) => { V.sp.g.gain.cancelScheduledValues(0); V.sp.g.gain.setValueAtTime(g, 0); V.sp.lg = g; };
+// a pass along x, `side` m ahead of the listener (facing -z, right +x), at v m/s, from -half to +half
+function pass(G, kind, v, side, half, dur) {
+  const V = G.veh[0], L = vehicleDb(kind, v);
+  for (let t = 0; t <= dur; t += 0.02) {
+    const x = -half + v * t, d = Math.hypot(x, side), ux = -x / d, vs = v * ux;
+    V.set(t, kind, CALIB ? 1 : gainOf(dbAt(L, D0, d)), CALIB ? 0 : 0.85 * x / d, firing(kind, v), v, CALIB ? 0 : cents(doppler(vs, 0)));
+  }
+  return L;
+}
+const SCENES = [
+  { name: 'siren', what: 'siren standing 10 m off', dur: 8, run(G) { const S = G.siren[0]; S.start(0); S.feed(8); at(S, CALIB ? 1 : gainOf(dbAt(pv('snd_siren'), 1, 10))); return dbAt(pv('snd_siren'), 1, 10); } },
+  { name: 'bell', what: 'one bell stroke 100 m off', dur: 8, run(G) { const B = G.bell[0]; B.strike(0.2, 1); at(B, CALIB ? 1 : gainOf(dbAt(pv('snd_bell'), 1, 100))); return dbAt(pv('snd_bell'), 1, 100); } },
+  { name: 'cicadas', what: 'cicadas among the pines', dur: 6, run(G) { at(G.cicadas, CALIB ? 1 : gainOf(pv('snd_cicada'))); return pv('snd_cicada'); } },
+  { name: 'seawind', what: 'sea (Hs 1 m, 5 m inland) with wind 8 m/s', dur: 16, run(G) {
+    const s = seaDb(1, 5), w = windDb(8); G.sea.set(0, 0, 7, 1); G.wind.set(0, 0, 8, 12); at(G.sea, CALIB ? 1 : gainOf(s)); at(G.wind, CALIB ? 0 : gainOf(w)); return 10 * Math.log10(10 ** (s / 10) + 10 ** (w / 10)); } },
+  { name: 'scooter', what: 'a scooter passing at 40 km/h, 6 m off', dur: 10.8, run(G) { return dbAt(pass(G, 'scooter', 40 / 3.6, 6, 60, 10.8), D0, 6); } },
+  { name: 'rain', what: 'moderate rain (5 mm/h)', dur: 6, run(G) { G.rain.set(0, 0); at(G.rain, CALIB ? 1 : gainOf(rainDb(5))); return rainDb(5); } },
+  { name: 'car', what: 'a car passing at 50 km/h, 7.5 m off', dur: 10, run(G) { return dbAt(pass(G, 'car', 50 / 3.6, 7.5, 69, 10), D0, 7.5); } },
+  { name: 'boat', what: 'a gozzo under way at 6 kn, 15 m off', dur: 8, run(G) { const v = 3.1, V = G.veh[0], L = dbAt(vehicleDb('boat', v), D0, 15); V.set(0, 'boat', 0, 0, firing('boat', v), v, 0); at(V, CALIB ? 1 : gainOf(L)); return L; } },
+  { name: 'driven', what: 'the driven car at 50 km/h, camera 6 m behind', dur: 6, run(G) {
+    const car = { rpm: 2500, spec: { engine: { idle: 900, redline: 6300 } }, input: { throttle: 0.3 }, vf: 13.9, wheels: [] }, L = dbAt(vehicleDb('car', 13.9), D0, 6);
+    G.driven.update(0, car, 1); at(G.driven, CALIB ? 1 : gainOf(L)); return L; } },
+  { name: 'horn', what: 'the ferry\'s prolonged blast 300 m off', dur: 8, run(G) { G.horn.blast(0.2, pv('snd_horn_s')); at(G.horn, CALIB ? 1 : gainOf(dbAt(pv('snd_horn'), 1, 300))); return dbAt(pv('snd_horn'), 1, 300); } },
+  { name: 'murmur', what: 'the murmur of 30 people 5-15 m off', dur: 8, run(G) {
+    let E = 0; for (let i = 0; i < 30; i++) E += 10 ** (talkDb(5 + i / 3) / 10); const L = murmurDb(E); G.murmur.set(0, 0, 0, 30); at(G.murmur, CALIB ? 1 : gainOf(L)); return L; } },
+  { name: 'steps', what: 'footsteps walking (1.34 m/s), 3.5 m off', dur: 5, run(G) {
+    const p = 60 / cadence(1.34), L = dbAt(pv('snd_step'), 1, 3.5); for (let t = 0.2; t < 5; t += p) G.steps.step(t, false); at(G.steps, CALIB ? 1 : gainOf(L)); return L; } },
+  { name: 'wind', what: 'wind 12 m/s, gusts 18', dur: 12, run(G) { const w = windDb(12); G.wind.set(0, 0, 12, 18); at(G.wind, CALIB ? 1 : gainOf(w)); return w; } },
+];
+
+// ---- analysis ----
+function fft(re, im) {   // in place, radix 2
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let len = 2; len <= n; len <<= 1) { const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let k = 0; k < len / 2; k++) { const p = i + k, q = p + len / 2, tr = re[q] * cr - im[q] * ci, ti = re[q] * ci + im[q] * cr; re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti; const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } } }
+}
+// A-weighting (IEC 61672 poles 20.6, 107.7, 737.9, 12194 Hz) as six first-order bilinear sections, 0 dB at 1 kHz
+function aWeight(x) {
+  const k = 2 * SR, w = (f) => 2 * Math.PI * f, w4 = 2 * SR * Math.tan(Math.PI * 12194.217 / SR);
+  const secs = [[w(20.598997), 1], [w(20.598997), 1], [w(107.65265), 1], [w(737.86223), 1], [w4, 0], [w4, 0]];   // [omega, highpass?]
+  const co = secs.map(([o, hp]) => hp ? [k / (k + o), -k / (k + o), (o - k) / (k + o)] : [o / (k + o), o / (k + o), (o - k) / (k + o)]);
+  // gain at 1 kHz
+  const z = [Math.cos(w(1000) / SR), -Math.sin(w(1000) / SR)]; let g = 1;
+  for (const [b0, b1, a1] of co) { const nr = b0 + b1 * z[0], ni = b1 * z[1], dr = 1 + a1 * z[0], di = a1 * z[1]; g *= Math.hypot(nr, ni) / Math.hypot(dr, di); }
+  const y = Float64Array.from(x);
+  for (const [b0, b1, a1] of co) { let x1 = 0, y1 = 0; for (let i = 0; i < y.length; i++) { const xi = y[i], yi = b0 * xi + b1 * x1 - a1 * y1; x1 = xi; y1 = yi; y[i] = yi; } }
+  for (let i = 0; i < y.length; i++) y[i] /= g;
+  return y;
+}
+const dB = (p) => 10 * Math.log10(Math.max(p, 1e-20));
+function analyse(buf) {
+  const L = buf.getChannelData(0), R = buf.getChannelData(1), n = L.length, m = new Float64Array(n); let pw = 0;
+  for (let i = 0; i < n; i++) { m[i] = (L[i] + R[i]) / 2; pw += (L[i] * L[i] + R[i] * R[i]) / 2; }
+  const rms = dB(pw / n), a = aWeight(m), W = Math.round(0.125 * SR), H = Math.round(0.025 * SR); let laf = -Infinity;
+  for (let s = 0; s + W <= n; s += H) { let p = 0; for (let i = s; i < s + W; i++) p += a[i] * a[i]; laf = Math.max(laf, dB(2 * p / W)); }   // x2: the voice's own level before the pan law's 3 dB at the centre
+  // Welch spectrum
+  const N = 16384, spec = new Float64Array(N / 2), re = new Float64Array(N), im = new Float64Array(N); let segs = 0;
+  for (let s = 0; s + N <= n; s += N / 2, segs++) { for (let i = 0; i < N; i++) { re[i] = m[s + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; } fft(re, im); for (let k = 0; k < N / 2; k++) spec[k] += re[k] * re[k] + im[k] * im[k]; }
+  const sd = spec.map((p) => dB(p / Math.max(1, segs))), df = SR / N, cand = [];
+  for (let k = Math.ceil(30 / df); k < N / 2 - 1; k++) if (sd[k] > sd[k - 1] && sd[k] >= sd[k + 1]) { const d = 0.5 * (sd[k - 1] - sd[k + 1]) / (sd[k - 1] - 2 * sd[k] + sd[k + 1]); cand.push({ f: (k + d) * df, db: sd[k] - 0.25 * (sd[k - 1] - sd[k + 1]) * d }); }
+  cand.sort((p, q) => q.db - p.db); const peaks = [];
+  for (const c of cand) { if (peaks.every((p) => Math.abs(p.f - c.f) > 0.03 * Math.max(p.f, c.f))) peaks.push(c); if (peaks.length === 3) break; }
+  // envelope (10 ms blocks) and pitch track (zero crossings in 20 ms) periods by autocorrelation
+  const period = (sig, dt, lo, hi) => { const k = sig.length, mu = sig.reduce((s, v) => s + v, 0) / k, v = sig.map((x) => x - mu), e0 = v.reduce((s, x) => s + x * x, 0) || 1; let best = null, br = 0.2;
+    const l0 = Math.round(lo / dt), l1 = Math.min(Math.round(hi / dt), k - 2), rr = new Float64Array(l1 + 2);
+    for (let lag = l0; lag <= l1; lag++) { let r = 0; for (let i = 0; i + lag < k; i++) r += v[i] * v[i + lag]; rr[lag] = r / e0 * k / (k - lag); if (rr[lag] > br) br = rr[lag]; }
+    // the shortest lag whose peak comes within 15 % of the best (not a multiple of the period)
+    if (br > 0.2) for (let lag = l0 + 1; lag < l1; lag++) if (rr[lag] >= rr[lag - 1] && rr[lag] >= rr[lag + 1] && rr[lag] >= 0.85 * br) { best = +(lag * dt).toFixed(3); break; }
+    return best; };
+  const B = Math.round(0.01 * SR), env = []; for (let s = 0; s + B <= n; s += B) { let p = 0; for (let i = s; i < s + B; i++) p += m[i] * m[i]; env.push(Math.sqrt(p / B)); }
+  const Z = Math.round(0.02 * SR), zc = []; for (let s = 0; s + Z <= n; s += Z) { let c = 0; for (let i = s + 1; i < s + Z; i++) if ((m[i - 1] < 0) !== (m[i] < 0)) c++; zc.push(c); }
+  const S4 = Math.round(0.25 * SR), slow = []; for (let s = 0; s + S4 <= n; s += S4) { let p = 0; for (let i = s; i < s + S4; i++) p += m[i] * m[i]; slow.push(Math.sqrt(p / S4)); }
+  const dur = n / SR;
+  return { rms: +rms.toFixed(1), laf: +laf.toFixed(1), peaks: peaks.map((p) => ({ f: +p.f.toFixed(1), db: +p.db.toFixed(1) })), envPeriod: period(env, 0.01, 0.06, Math.min(2, dur / 2)), slowPeriod: period(slow, 0.25, 1.5, Math.min(8, dur / 2)), pitchPeriod: period(zc, 0.02, 0.3, Math.min(6, dur / 2)), m };
+}
+// spectrogram: log frequency 40 Hz-16 kHz, 70 dB below the loudest bin
+function spectrogram(m, title) {
+  const N = 2048, H = 512, W = 960, Hh = 360, PADL = 52, PADB = 22, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+  const g = cv.getContext('2d'), frames = Math.floor((m.length - N) / H), cols = W - PADL, rows = Hh - PADB - 18, re = new Float64Array(N), im = new Float64Array(N);
+  const img = new Float32Array(cols * rows), f0 = Math.log(40), f1 = Math.log(16000); let mx = -Infinity;
+  for (let c = 0; c < cols; c++) {
+    const s = Math.floor(c / cols * frames) * H; for (let i = 0; i < N; i++) { re[i] = m[s + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; } fft(re, im);
+    for (let r = 0; r < rows; r++) { const fa = Math.exp(f0 + (f1 - f0) * (rows - 1 - r) / rows), fb = Math.exp(f0 + (f1 - f0) * (rows - r) / rows); let p = 0; const ka = Math.floor(fa / SR * N), kb = Math.max(ka, Math.floor(fb / SR * N));
+      for (let k = ka; k <= kb; k++) p = Math.max(p, re[k] * re[k] + im[k] * im[k]); const v = dB(p); img[r * cols + c] = v; if (v > mx) mx = v; }
+  }
+  const stops = [[0, 0, 4], [40, 10, 90], [120, 28, 110], [200, 60, 60], [245, 140, 30], [252, 230, 120]];
+  const id = g.createImageData(cols, rows);
+  for (let i = 0; i < img.length; i++) { const u = Math.max(0, Math.min(1, (img[i] - mx + 70) / 70)) * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(u)), w = u - k;
+    for (let ch = 0; ch < 3; ch++) id.data[i * 4 + ch] = stops[k][ch] * (1 - w) + stops[k + 1][ch] * w; id.data[i * 4 + 3] = 255; }
+  g.fillStyle = '#111'; g.fillRect(0, 0, W, Hh); g.putImageData(id, PADL, 18);
+  g.fillStyle = '#ddd'; g.font = '12px monospace'; g.fillText(title, PADL, 13);
+  for (const f of [50, 100, 250, 500, 1000, 2000, 5000, 10000]) { const y = 18 + (rows - 1) - (Math.log(f) - f0) / (f1 - f0) * rows; g.fillText(f >= 1000 ? f / 1000 + 'k' : String(f), 4, y + 4); g.fillRect(PADL - 6, y, 5, 1); }
+  const dur = m.length / SR; for (let s = 0; s <= dur; s += 1) { const x = PADL + s / dur * cols; g.fillText(s + 's', x - 6, Hh - 6); g.fillRect(x, 18 + rows, 1, 4); }
+  document.getElementById('pics').appendChild(cv);
+  return cv.toDataURL('image/webp', 0.82);
+}
+
+async function main() {
+  let liveState = 'none'; try { const AC = new AudioContext(); await new Promise((r) => setTimeout(r, 300)); liveState = AC.state; AC.close(); } catch (e) { liveState = 'error ' + e; }
+  const results = [];
+  for (const S of SCENES) {
+    if (ONLY && !ONLY.includes(S.name)) continue;
+    const oac = new OfflineAudioContext(2, Math.round(S.dur * SR), SR), G = buildGraph(oac, { limiter: false }), dBA = S.run(G);
+    const buf = await oac.startRendering(), A = analyse(buf);
+    const img = CALIB ? null : spectrogram(A.m, `${S.name}: ${S.what}; ${dBA.toFixed(1)} dBA there, gain ${gainOf(dBA).toFixed(3)}; fast max ${A.laf} dBFS(A)`);
+    delete A.m; results.push({ name: S.name, what: S.what, dBA: +dBA.toFixed(1), gain: +gainOf(dBA).toFixed(4), ...A, img });
+  }
+  const F = [], tau = []; bellPartials(F, tau);
+  window.__audiocheck = { done: true, calib: CALIB, liveState, norm: NORM, tones: [pv('snd_siren_lo'), pv('snd_siren_hi')], bellF: F, bellRatio: pv('snd_bell_ratio'), results };
+  document.getElementById('out').innerHTML = '<table><tr><th>voice</th><th>dBA</th><th>gain</th><th>fast max</th><th>rms</th><th>peaks Hz</th><th>env s</th><th>pitch s</th></tr>' +
+    results.map((r) => `<tr><td>${r.name}</td><td>${r.dBA}</td><td>${r.gain}</td><td>${r.laf}</td><td>${r.rms}</td><td>${r.peaks.map((p) => p.f).join(' ')}</td><td>${r.envPeriod}</td><td>${r.pitchPeriod}</td></tr>`).join('') + '</table>';
+}
+main().catch((e) => { window.__audiocheck = { done: true, error: String(e && e.stack || e) }; document.getElementById('out').textContent = String(e); });
+</script></body></html>

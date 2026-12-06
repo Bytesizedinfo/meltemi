@@ -85,6 +85,7 @@ const CORE = [
 // Test groups from later phases are appended here.
 const GROUPS = [CORE, TESTS_VEHICLE, TESTS_WORLD, TESTS_PEDS, TESTS_TRAFFIC, TESTS_DRESSING, TESTS_LIGHT, TESTS_UI, TESTS_POLICE, TESTS_FIGHT, TESTS_DIALOGUE, TESTS_RIDES, TESTS_STORY, TESTS_WEATHER, TESTS_PLACES, TESTS_PIECES, TESTS_ECONOMY, TESTS_SHOPS, TESTS_CLOTHES, TESTS_LOOKS, TESTS_PROPERTY];
 export function addTests(list) { GROUPS.push(list); }
+import { TESTS_AUDIO } from './tests_audio.js'; addTests(TESTS_AUDIO);
 const ALL = () => GROUPS.flat();
 
 export async function runAll(write, filter) {

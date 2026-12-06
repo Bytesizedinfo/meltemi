@@ -130,7 +130,7 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
   const gl = renderer.getContext(), tq = gl.getExtension('EXT_disjoint_timer_query_webgl2'), pending = [];
   window.__perf = { reset() { for (const k in buf) buf[k].length = 0; if (prof) prof.clear(); }, raw: () => buf,
     hooks: () => prof && Object.fromEntries([...prof].map(([k, r]) => { const a = Array.from(r.a.subarray(0, Math.min(r.n, 1800))); return [k, { mean: +(a.reduce((q, x) => q + x, 0) / (a.length || 1)).toFixed(3), p50: pct(a, 0.5), p95: pct(a, 0.95), max: +Math.max(...a).toFixed(2) }]; })),
-    summary() { const info = renderer.info.render, v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); const o = { view: auto ? 'drive-auto' : 'drive', frames: buf.interval.length, draws: info.calls, tris: info.triangles, buffer: [v.x, v.y], scale: +scale.toFixed(2), gpuTimer: !!tq };
+    summary() { const info = renderer.info.render, v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); const o = { view: auto ? 'drive-auto' : 'drive', frames: buf.interval.length, total: ctx.frames, draws: info.calls, tris: info.triangles, buffer: [v.x, v.y], scale: +scale.toFixed(2), gpuTimer: !!tq };
       for (const s of statsS) Object.assign(o, s.stats());
       o.programs = renderer.info.programs.length;
       for (const k of ['interval', 'cpu', 'sim', 'gpu']) o[k] = { p50: pct(buf[k], 0.5), p95: pct(buf[k], 0.95), p99: pct(buf[k], 0.99) }; o.worstFrame = buf.interval.length ? +Math.max(...buf.interval).toFixed(1) : null; o.cpuOver50 = buf.cpu.filter((c) => c > 50).length; return o; } };

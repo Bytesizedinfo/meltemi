@@ -624,6 +624,21 @@ def far_check(b):   # systems/leads.js and vehicles.js: the ground's colliders f
           and math.hypot(s4["leads"][0]["x"] - s3["leads"][0]["x"], s4["leads"][0]["z"] - s3["leads"][0]["z"]) > 1.0 and stood(s4["leads"][0])
           and cars_put and all(c["hung"] for c in s1["cars"]) and not any(c["hung"] for c in s2["cars"]))
     pg.close(); return { "ok": ok, "errors": errs }
+def audio_check(b):   # js/game/sound/graph.js through tools/audiocheck.html: the siren and one bell stroke rendered offline (OfflineAudioContext, the game's own graph); the siren's two strongest frequencies are the registry's two tones within 2 %, and the bell's three strongest peaks are its partials, standing in the registry's ratios within 3 %
+    pg = b.new_page(viewport={"width": 1100, "height": 900}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/tools/audiocheck.html?only=siren,bell", wait_until="load")
+    pg.wait_for_function("() => window.__audiocheck && window.__audiocheck.done", timeout=120000)
+    r = pg.evaluate("() => { const a = window.__audiocheck; return { error: a.error || null, tones: a.tones, bellF: a.bellF, ratio: a.bellRatio, res: (a.results || []).map((x) => ({ name: x.name, peaks: x.peaks.map((p) => p.f), cyc: x.pitchPeriod })) }; }")
+    pg.close()
+    if r["error"]: errs.append(r["error"]); return {"ok": False, "errors": errs}
+    by = {x["name"]: x for x in r["res"]}
+    top = sorted(by["siren"]["peaks"][:2]) if "siren" in by else []; tones = sorted(r["tones"])
+    siren = len(top) == 2 and all(abs(a / c - 1) < 0.02 for a, c in zip(top, tones))
+    pk = by["bell"]["peaks"][:3] if "bell" in by else []; F, R = r["bellF"], r["ratio"]
+    idx = [min(range(len(F)), key=lambda i: abs(F[i] / f - 1)) for f in pk]
+    bell = len(pk) == 3 and len(set(idx)) == 3 and all(abs(F[i] / f - 1) < 0.03 for i, f in zip(idx, pk)) and all(abs((pk[j] / pk[0]) / (R[idx[j]] / R[idx[0]]) - 1) < 0.03 for j in (1, 2))
+    print("audio        ", {"sirenTop2": top, "tones": tones, "sirenCycle": by.get("siren", {}).get("cyc"), "bellTop3": pk, "partials": [R[i] for i in idx], "siren": siren, "bell": bell})
+    return {"ok": siren and bell, "errors": errs}
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -654,6 +669,7 @@ with sync_playwright() as p:
     looks = looks_check(b) if "--nolooks" not in sys.argv else {}
     prop = property_check(b) if "--noproperty" not in sys.argv else {}
     far = far_check(b) if "--nofar" not in sys.argv else {}
+    audio = audio_check(b) if "--noaudio" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -710,6 +726,9 @@ if prop:
 if far:
     checks["far apart: the lead and the cars left 800 m from the played lead stay where they are (no ground is loaded there), and Tab finds the lead standing and able to walk"] = far["ok"]
     errs += far["errors"]
+if audio:
+    checks["audio: the siren's two strongest frequencies are the registry's two tones within 2 % and a bell stroke's strongest partials stand in its ratios within 3 % (rendered offline by the game's own sound graph)"] = audio["ok"]
+    errs += audio["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

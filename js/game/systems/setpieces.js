@@ -1567,6 +1567,7 @@ export function create(ctx) {
   let cutLead = -1;
 
   ctx.setpieces = {
+    ferry: () => (ferryOn ? fAt : null),   // systems/audio.js: the car ferry of m08 ({ x, z, yaw, ramp, gone }) while she is shown
     has: (n) => !!HANDLERS[n],
     running: () => (H && runner.piece ? runner.piece.name : null),
     // systems/story.js: the played lead's pending stub that has a piece; null until the piece hands back its outcome

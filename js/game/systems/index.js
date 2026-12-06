@@ -17,7 +17,7 @@ export const SYSTEMS = [
   ['camera', () => import('./camera.js')],       // chase and on-foot views, mouse look
   ['views', () => import('./views.js')],         // ?view=harbour|coast|lane|night: the mockup's four framings (look parity)
   ['interiors', () => import('./interiors.js')], // rooms behind story places' doors (archive, town hall back room, Cella 3): fades, colliders, the camera inside (ctx.interior)
-  ['audio', () => import('./audio.js')],         // engine, tyres and wind; M mutes
+  ['audio', () => import('./audio.js')],         // the island's sound: vehicles, sirens, sea, wind, rain, cicadas, bells, the crowd, footsteps, the ferry's horn; M mutes; ?nosound, ?sounddemo=
   ['world', () => import('./world.js')],         // colliders streamed around the player, scenery around the camera
   ['weather', () => import('./weather.js')],     // calendar days, rain, wind, sea state, wet surfaces and grip (ctx.weather); ?weather=clear|cloudy|rain|storm, ?norain
   ['light', () => import('./light.js')],         // lamp map (street lamps, quay lanterns, open shopfronts light everything), sea glints; ?nolampmap

@@ -38,7 +38,7 @@ Every hook runs in list order.
 | camera | | | | chase or on-foot view, `ctx.focus` | mouse look |
 | views | places the view on the first step; coast: scripted driver | | | holds the framing; `viewReady` | `?view`, `?cam` |
 | interiors | door triggers, the fade, the room's colliders in place of the building's while a lead is inside | | | the room's mesh (in the scene only while used), the camera kept inside | rooms behind story places' doors (archive, town hall back room, Cella 3); `?nointeriors`; stats `interior`, `roomsShown`; saves `interiors` |
-| audio | | | | engine, tyres, wind | M |
+| audio | | | | listener; the six loudest vehicles, sirens on beacon cars, the driven car, footsteps; ambience ten times a second; bells on the hour; the ferry's horn | M; ?nosound, ?sounddemo=siren\|bell\|cicadas\|storm\|harbour; stats soundMs, soundMsMed, soundVoices, soundState |
 | world | colliders around the player | | | sky, sea, ground, town, plants, lamps around the camera | stats |
 | weather | the day's weather and sea state, wetness and drying, ferries running or not (every sixth step) | | | sky, fog, sun, sea, wet surfaces, rain streaks | `?weather=clear\|cloudy\|rain\|storm`, `?date=2026-04-03`, `?norain`; saves `weather` (with the date) |
 | light | | | | lamp map window and uploads, lamp level, shop hours by the calendar's day, sea glints | `?nolampmap`; stats `lampTiles`, `lampBuilt`, `lampBuildMs` |

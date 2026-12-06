@@ -527,7 +527,7 @@ export async function create(ctx) {
       const t = ctx.simTime;
       let gS = null, gd = 80 * 80;
       for (const S of slots) {
-        const u = S.unit, on = !!((u && u.lights) || S.demoLights) && !ctx.driverOf(S.car) && S.visible; S.car.view.setBeacon(on, t + S.i * 0.19);
+        const u = S.unit, on = !!((u && u.lights) || S.demoLights) && !ctx.driverOf(S.car) && S.visible; S.car.beacon = on; S.car.view.setBeacon(on, t + S.i * 0.19);   // car.beacon: read by systems/audio.js (the siren)
         if (on) { const p = S.car.cur.p, d = (p.x - camera.position.x) ** 2 + (p.z - camera.position.z) ** 2; if (d < gd) { gd = d; gS = S; } }
       }
       // the wash and halo follow the flashing car nearest the camera; each lens lights its side in turn
