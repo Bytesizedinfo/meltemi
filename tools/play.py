@@ -602,6 +602,28 @@ def property_check(b):   # systems/property.js with real keys: Lena (given an ou
           and s3["last"] and s3["last"]["what"] == "slept" and s3["last"]["days"] == 1 and s3["last"]["clock"] == home["wake"] and 0 <= s3["clock"] - home["wake"] < 10 and s3["date"] == home["next"]
           and s4["wearing"] == "f02" and s4["last"]["what"] == "wear")
     pg.close(); return { "ok": ok, "errors": errs }
+def far_check(b):   # systems/leads.js and vehicles.js: the ground's colliders follow the played lead, so whoever and whatever is left far away must stay put. Lena on foot is put down 800 m from the start; Nico (not played) and both cars stay where they stand; Tab plays Nico for four seconds and Tab again finds Lena where she was left, on the ground, able to walk
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&nostory&notraffic&nopolice", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    RD = """() => { const g = window.__game, r = (v) => +v.toFixed(2);
+      return { active: g.active, leads: g.leads.map((L) => { const f = L.walker.feet(); return { x: r(f.x), y: r(f.y), z: r(f.z), ground: r(g.isl.height(f.x, f.z)) }; }),
+        cars: g.cars.filter((c) => !c.police).map((c) => { const t = c.body.rb.translation(); return { x: r(t.x), y: r(t.y), z: r(t.z), hung: !!c.hung }; }) }; }"""
+    s0 = pg.evaluate(RD)
+    pg.evaluate("() => { const g = window.__game, L = g.leads[0], x = 600, z = -300; L.walker.place(x, g.isl.height(x, z) + 0.3, z, 0); L.prev = L.walker.feet(); L.cur = { ...L.prev }; }")
+    pg.wait_for_timeout(3000); s1 = pg.evaluate(RD)
+    pg.keyboard.press("Tab"); pg.wait_for_timeout(4000); s2 = pg.evaluate(RD)
+    pg.keyboard.press("Tab"); pg.wait_for_timeout(1500); s3 = pg.evaluate(RD)
+    pg.keyboard.down("KeyW"); pg.wait_for_timeout(2000); pg.keyboard.up("KeyW"); pg.wait_for_timeout(300); s4 = pg.evaluate(RD)
+    near = lambda a, c, tol: math.hypot(a["x"] - c["x"], a["z"] - c["z"]) < tol and abs(a["y"] - c["y"]) < tol
+    stood = lambda L: abs(L["y"] - L["ground"]) < 0.6
+    cars_put = all(near(s0["cars"][i], s[k][i], 0.5) for s, k in ((s1, "cars"), (s2, "cars"), (s3, "cars")) for i in range(len(s0["cars"])))
+    print("far apart    ", {"nico": s1["leads"][1], "lena": s2["leads"][0], "lenaBack": s3["leads"][0], "walked": round(math.hypot(s4["leads"][0]["x"] - s3["leads"][0]["x"], s4["leads"][0]["z"] - s3["leads"][0]["z"]), 1), "cars": s2["cars"], "active": [s1["active"], s2["active"], s3["active"]]})
+    ok = (s1["active"] == 0 and s2["active"] == 1 and s3["active"] == 0 and near(s0["leads"][1], s1["leads"][1], 0.3) and stood(s1["leads"][1])
+          and near(s1["leads"][0], s2["leads"][0], 0.3) and near(s1["leads"][0], s3["leads"][0], 0.3) and stood(s3["leads"][0])
+          and math.hypot(s4["leads"][0]["x"] - s3["leads"][0]["x"], s4["leads"][0]["z"] - s3["leads"][0]["z"]) > 1.0 and stood(s4["leads"][0])
+          and cars_put and all(c["hung"] for c in s1["cars"]) and not any(c["hung"] for c in s2["cars"]))
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -631,6 +653,7 @@ with sync_playwright() as p:
     clothes = clothes_check(b) if "--noclothes" not in sys.argv else {}
     looks = looks_check(b) if "--nolooks" not in sys.argv else {}
     prop = property_check(b) if "--noproperty" not in sys.argv else {}
+    far = far_check(b) if "--nofar" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -684,6 +707,9 @@ if looks:
 if prop:
     checks["property: walks Lena to her home's door with real keys, sleeps until morning (the clock reads the morning hour, the calendar is the next day) and changes into an outfit she owns"] = prop["ok"]
     errs += prop["errors"]
+if far:
+    checks["far apart: the lead and the cars left 800 m from the played lead stay where they are (no ground is loaded there), and Tab finds the lead standing and able to walk"] = far["ok"]
+    errs += far["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)
