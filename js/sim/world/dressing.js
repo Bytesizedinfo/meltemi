@@ -18,6 +18,8 @@
 //   D.stops   [{ x, z, y, yaw, kind: 'bus' | 'taxi', w, l }]  the yellow-marked minibus and taxi stop near the ferry mole
 //   D.ferry   { x, z, y, yaw, w, l, side }  the ramp area on the ferry mole where a ferry's stern ramp lands
 //   D.walls   [[[x, z, yTop, yBase]...]]  masonry parapets along main roads where the ground falls away to the sea
+//   D.bankFrom  index in D.walls of the first wall at the foot of a road cutting (the runs before it are the sea-side
+//             parapets): a main road cut into a slope has a masonry wall at the back of its shoulder on the uphill side
 //   D.boats   [{ x, z, yaw, L, B, kind: 'gozzo' | 'cabin' | 'open', hull, accent, ph, lines: [[x, y, z, x, y, z]] }]
 //             yaw as for cars: bow along (cos yaw, -sin yaw); lines run from the stern to a bollard or ring ashore
 //   D.hire    { hut: { x, y, z, yaw }, rack: [{ x, y, z, yaw }], berths: [{ x, z, yaw, step: { x, y, z } }] }  Nico's hire
@@ -122,6 +124,9 @@ register({
   laundry_gap: C(5.5, 'm', 'dr_osm_lanes', 'ESTIMATE: lines only across lanes narrower than about 5 m (stepped lanes measure 2.5-5 m between facing walls)', [4.0, 6.0]),
   parapet_h: C(0.8, 'm', 'dr_dm236', 'ESTIMATE: height above the road of the masonry parapet on cliff roads; DM 236 asks 1.00 m only of stair and terrace parapets', [0.6, 1.0]),
   parapet_w: C(0.45, 'm', 'dr_dm236', 'ESTIMATE: thickness of that parapet', [0.3, 0.6]),
+  bankwall_h: C(1.1, 'm', 'dr_dm236', 'ESTIMATE (design): height above the road of the masonry wall at the foot of a road cutting, a little over the cliff parapet (parapet_h); DM 236 asks 1.00 m of stair and terrace parapets', [0.8, 1.5]),
+  bankwall_cut: C(1.2, 'm', 'dr_dm236', 'ESTIMATE (design): a cutting gets its wall where the bank 8 m back from the carriageway stands this much above the road; the wall then runs on until the bank falls under 0.6 of it', [0.8, 2.0]),
+  bankwall_off: C(0.75, 'm', 'dr_dm236', 'ESTIMATE (design): the wall\'s face stands this far behind the carriageway\'s edge: behind the lamp posts (0.6 m), on the flat shoulder (1 m)', [0.7, 0.9]),
   car_bay: S([2.5, 5.0], 'm', 'dr_car_bay', 'car bay at 90 degrees: width, length'),
   moto_bay: S([1.4, 2.5], 'm', 'dr_moto_bay', 'motorcycle and scooter bay: width, length'),
   bay_line: S(0.12, 'm', 'dr_art149', 'width of the painted bay lines'),
@@ -708,10 +713,41 @@ export function buildDressing(isl, buildings) {
   }
   // ======================= the story's places (js/sim/world/places.js): last, over what stood on their ground =======================
   const story = placeStory(isl, buildings, D, surfaceAt); D.places = story.places; D.rooms = story.rooms;
+  // ======================= walls at the foot of cuttings: after everything else, where nothing stands =======================
+  // A main road cut into a slope gets a masonry wall at the back of its shoulder on the uphill side (the lamp posts
+  // stand in front of it), where the bank 8 m back stands well above the road. The ground is not regraded: the bank
+  // behind stays (the baked town's heights depend on it). The wall keeps off buildings, junction discs, other
+  // carriageways, the promenade and all that the dressing and the story have placed; short runs are dropped.
+  D.bankFrom = D.walls.length;
+  { const bh = pv('bankwall_h'), pw = pv('parapet_w'), cut = pv('bankwall_cut'), e0 = pv('bankwall_off');
+    const TG = 8, taken = new Map(), tkey = (i, j) => i * 92821 + j, add = (x, z, r) => { for (let i = Math.floor((x - r) / TG); i <= Math.floor((x + r) / TG); i++) for (let j = Math.floor((z - r) / TG); j <= Math.floor((z + r) / TG); j++) { const k = tkey(i, j); if (!taken.has(k)) taken.set(k, []); taken.get(k).push([x, z, r]); } };
+    const along = (ax, az, bx, bz, r, step = 1) => { const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / step)); for (let q = 0; q <= n; q++) add(ax + ((bx - ax) * q) / n, az + ((bz - az) * q) / n, r); };
+    for (const it of D.items) add(it.x, it.z, 1.5);
+    for (const p of D.plants) add(p.x, p.z, 1);
+    for (const s of D.seats) add(s.x, s.z, 1);
+    for (const s of D.stops) add(s.x, s.z, (s.l || 6) / 2 + 2);
+    for (const l of D.lamps) add(l.x, l.z, 0.8);
+    for (const o of D.obstacles) add(o.x, o.z, (o.r ?? Math.hypot(o.hx, o.hz)) + 0.6);
+    for (const pa of D.paths) for (let i = 0; i < pa.pts.length - 1; i++) along(pa.pts[i].x, pa.pts[i].z, pa.pts[i + 1].x, pa.pts[i + 1].z, (pa.width || 2) / 2 + 1.2);
+    for (const st of D.steps) along(st.a.x, st.a.z, st.b.x, st.b.z, st.W / 2 + 1.5);
+    for (const run of D.walls) for (let i = 0; i < run.length - 1; i++) along(run[i][0], run[i][1], run[i + 1][0], run[i + 1][1], 2);
+    for (const pl of Object.values(D.places || {})) { add(pl.x, pl.z, 8); if (pl.stand) add(pl.stand.x, pl.stand.z, 5); for (const en of pl.entries || []) { add(en.x, en.z, 5); if (en.out) add(en.out.x, en.out.z, 4); } }
+    const hit = (x, z) => (taken.get(tkey(Math.floor(x / TG), Math.floor(z / TG))) || []).some((o) => Math.hypot(o[0] - x, o[1] - z) < o[2] + pw / 2);
+    for (const r of isl.roads) { if (r.lane) continue;
+      for (const sd of [-1, 1]) { let run = [], on = false;
+        const flush = () => { if (run.length >= 5) { D.walls.push(run.map((p) => p.map(r2))); edgeBoxes(run.map((p) => [p[0], p[1]])); } run = []; on = false; };
+        for (let k = 1; k < r.pts.length - 1; k++) { const p = r.pts[k], a = r.pts[k - 1], b = r.pts[k + 1], tx = b.x - a.x, tz = b.z - a.z, L = Math.hypot(tx, tz) || 1, nx = (-tz / L) * sd, nz = (tx / L) * sd;
+          const off = r.width / 2 + e0 + pw / 2, x = p.x + nx * off, z = p.z + nz * off, rise = isl.height(p.x + nx * (r.width / 2 + 8), p.z + nz * (r.width / 2 + 8)) - p.y;
+          if (rise < (on ? cut * 0.6 : cut) || isl.height(x, z) < 1 || blocked(x, z, 2) || blocked(x + nx * 2.5, z + nz * 2.5, 2) || onWholeDisc(x, z, 2) || carriage(x, z) < e0 + pw / 2 - 0.1 || promAt(x, z).inside || hit(x, z)) { flush(); continue; }
+          const l = run[run.length - 1]; if (l) { const d = Math.hypot(l[0] - x, l[1] - z), fwd = ((x - l[0]) * tx + (z - l[1]) * tz) / L; if (d > 6 || fwd < 0.5) { if (d > 6) flush(); else continue; } }
+          on = true; run.push([x, z, p.y + bh, Math.min(isl.height(x, z), p.y) - 0.4]); }
+        flush(); } }
+  }
   return D;
 }
 
-// The ground the dressing covers (promenade, moles, jetty, breakwater, stepped passages) on a 2 m grid:
+// The ground the dressing covers (promenade, moles, jetty, breakwater, stepped passages, the walls at the foot of
+// cuttings) on a 2 m grid:
 //   const covered = dressingCover(D); covered(x, z, margin) -> true on or within margin of it (the flora keeps off)
 export function dressingCover(D) {
   const G = 2, cells = new Set(), mark = (x, z) => cells.add(Math.floor(x / G) * 100003 + Math.floor(z / G));
@@ -721,6 +757,8 @@ export function dressingCover(D) {
     for (let f = 0; f <= 1; f += 0.05) mark(a[0] + (a[C * 3 - 3] - a[0]) * f, a[2] + (a[C * 3 - 1] - a[2]) * f); }
   for (const d of D.decks) fill(d.x, d.z, d.ux, d.uz, d.L, -d.W / 2, d.W / 2);
   for (const st of D.steps) { const dx = st.b.x - st.a.x, dz = st.b.z - st.a.z, L = Math.hypot(dx, dz); fill(st.a.x, st.a.z, dx / L, dz / L, L, -st.W / 2 - 0.5, st.W / 2 + 0.5); }
+  // the walls at the foot of cuttings (the sea-side parapets stand where no plant grows anyway)
+  for (const run of (D.walls || []).slice(D.bankFrom ?? Infinity)) for (let i = 0; i < run.length - 1; i++) { const dx = run[i + 1][0] - run[i][0], dz = run[i + 1][1] - run[i][1], L = Math.hypot(dx, dz) || 1; fill(run[i][0], run[i][1], dx / L, dz / L, L, 0, 0); }
   return (x, z, m = 0) => { for (let i = Math.floor((x - m) / G); i <= Math.floor((x + m) / G); i++) for (let j = Math.floor((z - m) / G); j <= Math.floor((z + m) / G); j++) if (cells.has(i * 100003 + j)) return true; return false; };
 }
 

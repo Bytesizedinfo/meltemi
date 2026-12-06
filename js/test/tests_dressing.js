@@ -83,7 +83,7 @@ export const TESTS_DRESSING = [
       const boug = D.plants.filter((p) => p.t === 'boug'); for (const p of boug) if (p.h > bHi) out.plants++;
       const furniture = pv('table_size')[0] > pv('chair_size')[3] && pv('parasol_size')[1] > 2.1 && pv('bench_len') > 1.4 && pv('bench_depth') > 0.3 && pv('bollard30')[0] > pv('bollard20')[0] && pv('pot_sizes')[2] > pv('pot_sizes')[0];
       // parapets on the cliff road: their top the registered height above the road beside them
-      const isl = island(); let parapetErr = 0, parapetPts = 0; for (const run of D.walls) for (const [x, z, yt] of run) { const r = isl.road(x, z); parapetPts++; parapetErr = Math.max(parapetErr, Math.abs(yt - r.y - pv('parapet_h'))); }
+      const isl = island(); let parapetErr = 0, parapetPts = 0; for (const run of D.walls.slice(0, D.bankFrom ?? D.walls.length)) for (const [x, z, yt] of run) { const r = isl.road(x, z); parapetPts++; parapetErr = Math.max(parapetErr, Math.abs(yt - r.y - pv('parapet_h'))); }
       out.parapet = { points: parapetPts, maxErrM: +parapetErr.toFixed(3) };
       const pass = routesOk && parapetPts > 50 && parapetErr < 0.06 && pv('parapet_w') < 0.7 && D.steps.length >= 8 && !out.stairs.length && !out.bollards && !out.seats && !out.seatGap && !out.boats.length && !out.plants && furniture && boug.length > 100;
       return { pass, info: { passages: D.steps.filter((s) => !s.route).length, routes: D.routes, risers: D.steps.filter((s) => !s.route).map((s) => s.riser), badStairs: out.stairs.slice(0, 3), bollardPairsTooClose: out.bollards, quayBollards: along.length, seatsOffTheirFurniture: out.seats, promenadeRowsFarFromSeats: out.seatGap, seats: D.seats.length, badBoats: out.boats.slice(0, 3), badPlants: out.plants, parapet: out.parapet } };
@@ -215,6 +215,40 @@ export const TESTS_DRESSING = [
       let plants = 0, plantsOn = 0; const hits = [];
       for (const k of chunks) { const [ci, cj] = k.split(',').map(Number); for (const p of chunkFlora(island(), blocked, ci, cj)) { plants++; for (const c of C) if (dist(c, p.x, p.z) < (c.width || 4) / 2 + 1.0) { plantsOn++; if (hits.length < 4) hits.push([SPECIES[p.k], p.x, p.z, c.lane]); } } }
       return { pass: left === 0 && steps === 0 && bays === 0 && plantsOn === 0 && plants > 100, info: { connectors: C.length, removedAtStart: removed, left, stepsOnConnectors: steps, baysOnConnectors: bays, plantsChecked: plants, plantsOnConnectors: plantsOn, hits } };
+    },
+  },
+  {
+    name: 'bank_walls', tag: 'F', covers: ['bankwall_h', 'bankwall_cut', 'bankwall_off'],
+    async run() {
+      // the walls at the foot of road cuttings (the runs of D.walls from D.bankFrom): on a main road's shoulder at the
+      // registered set-back, their top the registered height above the road, the bank behind them standing above the
+      // road, and clear of buildings, junction discs, the baked furniture, plants, seats, stops, steps and paths, the
+      // story's places and the traffic's connectors
+      const isl = island(), D = BAKED, runs = D.walls.slice(D.bankFrom), inB = footprintIndex(town()), pw = pv('parapet_w'), bad = [], note = (why, x, z) => { if (bad.length < 8) bad.push([why, +x.toFixed(1), +z.toFixed(1)]); else bad.n = (bad.n || 8) + 1; };
+      let C = []; try { const lanes = await import('../sim/traffic/lanes.js'); C = lanes.buildLanes(isl, { buildings: town() }).connectors || []; } catch (e) { /* no traffic module: nothing to keep clear of */ }
+      const segD = (a, b, x, z) => { const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L2)); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
+      const segs = []; for (const run of runs) for (let i = 0; i < run.length - 1; i++) segs.push([run[i], run[i + 1]]);
+      const near = (x, z, r) => segs.some(([a, b]) => Math.abs(a[0] - x) < 8 + r && Math.abs(a[1] - z) < 8 + r && segD(a, b, x, z) < r + pw / 2);
+      const line = (ax, az, bx, bz, r, why) => { const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 0.5)); for (let q = 0; q <= n; q++) { const x = ax + ((bx - ax) * q) / n, z = az + ((bz - az) * q) / n; if (near(x, z, r)) { note(why, x, z); return; } } };
+      let pts = 0, len = 0, hErr = 0, offErr = 0, lowBank = 0, lanes = 0;
+      for (const run of runs) for (let i = 0; i < run.length; i++) { const [x, z, yt] = run[i], q = isl.road(x, z); pts++;
+        if (i) len += Math.hypot(x - run[i - 1][0], z - run[i - 1][1]);
+        if (q.road.lane) lanes++;
+        hErr = Math.max(hErr, Math.abs(yt - q.y - pv('bankwall_h'))); offErr = Math.max(offErr, Math.abs(q.excess - pv('bankwall_off') - pw / 2));
+        let rise = -Infinity; for (const sd of [-1, 1]) { const cx = x - q.tangent.z * sd * 7, cz = z + q.tangent.x * sd * 7, c = isl.road(cx, cz); if (!c || c.excess > q.excess + 3) rise = Math.max(rise, isl.height(cx, cz) - q.y); }
+        if (rise < 0.6 * pv('bankwall_cut') - 0.2) lowBank++;
+        if (inB(x, z, 1.5)) note('building', x, z);
+        if (isl.junctions.some((J) => Math.hypot(J.x - x, J.z - z) < J.r + 1.5)) note('junction', x, z); }
+      for (const it of D.items) if (near(it.x, it.z, 0.4)) note('item ' + it.t, it.x, it.z);
+      for (const p of D.plants) if (near(p.x, p.z, 0.3)) note('plant', p.x, p.z);
+      for (const s of D.seats) if (near(s.x, s.z, 0.5)) note('seat', s.x, s.z);
+      for (const s of D.stops) if (near(s.x, s.z, 2)) note('stop', s.x, s.z);
+      for (const st of D.steps) line(st.a.x, st.a.z, st.b.x, st.b.z, st.W / 2 + 0.5, 'steps');
+      for (const pa of D.paths) for (let i = 0; i < pa.pts.length - 1; i++) line(pa.pts[i].x, pa.pts[i].z, pa.pts[i + 1].x, pa.pts[i + 1].z, (pa.width || 2) / 2 + 0.3, 'path ' + pa.kind);
+      for (const pl of Object.values(D.places || {})) { if (near(pl.x, pl.z, 4)) note('place ' + pl.id, pl.x, pl.z); for (const en of pl.entries || []) if (near(en.x, en.z, 3)) note('entry ' + pl.id, en.x, en.z); }
+      for (const c of C) for (let k = 0; k < c.pts.length - 1; k++) line(c.pts[k][0], c.pts[k][1], c.pts[k + 1][0], c.pts[k + 1][1], (c.width || 4) / 2 + 1, 'connector');
+      const pass = runs.length >= 12 && len > 700 && lanes === 0 && hErr < 0.06 && offErr < 0.1 && lowBank === 0 && bad.length === 0;
+      return { pass, info: { runs: runs.length, points: pts, metres: Math.round(len), onLanes: lanes, topErrM: +hErr.toFixed(3), setBackErrM: +offErr.toFixed(3), lowBank, connectors: C.length, bad, more: bad.n } };
     },
   },
   {
