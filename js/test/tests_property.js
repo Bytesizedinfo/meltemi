@@ -166,7 +166,7 @@ export const TESTS_PROPERTY = [
   {
     name: 'property_bake_current', tag: 'F', covers: ['prop_story_gap', 'prop_shop_gap', 'prop_door_road', 'prop_net_share'],
     run() {
-      // data/property.js is what the rules give on today's town (re-bake: node .dev/prop_bake.mjs --write); one shop is the
+      // data/property.js is what the rules give on today's town (re-bake: node tools/bake_property.mjs --write); one shop is the
       // estate agent: the untyped shop nearest the harbour zone's centre other than a hairdresser or pharmacy; the homes
       // are story places
       const { isl, buildings, shops } = world();
@@ -179,7 +179,7 @@ export const TESTS_PROPERTY = [
       const homes = Object.values(HOMES).every((id) => DRESSING.places[id]);
       const apart = PLACES.every((p, i) => PLACES.every((q, j) => i === j || Math.hypot(p.x - q.x, p.z - q.z) > 100));
       const pass = same && ag.length === 1 && ag[0].type === 'other' && /^(Immobiliare|Agenzia Immobiliare) /.test(ag[0].name) && !nearer.length && homes && apart;
-      return { pass, info: { same, places: now.map((p) => `${p.id} b${p.b} ${p.m2} m2`), bar, agency: ag.map((s) => `${s.id} ${s.name} ${Math.round(d(s))} m`), homes, apart, fix: same ? undefined : 'node .dev/prop_bake.mjs --write' } };
+      return { pass, info: { same, places: now.map((p) => `${p.id} b${p.b} ${p.m2} m2`), bar, agency: ag.map((s) => `${s.id} ${s.name} ${Math.round(d(s))} m`), homes, apart, fix: same ? undefined : 'node tools/bake_property.mjs --write' } };
     },
   },
 ];

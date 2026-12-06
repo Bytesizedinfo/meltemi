@@ -227,6 +227,23 @@ Set pieces while they run (`tools/cpuprof.py`, 120 s): the storm crossing of mis
 
 Look comparison (`docs/look/*-p5c.webp`): no change from the last push in any of the four views; still behind the mockup on the items the plan lists.
 
+## Push check after the economy group (2026-12-06)
+
+Wallets and jobs, shops and hours, clothing, hair dye and accessories, homes and property. Against the last pushed commit (43bbebb, served from a second checkout on port 8953), `tools/rotate.py`, 30 s runs, medians, main thread p50 / p95, GPU p50, simulation p50, in ms (processor load 3 to 13 % before each rotation):
+
+| View | rounds | now | pushed |
+|---|---|---|---|
+| harbour | 6 | 12.1 / 16.2, GPU 20.1, sim 3.5 | 12.5 / 17.6, GPU 20.0, sim 3.4 |
+| night | 4 | 10.4 / 15.4, GPU 19.8, sim 2.7 | 10.1 / 15.3, GPU 19.5, sim 2.7 |
+
+Level in both views. A first harbour rotation of four rounds read "now" 3.2 ms slower on the main thread (15.3 against 12.1) in three rounds of four. Two 45 s profiles taken straight after (`tools/cpuprof.py`, one per build) showed no file differing by more than 0.35 ms a frame and the five new systems each under 0.1 ms, and the six-round repeat above came out level: the first reading was noise. Four rounds are not always enough on this laptop; a gap is checked with a profile and a longer rotation before it is believed.
+
+Draw calls at the harbour read 125 to 152 in both builds; at night 80 or 108 in both. The new systems add none in these views (accessories and bought outfits are drawn only when worn).
+
+Look comparison (`docs/look/*-p6b.webp`): no change from the last push in any of the four views; still behind the mockup on the items the plan lists.
+
+Found while checking this group, and fixed in it: a car or a lead left far from the lead being played stood on ground whose colliders were not loaded, and fell through it (cars were put back on the nearest road point; a lead on foot kept falling). Both now stay where they were left (`systems/vehicles.js`, `systems/leads.js`).
+
 ## Next levers
 
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.
