@@ -4,7 +4,7 @@
 // voices' nodes through gain automation. One shared noise buffer (two seconds, seeded) feeds every noisy voice.
 //   const G = buildGraph(ac, { limiter = true })
 //   buses: vehicles, ambience and events go through the outside filter (G.setIndoor(t, on): low-passed and quieter
-//   indoors), footsteps and the driven car do not; a master mute (G.setMute(t, m)) and a limiter on the master.
+//   indoors), footsteps and the driven car do not; a master mute (G.setMute(t, m)) that also carries the volume (G.setVolume(t, v)) and a limiter on the master.
 //   G.gate(t), ten times a second: voices that have fallen silent leave the graph and cost nothing (spatial below).
 //   Voices (each ends in a spatial output sp: sp.place(t, gain, pan, tc) with gain from mix.js gainOf):
 //     G.driven.update(t, car | null, gain)      the car being driven: engine, hiss, tyre squeal, wind
@@ -45,7 +45,7 @@ export function buildGraph(ac, opts = {}) {
   const V = (param, v, t) => { if (!dry) param.setValueAtTime(v, t); };
 
   // ---- master: mute, limiter; the outside's filter and level (indoors) ----
-  const mute = gain(1), master = gain(1);
+  const mute = gain(1), master = gain(1); let vol = 1, muteOn = false;   // the mute gain carries the volume (settings) too
   if (opts.limiter === false) master.connect(mute).connect(ac.destination);
   else { const lim = ac.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.25; master.connect(mute).connect(lim).connect(ac.destination); }
   // outdoors the three buses go straight to the master; indoors through the low-pass (joined only then)
@@ -243,7 +243,10 @@ export function buildGraph(ac, opts = {}) {
       if (on && !filtered) { pre.disconnect(); pre.connect(outside); outside.connect(outG); filtered = true; }
       T(outside.frequency, on ? pv('snd_indoor_lp') : OPEN, t, 0.25); T(outG.gain, on ? 10 ** (pv('snd_indoor_db') / 20) : 1, t, 0.25);
     },
-    setMute(t, m) { T(mute.gain, m ? 0 : 1, t, 0.1); },
+    // mute (M) and the settings' volume on the one master gain; scheduled even while the graph runs dry (the context
+    // suspended: muted, hidden, paused), so the level is right when it resumes (T would drop an unmute made then)
+    setMute(t, m) { muteOn = m; mute.gain.setTargetAtTime(muteOn ? 0 : vol, t, 0.1); },
+    setVolume(t, v) { vol = v; mute.gain.setTargetAtTime(muteOn ? 0 : vol, t, 0.1); },
     setDry(d) { dry = d; },
     gate,   // gate(t): silent voices leave the graph (see spatial)
     voicesOn: () => { let k = 0; for (const sp of all) if (sp.on) k++; return k; },

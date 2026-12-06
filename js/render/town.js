@@ -9,6 +9,7 @@
 //                              ground-floor openings glow while open, as bright as a lit interior (EN 12464-1)
 // Every material carries the lamp map's term (js/render/lampmap.js): lamps and lit shopfronts light the walls.
 //   town.reflect(on)           true while the sea's mirrored pass renders (boxes everywhere)
+//   town.setDetail(m)          the radius of detailed facades (DETAIL_R until the settings change it)
 import * as THREE from 'three';
 import { CHUNK } from '../sim/world/town.js';
 import { PAL, SHUTC, DOORC, FRAMEC, LITW, chunkFacades } from './facades.js';
@@ -228,7 +229,7 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     }
     c.verts = c.meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0);
   };
-  let worker = null, inFlight = 0, arrivedN = 0, lastKey = null, dirty = true; const buildMs = [], ready = [];
+  let worker = null, inFlight = 0, arrivedN = 0, lastKey = null, dirty = true, detailR = DETAIL_R; const buildMs = [], ready = [];   // detailR: setDetail (settings)
   try { worker = new Worker(new URL('./town_worker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
   if (worker) {
     worker.onmessage = (e) => { inFlight--; arrivedN++; buildMs.push(Math.round(e.data.ms)); if (buildMs.length > 16) buildMs.shift(); ready.push(e.data); };
@@ -254,7 +255,7 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
       for (let di = -RING; di <= RING; di++) for (let dj = -RING; dj <= RING; dj++) {
         const i = ci + di, j = cj + dj, k = key(i, j); if (!byChunk.has(k)) continue;
         const dx = Math.max(i * CHUNK - x, 0, x - (i + 1) * CHUNK), dz = Math.max(j * CHUNK - z, 0, z - (j + 1) * CHUNK), d = Math.hypot(dx, dz);
-        if (d < DETAIL_R) want.push([i, j, d]);
+        if (d < detailR) want.push([i, j, d]);
       }
       want.sort((a, b) => a[2] - b[2]);
       shownKeys = []; const wantSet = new Set();
@@ -280,6 +281,7 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     setShops(open) { shopOpen.value.set(open[0], open[1], open[2]); },
     plaster(on) { PLASTER_ON.value = on ? 1 : 0; },
     reflect(on) { reflecting = on; applyDet(); },
+    setDetail(r) { if (r !== detailR) { detailR = r; dirty = true; } },   // the radius of detailed facades (systems/settings.js); chunks left out are forgotten as ever
     warmed() { for (const m of warm) { scene.remove(m); m.geometry.dispose(); } warm.length = 0; },
     stats() { let shown = 0, verts = 0; for (const c of chunks.values()) if (c.meshes && c.meshes[0] && c.meshes[0].visible) { shown++; verts += c.verts; } return { detailedChunks: shown, detailedVerts: verts, pending: inFlight, facadeBuildMs: buildMs.slice(-8) }; },
   };

@@ -11,6 +11,7 @@
 //   ?cap=30      at most 30 frames a second (performance soak)   ?norefl  no sea reflection   ?noaa  no antialiasing
 //   ?at=x,z,deg  start at (x, z) facing a compass heading (screenshots)   ?auto  start on the test loop
 //   ?prof        time each system's hooks and the physics step per fixed step (window.__perf.hooks())
+// Pause (ctx.paused, set by systems/settings.js): no fixed step, the clock stands, frame hooks get dt 0; the render goes on.
 // Debug hooks: window.__game (the stage plus what systems add with ctx.expose) and window.__perf (frame times).
 import * as THREE from 'three';
 import { ISLAND } from '../../data/island.js';
@@ -76,6 +77,9 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
   let scale = q.has('scale') ? Math.min(1, Math.max(0.4, +q.get('scale'))) : 1; const adaptive = !q.has('scale');
   const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5) * scale); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); const v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); env.resize(v.x, v.y); };
   addEventListener('resize', resize); resize();
+  // ctx.gfx (systems/settings.js): the sea's reflection pass and the adaptive scale's bounds (a ?scale= fixes the scale)
+  const gfx = { reflect: !q.has('norefl'), lo: 0.55, hi: 1, adaptive, get scale() { return scale; },
+    bounds(lo, hi) { gfx.lo = lo; gfx.hi = hi; if (!adaptive) return; const s0 = scale; scale = Math.min(hi, Math.max(lo, scale)); if (scale !== s0) resize(); } };
 
   // ---- the shared context ----
   const keys = new Set(), keyHandlers = [], game = {};
@@ -86,9 +90,9 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
     DATE: cal.date, calendar: cal, clock, timeScale: q.has('timescale') ? +q.get('timescale') : 30, frames: 0, simTime: 0,
     keys, down: (...c) => c.some((k) => keys.has(k)), onKey: (code, fn) => { keyHandlers.push([code, fn]); },
     expose: (props) => Object.defineProperties(game, Object.getOwnPropertyDescriptors(props)),
-    systems: [],
+    systems: [], gfx, paused: false,
   };
-  ctx.expose({ isl, town, buildings, env, camera, renderer, scene, land, walls, terrain });
+  ctx.expose({ isl, town, buildings, env, camera, renderer, scene, land, walls, terrain, gfx });
   for (let i = 0; i < SYSTEMS.length; i++) {
     let s = mods[i].create(ctx); if (s && typeof s.then === 'function') s = await s;
     ctx.systems.push(Object.assign(s || {}, { name: SYSTEMS[i][0] }));
@@ -139,28 +143,28 @@ export async function startGame({ RAPIER, canvas, hud, say, q }) {
   // ?cap=30 renders at most 30 frames a second (as a 60 Hz display does when a frame takes longer than 16.7 ms);
   // the performance soak uses it so that frame times measure the game's own cost and hitches, not the pacing jitter
   // of a GPU driven flat out with vsync off
-  const cap = q.has('cap') ? 1000 / +q.get('cap') : 0, reflect = !q.has('norefl');
+  const cap = q.has('cap') ? 1000 / +q.get('cap') : 0;
   let last = performance.now(), acc = 0, ema = 16.7, scaleTimer = 0, due = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     if (cap) { if (now < due - 4) return; due = Math.max(due + cap, now + cap * 0.5); }   // paced by a due time, so display ticks a little early still count
-    const t0 = performance.now(), interval = now - last, dt = Math.min(0.1, interval / 1000); last = now; acc += dt;
+    const t0 = performance.now(), interval = now - last, dt = Math.min(0.1, interval / 1000), fdt = ctx.paused ? 0 : dt; last = now; acc += fdt;
     const ts = performance.now(); let steps = 0;
     while (acc >= DT && steps < 4) { simStep(); acc -= DT; steps++; }
     if (steps === 4) acc = 0;
     const simMs = performance.now() - ts, alpha = acc / DT; if (prof) { rec('frame.steps', steps); rec('frame.sim', simMs); }
     // the clock; every tenth frame the sky and the town's lit windows follow it (systems read env.night after this)
-    const c1 = ctx.clock + dt * ctx.timeScale / 60; if (c1 >= 1440) cal.next(); ctx.clock = c1 % 1440;   // midnight: the next day
+    const c1 = ctx.clock + fdt * ctx.timeScale / 60; if (c1 >= 1440) cal.next(); ctx.clock = c1 % 1440;   // midnight: the next day
     if (ctx.frames % 10 === 0) { env.setClock(cal.y, cal.m, cal.d, ctx.clock); town.setLights(env.night, litWindowShare(ctx.clock)); }
-    for (const s of frameS) s.frame(dt, alpha);
+    for (const s of frameS) s.frame(fdt, alpha);
     let qq = null; if (tq) { qq = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, qq); }
-    renderer.info.reset(); if (reflect) { town.reflect(true); env.renderReflection(camera); town.reflect(false); } renderer.render(scene, camera);
+    renderer.info.reset(); if (gfx.reflect) { town.reflect(true); env.renderReflection(camera); town.reflect(false); } renderer.render(scene, camera);
     if (qq) { gl.endQuery(tq.TIME_ELAPSED_EXT); pending.push(qq); while (pending.length && gl.getQueryParameter(pending[0], gl.QUERY_RESULT_AVAILABLE)) { const q0 = pending.shift(); if (!gl.getParameter(tq.GPU_DISJOINT_EXT)) push('gpu', gl.getQueryParameter(q0, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(q0); } }
     const frames = ++ctx.frames;
     if (frames > 30) { push('interval', interval); push('cpu', performance.now() - t0); push('sim', simMs); }
     // adaptive render scale: hold about 60 % headroom under 33 ms
     ema += (interval - ema) * 0.05; scaleTimer += interval;
-    if (adaptive && scaleTimer > 1500 && frames > 120) { scaleTimer = 0; const s0 = scale; if (ema > 27 && scale > 0.55) scale -= 0.07; else if (ema < 19 && scale < 1) scale += 0.05; scale = Math.min(1, Math.max(0.55, scale)); if (scale !== s0) resize(); }
+    if (adaptive && scaleTimer > 1500 && frames > 120) { scaleTimer = 0; const s0 = scale; if (ema > 27 && scale > gfx.lo) scale -= 0.07; else if (ema < 19 && scale < gfx.hi) scale += 0.05; scale = Math.min(gfx.hi, Math.max(gfx.lo, scale)); if (scale !== s0) resize(); }
     if (frames % 6 === 0) for (const s of hudS) s.hud();
     if (frames === 20 || (frames > 30 && frames % 60 === 0)) { const s = window.__perf.summary();
       say(`RENDER ok | frame ${s.interval.p50 ?? '-'} ms (95%: ${s.interval.p95 ?? '-'}) | GPU ${s.gpu.p50 ?? 'n/a'} | sim ${s.sim.p50 ?? '-'} ms | ${s.draws} draws | ${Math.round(s.tris / 1000)}k tris | scale ${s.scale} | ${s.kmh} km/h | laps ${s.laps}`, true); }

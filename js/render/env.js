@@ -13,6 +13,9 @@
 // shore, displace a camera-centred grid (fading out with distance, where a vertex would alias) and tilt the normals;
 // the wind roughens the small waves and breaks whitecaps over the share Monahan's law gives (js/sim/weather.js whitecap).
 // Layers: 0 = reflected in the sea, 1 = characters and small plants, 2 = details and ground surfaces (not reflected).
+// Graphics settings (systems/settings.js): setShadow(px) resizes the sun's shadow map (the old one disposed), or with 0
+// stops the shadow pass and clears the map once (every surface then reads lit; no material changes its program);
+// clearReflection() blanks the sea's mirror when its pass is switched off (as ?norefl leaves it).
 import * as THREE from 'three';
 import { islandSun } from '../sim/sun.js';
 import { SEA_SWELLS, SEA_NORM as SEA_NORM_, HARBOUR_SHELTER } from '../sim/boat.js';
@@ -174,7 +177,7 @@ export function createEnv({ renderer, scene, isl }) {
   water.renderOrder = 5; scene.add(water);
 
   const mcam = new THREE.PerspectiveCamera(), dir = new THREE.Vector3(), lightDir = new THREE.Vector3();
-  let state = null, lastEnvSun = null, lastEnvOv = 0, nightAmount = 0, timeSec = 0, reflFrame = 0;
+  let state = null, lastEnvSun = null, lastEnvOv = 0, nightAmount = 0, timeSec = 0, reflFrame = 0, shadowClear = false; const clearCol = new THREE.Color();
   const wx = { ov: 0, rain: 0, wind: 0 };   // the weather the sky shows (setWeather)
   const api = {
     sun, water, sky, rt,
@@ -204,10 +207,17 @@ export function createEnv({ renderer, scene, isl }) {
     },
     // follow the camera focus (shadows, sea plane) and advance the animated surfaces
     update(dt, focus, camera) {
+      if (shadowClear && sun.shadow.map) { shadowClear = false; const r0 = renderer.getRenderTarget(); renderer.setRenderTarget(sun.shadow.map); renderer.clear(); renderer.setRenderTarget(r0); }
       timeSec += dt; skyU.uTime.value = timeSec;
       sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(lightDir, 300);
       water.position.set(camera.position.x, 0, camera.position.z);
     },
+    setShadow(px) {
+      const off = !(px > 0), sh = sun.shadow;
+      if (!off && px !== sh.mapSize.x) { if (sh.map) { if (sh.map.depthTexture) sh.map.depthTexture.dispose(); sh.map.dispose(); sh.map = null; } sh.mapSize.set(px, px); }
+      sh.autoUpdate = !off; sh.needsUpdate = off && !sh.map; shadowClear = off;   // off before the map exists: made once, then cleared
+    },
+    clearReflection() { const r0 = renderer.getRenderTarget(), a = renderer.getClearAlpha(); renderer.getClearColor(clearCol); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.setClearColor(clearCol, a); renderer.setRenderTarget(r0); },
     // lantern glints on the sea: slot i (0..15, nearest first; w = 0 ends the list), w the lantern's nadir intensity
     // times its output (cd); the colour is the lanterns' times scene units per lux
     setGlint(i, x, y, z, w) { waterU.uGlint.value[i].set(x, y, z, w); },

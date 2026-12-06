@@ -66,7 +66,7 @@ export function create(ctx) {
   }
   return {
     hud() {
-      const L = ctx.lead(), C = L.car, R = L.ride, panel = (ctx.phone && ctx.phone.isOpen()) || (ctx.shops && ctx.shops.panel && ctx.shops.panel()) || (ctx.property && ctx.property.panel && ctx.property.panel()),
+      const L = ctx.lead(), C = L.car, R = L.ride, panel = (ctx.phone && ctx.phone.isOpen()) || (ctx.shops && ctx.shops.panel && ctx.shops.panel()) || (ctx.property && ctx.property.panel && ctx.property.panel()) || (ctx.settings && ctx.settings.isOpen()),
         mode = panel ? 'phone' : ctx.dialogue && ctx.dialogue.busy() ? 'talk' : C ? 'car' : R ? R.kind : ctx.fight && ctx.fight.active && ctx.fight.active() ? 'fight' : 'foot', other = leads[1 - ctx.active].name,
         look = !!(ctx.cam && ctx.cam.look), worn = mode === 'foot' && ownsWorn(),
         hint = mode === 'foot' ? (look ? 2 : 0) + (worn ? 1 : 0) : 0;

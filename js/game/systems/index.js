@@ -29,5 +29,6 @@ export const SYSTEMS = [
   ['clothes', () => import('./clothes.js')],     // outfits the leads buy and wear (every one clip-checked), what witnesses see (ctx.clothes); ?noclothes
   ['looks', () => import('./looks.js')],         // hair dye and accessories the leads buy and wear (C on foot), a covered face harder to recognise (ctx.looks); ?nolooks
   ['property', () => import('./property.js')],   // homes (sleep, rest, change), four flats to let or buy, a bar to buy, the agency's counter (ctx.property); ?noproperty
+  ['settings', () => import('./settings.js')],   // Esc pauses: graphics presets and switches, sound, the keys, a new game (ctx.paused, ctx.settings); ?nosettings, ?preset=
   ['saves', () => import('./saves.js')],         // load at start, save every 20 s and on hide (keep last)
 ];

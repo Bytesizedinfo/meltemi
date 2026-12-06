@@ -7,7 +7,7 @@
 //   dbAt(L0, d0, d) level at d of a source of L0 at d0 (d under snd_dmin is held: finite at zero)
 //   rangeOf(L0, d0, floor?) the distance at which it falls to the floor (nothing is computed beyond it)
 //   gainOf(db) linear gain for a level at the listener (0 under the floor; snd_ref plays at 1, differences scaled by
-//     snd_range)
+//     snd_range, or by the factor setRange(k) chose: the settings' Reduced; setRange(null) goes back to snd_range)
 //   vehicleDb(kind 'car' | 'scooter' | 'boat', v m/s) level at the pass-by distance; firing(kind, v) engine Hz
 //   doppler(vs, vo) frequency ratio (vs: source speed toward the listener, vo: listener speed toward the source, m/s)
 //   sirenFreq(t) Hz at t s after the siren starts; sirenCycle() s
@@ -137,7 +137,9 @@ const LOG2 = Math.log10(2);
 // level at d of a source of L0 at d0 (6 dB per doubling; d held at snd_dmin and over)
 export function dbAt(L0, d0, d) { return L0 - pv('snd_drop') * Math.log10(Math.max(d, pv('snd_dmin')) / d0) / LOG2; }
 export function rangeOf(L0, d0, floor = pv('snd_floor')) { return d0 * 10 ** ((L0 - floor) * LOG2 / pv('snd_drop')); }
-export function gainOf(db) { return db > pv('snd_floor') ? 10 ** (pv('snd_range') * (db - pv('snd_ref')) / 20) : 0; }
+let rangeSet = null;   // the settings' range factor (systems/audio.js ctx.sound.range); null: the registry's snd_range
+export function setRange(k) { rangeSet = typeof k === 'number' && k > 0 ? k : null; }
+export function gainOf(db) { return db > pv('snd_floor') ? 10 ** ((rangeSet ?? pv('snd_range')) * (db - pv('snd_ref')) / 20) : 0; }
 
 // vehicles: the pass-by level grows with speed (log), never under the idle level; a boat under way is at its level
 export function vehicleDb(kind, v) {

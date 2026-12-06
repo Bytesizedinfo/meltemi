@@ -7,6 +7,8 @@
 // Plant lists come from js/sim/world/flora.js, built in a worker (which keeps them off the set dressing's decks and
 // stepped passages). The leaf-card cluster and texture are shared with the dressing's plants (js/render/dressing.js).
 //   const flora = createFlora(scene); flora.update(x, z); flora.stats(); flora.pending() (chunk requests out)
+//   flora.setDensity(k) the share of plants drawn (1 = all; systems/settings.js): fewer by a fixed hash of each plant's
+//     place, the chunks in the meshes re-placed one a frame as always
 //   leafCluster(n, seed), leafTexture()
 import * as THREE from 'three';
 import { SPECIES } from '../sim/world/flora.js';
@@ -138,6 +140,7 @@ export function createFlora(scene) {
     let placed = 0;
     for (let q = 0; q < P.length; q += 7) {
       const sp = SPECIES[P[q]], x = P[q + 1], y = P[q + 2], z = P[q + 3], h = P[q + 4], r = P[q + 5], t = P[q + 6], M = meshes[sp], target = near ? M.near : M.far;
+      if (dens < 1) { const hh = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; if (hh - Math.floor(hh) >= dens) continue; }
       let s = (x * 12.9898 + z * 78.233) % 1; const rnd = () => (s = (s * 9301 + 49297) % 233280 / 233280 + 0.0001) % 1;
       const tint = 0.82 + 0.36 * t;
       if (sp === 'vine') {
@@ -161,7 +164,7 @@ export function createFlora(scene) {
   const chunks = new Map(), key = (i, j) => i + ',' + j;   // key -> Float32Array of plants (k, x, y, z, h, r, t) or 'pending'
   const ids = new Map(); let nextId = 1; const idOf = (k) => { let v = ids.get(k); if (!v) { v = nextId++; ids.set(k, v); } return v; };
   const live = new Map();   // key -> { near, plants }: the chunks in the meshes now
-  let worker = null, inFlight = 0, queued = 0, shown = 0;
+  let worker = null, inFlight = 0, queued = 0, shown = 0, dens = 1;
   try { worker = new Worker(new URL('./flora_worker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
   if (worker) worker.onmessage = (e) => { inFlight--; chunks.set(key(e.data.ci, e.data.cj), e.data.plants); };
   return {
@@ -182,20 +185,21 @@ export function createFlora(scene) {
       let best = null, bestScore = Infinity; queued = 0;
       for (let di = -RING; di <= RING; di++) for (let dj = -RING; dj <= RING; dj++) {
         const kk = key(ci + di, cj + dj), P = chunks.get(kk); if (!P || P === 'pending') continue;
-        const d = Math.max(Math.abs(di), Math.abs(dj)), near = d <= NEAR, L = live.get(kk); if (L && L.near === near) continue;
+        const d = Math.max(Math.abs(di), Math.abs(dj)), near = d <= NEAR, L = live.get(kk); if (L && L.near === near && L.dens === dens) continue;
         queued++; const score = (near ? 0 : 10) + (L ? 5 : 0) + d;
         if (score < bestScore) { bestScore = score; best = [kk, P, near]; }
       }
       if (best) {
         const [kk, P, near] = best, id = idOf(kk), L = live.get(kk);
         if (L) { removeChunk(id); shown -= L.plants; }
-        const n = addChunk(id, P, near); live.set(kk, { near, plants: n }); shown += n; queued--;
+        const n = addChunk(id, P, near); live.set(kk, { near, plants: n, dens }); shown += n; queued--;
       }
       flush();
       // forget chunks far behind
       if (chunks.size > 80) for (const kk of chunks.keys()) { const [i, j] = kk.split(',').map(Number); if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) > RING + 2 && chunks.get(kk) !== 'pending' && !live.has(kk)) chunks.delete(kk); }
     },
     stats() { let masses = 0; for (const sp of SPECIES) masses += meshes[sp].near.n + meshes[sp].far.n; return { plants: shown, masses, chunks: chunks.size }; },
+    setDensity(k) { dens = k; },
     pending: () => inFlight + queued,   // chunk requests out at the worker and chunks waiting to be placed (the look-parity views wait for none)
   };
 }

@@ -16,6 +16,10 @@
 // afternoon among the pines, a storm, the harbour with the ferry's horn every 40 s).
 // Measurement switches (js/game/audio.js): ?soundhold (the graph built, the audio thread still), ?soundrate=48000,
 // ?soundlat=playback|interactive.
+// Publishes: ctx.sound { volume(v) / volume(), mute(on) / muted(), range(k) / range() } (systems/settings.js: the
+//   volume on the master gain, M's mute, the factor mix.js gainOf scales level differences by). While ctx.paused (the
+//   settings panel) the context is suspended as when the page is hidden, except on the panel's Sound page
+//   (ctx.settings.hear()), where a change of volume or range has to be heard.
 // Reads: ctx.camera, ctx.clock, ctx.calendar (shell), ctx.isl (coastDist, coreW, surface), ctx.traffic.near
 //   (systems/traffic.js), ctx.police.cars (beacon, cur.p, cur.q, sim.vf; systems/police.js), ctx.rides (systems/rides.js),
 //   ctx.lead(), ctx.rideOf (leads, rides), ctx.weather (rate, rain, overcast, wind, sea; systems/weather.js),
@@ -27,7 +31,7 @@
 import { createAudio } from '../audio.js';
 import { N_VEH, N_SIREN, N_BELL } from '../sound/graph.js';
 import { pv } from '../../sim/params.js';
-import { dbAt, rangeOf, gainOf, vehicleDb, firing, doppler, bellPlan, airTemp, cicadas, seaDb, rainDb, windDb, talkDb, murmurDb, cadence, ferryLeaves, loudest } from '../../sim/audio/mix.js';
+import { setRange, dbAt, rangeOf, gainOf, vehicleDb, firing, doppler, bellPlan, airTemp, cicadas, seaDb, rainDb, windDb, talkDb, murmurDb, cadence, ferryLeaves, loudest } from '../../sim/audio/mix.js';
 
 const MAXE = 64, MAXS = 8, KINDS = ['car', 'scooter', 'boat'], TOWER = 15;   // TOWER: a bell hangs about 15 m up
 
@@ -35,6 +39,9 @@ export function create(ctx) {
   const q = ctx.q;
   if (q.has('nosound')) return {};
   const audio = createAudio(); ctx.onKey('KeyM', () => audio.toggleMute());
+  let rangeK = null, paused = false;
+  ctx.sound = { volume: (v) => (v === undefined ? audio.volume : audio.setVolume(v)), mute: (on) => audio.setMute(on), muted: () => audio.muted,
+    range: (k) => { if (k !== undefined) { rangeK = typeof k === 'number' && k > 0 ? k : null; setRange(rangeK); } return rangeK ?? pv('snd_range'); } };
   const demo = q.get('sounddemo'); if (demo) audio.start();
   const D0 = pv('snd_passby_d'), FLOOR = pv('snd_floor'), SIREN = pv('snd_siren'), STEP = pv('snd_step'), R_VEH = rangeOf(pv('snd_car'), D0), CROWD_R = pv('snd_crowd_r');
   // emitters: position, velocity, level at the listener, kind, firing Hz, speed, id
@@ -194,7 +201,7 @@ export function create(ctx) {
   ctx.expose({ get sound() { const G = audio.G, g = (V) => +V.sp.lg.toFixed(4); return G ? { state: audio.state, indoor: G.indoor, sea: g(G.sea), wind: g(G.wind), rain: g(G.rain), cicadas: g(G.cicadas),
     murmur: g(G.murmur), steps: g(G.steps), bells: G.bell.map(g), horn: g(G.horn), veh: G.veh.map((V, i) => [vid[i], V.kind, g(V)]), sirens: G.siren.map((S, i) => [SIDV[i], S.on, g(S)]) } : { state: audio.state }; } });
   return {
-    frame(dt) { const t0 = performance.now(); frame(dt); cost[ci++ % cost.length] = performance.now() - t0; },
+    frame(dt) { const rest = !!ctx.paused && !(ctx.settings && ctx.settings.hear()); if (rest !== paused) { paused = rest; audio.pause(paused); } const t0 = performance.now(); frame(dt); cost[ci++ % cost.length] = performance.now() - t0; },
     stats() { const s = Array.from(cost).sort((a, b) => a - b); return { soundMs: +s[Math.floor(0.95 * (s.length - 1))].toFixed(3), soundMsMed: +s[s.length >> 1].toFixed(3), soundVoices: voices, soundJoined: audio.G ? audio.G.voicesOn() : 0, soundState: audio.state }; },
   };
 }

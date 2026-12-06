@@ -639,6 +639,26 @@ def audio_check(b):   # js/game/sound/graph.js through tools/audiocheck.html: th
     bell = len(pk) == 3 and len(set(idx)) == 3 and all(abs(F[i] / f - 1) < 0.03 for i, f in zip(idx, pk)) and all(abs((pk[j] / pk[0]) / (R[idx[j]] / R[idx[0]]) - 1) < 0.03 for j in (1, 2))
     print("audio        ", {"sirenTop2": top, "tones": tones, "sirenCycle": by.get("siren", {}).get("cyc"), "bellTop3": pk, "partials": [R[i] for i in idx], "siren": siren, "bell": bell})
     return {"ok": siren and bell, "errors": errs}
+def settings_check(b):   # systems/settings.js with real keys: Esc pauses and opens the panel (the clock stands), E into Graphics, A to Performance (the sea's reflection off, the scale floor lowered), Esc Esc closes (the clock runs again), and a reload keeps Performance
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&nostory&notraffic&nopolice", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    ST = "() => window.__game.settings.state()"
+    s0 = pg.evaluate(ST); pg.wait_for_timeout(1200); s0b = pg.evaluate(ST)
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(400); s1 = pg.evaluate(ST); pg.wait_for_timeout(1500); s1b = pg.evaluate(ST)
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(300); pg.keyboard.press("KeyA"); pg.wait_for_timeout(800); s2 = pg.evaluate(ST)
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(300); pg.keyboard.press("Escape"); pg.wait_for_timeout(400); s3 = pg.evaluate(ST); pg.wait_for_timeout(1500); s3b = pg.evaluate(ST)
+    pg.reload(wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    s4 = pg.evaluate(ST)
+    print("settings     ", {"before": [s0["clock"], s0b["clock"], s0["preset"], s0["reflect"], s0["lo"]], "open": [s1["open"], s1["paused"], s1["clock"], s1b["clock"]],
+          "performance": [s2["page"], s2["preset"], s2["reflect"], s2["lo"], s2["hi"]], "closed": [s3["open"], s3["clock"], s3b["clock"]], "reloaded": [s4["preset"], s4["reflect"], s4["lo"], s4["hi"], s4["open"]]})
+    ok = (s0b["clock"] > s0["clock"] + 0.2 and s0["preset"] == "balanced" and s0["reflect"] and abs(s0["lo"] - 0.55) < 1e-6
+          and s1["open"] and s1["paused"] and abs(s1b["clock"] - s1["clock"]) < 1e-6
+          and s2["page"] == 0 and s2["preset"] == "performance" and not s2["reflect"] and s2["lo"] < s0["lo"]
+          and not s3["open"] and not s3["paused"] and s3b["clock"] > s3["clock"] + 0.2
+          and s4["preset"] == "performance" and not s4["reflect"] and abs(s4["lo"] - s2["lo"]) < 1e-6 and not s4["open"])
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -670,6 +690,7 @@ with sync_playwright() as p:
     prop = property_check(b) if "--noproperty" not in sys.argv else {}
     far = far_check(b) if "--nofar" not in sys.argv else {}
     audio = audio_check(b) if "--noaudio" not in sys.argv else {}
+    settings = settings_check(b) if "--nosettings" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -729,6 +750,9 @@ if far:
 if audio:
     checks["audio: the siren's two strongest frequencies are the registry's two tones within 2 % and a bell stroke's strongest partials stand in its ratios within 3 % (rendered offline by the game's own sound graph)"] = audio["ok"]
     errs += audio["errors"]
+if settings:
+    checks["settings: Esc pauses (the clock stands), Performance chosen with real keys turns the sea's reflection off and lowers the scale floor, closing runs the clock again, and a reload keeps it"] = settings["ok"]
+    errs += settings["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

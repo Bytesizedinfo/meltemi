@@ -50,7 +50,8 @@ Every hook runs in list order.
 | clothes | | | | (the walk demo only) | the counter's outfit rows through `ctx.shops.sell`; `?noclothes`, `?wear=lena:f02,nico:m03`, `?clothesdemo=walk`; stats `clothesWorn`, `clothesMs`; saves `clothes` |
 | looks | | | | the meshes' first show (frame 3); a put-on or take-off once its moment (`looks_wear_s`) has passed | C on foot cycles what is worn on the head and face among owned items and nothing; the counters' colour and accessory rows through `ctx.shops.sell`; `?nolooks`, `?look=lena:blonde+cap+shades,nico:grey+hat`; stats `looksWorn`, `looksDyed`; saves `looks` |
 | property | the door at the lead's feet and the day's turn, five times a second (rent due or a let lapsed, the bar's net income); a sleep's fade | | | | E at a home's or held flat's door: the panel (sleep until morning, rest until evening, change outfit); the door's chip; house marks on the minimap; the estate agent's counter through `ctx.shops.sell`; `?noproperty`, `?propdemo=home|let|agency|sleep`; stats `propLets`, `propOwned`; saves `property` |
-| saves | | | | | loads at create; keep it last |
+| settings | | | | | Esc (or the browser letting the mouse go) pauses: `ctx.paused`, no fixed step, the clock stands, frame hooks get dt 0; the panel in `hud()` (W S, A D, E, Esc); applies shadows, reflection, facade radius, plants, scale bounds, volume, mute, range; `localStorage` key `meltemi.settings`; `?preset=`, `?set=`, `?nosettings` |
+| saves | | | | | loads at create; keep it last; `ctx.saves.fresh()` starts a new game |
 
 Where a new system goes: one that drives cars (traffic, police) after `vehicles` (its step overrides the parked input vehicles gives every car nobody drives; the handling model then runs for all cars); people after `leads`; anything that follows the view after `camera`; always before `saves`.
 
