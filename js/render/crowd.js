@@ -90,7 +90,9 @@ function clustered(g, cell) {
   return h;
 }
 const firstSkinned = (root) => { let m = null; root.traverse((o) => { if (!m && o.isSkinnedMesh) m = o; }); return m; };
-const loadImage = (url) => new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => rej(new Error('image ' + url)); im.src = url; });
+// an atlas, decoded and scaled to S x S off the main thread. (Drawing a freshly loaded <img> decodes it on the main
+// thread: the cast's 52 atlases of 2048 px held the loading screen for 2.3 to 3.3 s.)
+const loadImage = async (url, S) => { const r = await fetch(url); if (!r.ok) throw new Error('image ' + url + ' (' + r.status + ')'); return createImageBitmap(await r.blob(), { resizeWidth: S, resizeHeight: S, resizeQuality: 'high' }); };
 // a load that fails (a busy server refusing the connection) is tried again twice, after 0.4 s and 1.2 s
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function retried(load, tries = 3) { let err = null; for (let i = 0; i < tries; i++) { try { return await load(); } catch (e) { err = e; if (i + 1 < tries) await sleep(400 * (2 * i + 1)); } } throw err; }
@@ -102,14 +104,16 @@ async function retried(load, tries = 3) { let err = null; for (let i = 0; i < tr
 export async function createCrowd(scene, { renderer, cast: wanted, nearSlots = 10, nearIn = 17, lodFar = 20, shadowNear = 4, say = () => {} }) {
   const NEAR_IN = nearIn, NEAR_OUT = nearIn + 6;
   say('Loading the islanders…', true);
+  // one atlas sheet for the whole cast: colour at 1024 and normals at 512 per avatar
+  const COLS = 4, maxT = renderer.capabilities.maxTextureSize, SC = Math.min(1024, Math.floor(maxT / COLS)), SN = SC / 2;
   // (a second try only reaches the network once characters.js stops caching a failed load; until then it fails fast)
   const loaded = await Promise.all(wanted.map(async (id) => {
     const A = AVATARS[id], sfx = A.variant ? '_' + A.variant : '';
     try {
       const [c, ci, ni] = await Promise.all([
         retried(() => loadCharacter(id, {}, { extras: true }), 2),
-        retried(() => loadImage(TEXBASE + A.tex + '_atlas' + sfx + '.webp')),
-        retried(() => loadImage(TEXBASE + A.tex + '_atlas_nor' + sfx + '.webp')).catch((e) => { console.warn('crowd: flat normals for', id, '(' + e.message + ')'); return null; }),
+        retried(() => loadImage(TEXBASE + A.tex + '_atlas' + sfx + '.webp', SC)),
+        retried(() => loadImage(TEXBASE + A.tex + '_atlas_nor' + sfx + '.webp', SN)).catch((e) => { console.warn('crowd: flat normals for', id, '(' + e.message + ')'); return null; }),
       ]);
       return { id, c, ci, ni };
     } catch (e) { console.warn('crowd: avatar', id, 'left out of the cast:', e && e.message ? e.message : e); return null; }
@@ -118,16 +122,15 @@ export async function createCrowd(scene, { renderer, cast: wanted, nearSlots = 1
   if (!ok.length) { console.warn('crowd: no avatar could be loaded; the streets stay empty'); return null; }
   const ids = ok.map((o) => o.id), chars = ok.map((o) => o.c);
   const cast = ids.map((id) => ({ id, sex: AVATARS[id].sex, age: AVATARS[id].age }));
-  // ---- one atlas sheet for the whole cast: colour at 1024 and normals at 512 per avatar ----
-  const N = ids.length, COLS = 4, ROWS = Math.ceil(N / COLS), maxT = renderer.capabilities.maxTextureSize;
-  const SC = Math.min(1024, Math.floor(maxT / COLS)), SN = SC / 2;
+  // ---- the atlas sheet ----
+  const N = ids.length, ROWS = Math.ceil(N / COLS);
   const sheet = (S) => { const c = document.createElement('canvas'); c.width = COLS * S; c.height = ROWS * S; return c; };
   const colC = sheet(SC), norC = sheet(SN), cg = colC.getContext('2d'), ng = norC.getContext('2d');
   ng.fillStyle = 'rgb(128,128,255)'; ng.fillRect(0, 0, norC.width, norC.height);
   cg.imageSmoothingQuality = ng.imageSmoothingQuality = 'high';
   ok.forEach(({ ci, ni }, a) => {
     const col = a % COLS, row = Math.floor(a / COLS);
-    cg.drawImage(ci, col * SC, row * SC, SC, SC); if (ni) ng.drawImage(ni, col * SN, row * SN, SN, SN);   // flat (128,128,255) where it failed
+    cg.drawImage(ci, col * SC, row * SC, SC, SC); ci.close(); if (ni) { ng.drawImage(ni, col * SN, row * SN, SN, SN); ni.close(); }   // flat (128,128,255) where it failed
   });
   const colT = new THREE.CanvasTexture(colC); colT.colorSpace = THREE.SRGBColorSpace; colT.anisotropy = 4;
   const norT = new THREE.CanvasTexture(norC); norT.anisotropy = 4;
