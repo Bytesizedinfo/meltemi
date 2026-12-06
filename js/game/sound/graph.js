@@ -5,6 +5,7 @@
 //   const G = buildGraph(ac, { limiter = true })
 //   buses: vehicles, ambience and events go through the outside filter (G.setIndoor(t, on): low-passed and quieter
 //   indoors), footsteps and the driven car do not; a master mute (G.setMute(t, m)) and a limiter on the master.
+//   G.gate(t), ten times a second: voices that have fallen silent leave the graph and cost nothing (spatial below).
 //   Voices (each ends in a spatial output sp: sp.place(t, gain, pan, tc) with gain from mix.js gainOf):
 //     G.driven.update(t, car | null, gain)      the car being driven: engine, hiss, tyre squeal, wind
 //     G.veh[N_VEH] .set(t, kind, gain, pan, firingHz, speed, cents)   cars, scooters and boats passing
@@ -19,7 +20,11 @@ import { pv } from '../../sim/params.js';
 import { bellPartials, sirenFreq } from '../../sim/audio/mix.js';
 
 export const N_VEH = 6, N_SIREN = 2, N_BELL = 2;
-export const NORM = { driven: 6.97, car: 1.74, scooter: 1.50, boat: 2.95, siren: 0.331, bell: 0.977, horn: 1.20, sea: 2.16, wind: 1.59, rain: 0.452, cicadas: 2.54, murmur: 2.02, steps: 2.85 };
+// The context's sample rate: 32 kHz carries sound to 16 kHz and renders a third less than 48 kHz. Measured on the
+// reference laptop (docs/perf/README.md): every voice that sounds costs the audio thread about 1.3 % of a core at
+// 48 kHz, and that thread's load slows the game's own. The offline check renders at the same rate.
+export const RATE = 32000;
+export const NORM = { driven: 6.89, car: 1.46, scooter: 1.45, boat: 2.75, siren: 0.331, bell: 0.977, horn: 1.2, sea: 1.78, wind: 1.28, rain: 0.351, cicadas: 2.02, murmur: 1.84, steps: 2.21 };
 
 export function buildGraph(ac, opts = {}) {
   const sr = ac.sampleRate, NB = 7, nb = ac.createBuffer(1, sr * NB, sr), nd = nb.getChannelData(0);
@@ -27,8 +32,12 @@ export function buildGraph(ac, opts = {}) {
   let off = 0;
   const noise = () => { const s = ac.createBufferSource(); s.buffer = nb; s.loop = true; off = (off + 0.618034) % 1; s.start(0, off * NB); return s; };
   const gain = (v) => { const g = ac.createGain(); g.gain.value = v; return g; };
-  const filt = (type, f, Q) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; if (Q !== undefined) b.Q.value = Q; return b; };
-  const osc = (type, f) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
+  // one value a render quantum (k-rate) for every filter, oscillator and panner parameter: with a moving a-rate parameter
+  // (an automation that never ends, or a signal connected to it) a biquad works its coefficients out for every sample,
+  // a panner its two gains, an oscillator its pitch; nothing here moves faster than a quantum (2.7 ms)
+  const kr = (...ps) => { for (const q of ps) try { q.automationRate = 'k-rate'; } catch (e) { /* a browser that fixes the rate */ } };
+  const filt = (type, f, Q) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; if (Q !== undefined) b.Q.value = Q; kr(b.frequency, b.detune, b.Q, b.gain); return b; };
+  const osc = (type, f) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; kr(o.frequency, o.detune); o.start(); return o; };
   const lfo = (f, depth, param) => { const o = osc('sine', f), g = gain(depth); o.connect(g).connect(param); return g; };
   // dry: the context is not playing yet (no gesture): nothing is scheduled (events would pile up at time 0)
   let dry = false;
@@ -39,18 +48,37 @@ export function buildGraph(ac, opts = {}) {
   const mute = gain(1), master = gain(1);
   if (opts.limiter === false) master.connect(mute).connect(ac.destination);
   else { const lim = ac.createDynamicsCompressor(); lim.threshold.value = -6; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.25; master.connect(mute).connect(lim).connect(ac.destination); }
-  const outside = filt('lowpass', 20000, 0.5), outG = gain(1); outside.connect(outG).connect(master);
+  // outdoors the three buses go straight to the master; indoors through the low-pass (joined only then)
+  const OPEN = 0.45 * sr, outside = filt('lowpass', OPEN, 0.5), outG = gain(1), pre = gain(1); outG.connect(master);
   const vehicles = gain(1), ambience = gain(1), events = gain(1), near = gain(1);
-  vehicles.connect(outside); ambience.connect(outside); events.connect(outside); near.connect(master);
+  vehicles.connect(pre); ambience.connect(pre); events.connect(pre); pre.connect(outG); near.connect(master);
+  let filtered = false, bypassAt = 0;
 
-  // a voice's way out: distance gain and stereo pan; parameters are only touched when they move
-  function spatial(bus, norm) {
-    const g = gain(0), p = ac.createStereoPanner(), n = gain(norm); n.connect(g).connect(p).connect(bus);
-    return { in: n, g, p, lg: 0, lp: 0,
+  // a voice's way out: distance gain and stereo pan; parameters are only touched when they move. A voice is joined to
+  // its bus only while it sounds: a silent voice left in the graph is still rendered (its oscillators and filters run
+  // on the audio thread, and on a laptop that slows the game's own thread). place() with a gain joins it at once, an
+  // event voice (ev: bell, horn, footsteps) is joined by hold(t), until its sound has rung out; gate(t), called ten
+  // times a second, takes out a voice that has been silent for GATE seconds.
+  const all = [], GATE = 3;
+  function spatial(bus, norm, ev = false) {
+    const g = gain(0), p = ac.createStereoPanner(), n = gain(norm); kr(p.pan); n.connect(g).connect(p);
+    const sp = { in: n, g, p, ev, lg: 0, lp: 0, on: false, quiet: 0, until: 0,
+      open() { if (!sp.on) { p.connect(bus); sp.on = true; } sp.quiet = 0; },
+      hold(t) { if (t > sp.until) sp.until = t; sp.open(); },
       place(t, gv, pan, tc = 0.06) {
-        if (Math.abs(gv - this.lg) > 0.03 * Math.max(gv, this.lg) + 1e-6) { T(g.gain, gv, t, tc); this.lg = gv; }
-        if (Math.abs(pan - this.lp) > 0.02) { T(p.pan, pan, t, tc); this.lp = pan; }
+        if (gv > 0 && !ev) sp.open();
+        if (Math.abs(gv - sp.lg) > 0.03 * Math.max(gv, sp.lg) + 1e-6) { T(g.gain, gv, t, tc); sp.lg = gv; }
+        if (Math.abs(pan - sp.lp) > 0.02) { T(p.pan, pan, t, tc); sp.lp = pan; }
       } };
+    all.push(sp); return sp;
+  }
+  function gate(t) {
+    if (filtered && bypassAt && t > bypassAt) { pre.disconnect(); outside.disconnect(); pre.connect(outG); filtered = false; bypassAt = 0; }
+    for (let i = 0; i < all.length; i++) {
+      const sp = all[i]; if (!sp.on) continue;
+      if (sp.ev ? t < sp.until : sp.lg > 1e-5) { sp.quiet = 0; continue; }
+      if (!sp.quiet) sp.quiet = t; else if (t - sp.quiet > GATE) { sp.p.disconnect(); sp.on = false; sp.quiet = 0; }
+    }
   }
 
   // ---- the driven car (as before this package): firing frequency rpm / 60 x 2, throttle opens the filter ----
@@ -122,16 +150,17 @@ export function buildGraph(ac, opts = {}) {
 
   // ---- a bell: hum, prime, tierce, quint and nominal, struck (a fast rise) and decaying each at its own rate ----
   function bell() {
-    const sp = spatial(events, NORM.bell), F = [], tau = [], A = [], n = bellPartials(F, tau, A), g = [];
+    const sp = spatial(events, NORM.bell, true), F = [], tau = [], A = [], n = bellPartials(F, tau, A), g = [];
     for (let i = 0; i < n; i++) { const o = osc('sine', F[i]), gi = gain(0); o.connect(gi).connect(sp.in); g.push(gi); }
-    return { sp, n, strike(t, amp = 1) { for (let i = 0; i < n; i++) { T(g[i].gain, A[i] * amp * 0.3, t, 0.002); T(g[i].gain, 0, t + 0.02, tau[i]); } } };
+    const tail = 4 * Math.max(...tau);   // the hum has rung down 35 dB by then
+    return { sp, n, strike(t, amp = 1) { sp.hold(t + tail); for (let i = 0; i < n; i++) { T(g[i].gain, A[i] * amp * 0.3, t, 0.002); T(g[i].gain, 0, t + 0.02, tau[i]); } } };
   }
 
   // ---- the ferry's whistle: two saws a few cents apart at the fundamental, low-passed ----
   function horn() {
-    const sp = spatial(events, NORM.horn), f = pv('snd_horn_f'), o1 = osc('sawtooth', f), o2 = osc('sawtooth', f * 1.004), lp = filt('lowpass', f * 3.5, 1), env = gain(0);
+    const sp = spatial(events, NORM.horn, true), f = pv('snd_horn_f'), o1 = osc('sawtooth', f), o2 = osc('sawtooth', f * 1.004), lp = filt('lowpass', f * 3.5, 1), env = gain(0);
     o1.connect(lp); o2.connect(lp); lp.connect(env).connect(sp.in);
-    return { sp, blast(t, dur) { T(env.gain, 0.35, t, 0.08); T(env.gain, 0, t + dur, 0.25); } };
+    return { sp, blast(t, dur) { sp.hold(t + dur + 2); T(env.gain, 0.35, t, 0.08); T(env.gain, 0, t + dur, 0.25); } };
   }
 
   // ---- the sea: a low roar swelling at the waves' period and a wash of higher noise on each ----
@@ -200,18 +229,24 @@ export function buildGraph(ac, opts = {}) {
 
   // ---- footsteps: a click of band-passed noise and a low thump, enveloped per step ----
   function stepsV() {
-    const sp = spatial(near, NORM.steps), n = noise(), bp = filt('bandpass', 1800, 1.1), env = gain(0), th = osc('sine', 85), env2 = gain(0);
+    const sp = spatial(near, NORM.steps, true), n = noise(), bp = filt('bandpass', 1800, 1.1), env = gain(0), th = osc('sine', 85), env2 = gain(0);
     n.connect(bp).connect(env).connect(sp.in); th.connect(env2).connect(sp.in);
-    return { sp, step(t, soft) { V(bp.frequency, soft ? 700 : 1800, t); T(env.gain, soft ? 0.6 : 1, t, 0.002); T(env.gain, 0, t + 0.01, soft ? 0.05 : 0.03); T(env2.gain, 0.6, t, 0.003); T(env2.gain, 0, t + 0.015, 0.04); } };
+    return { sp, step(t, soft) { sp.hold(t + 0.6); V(bp.frequency, soft ? 700 : 1800, t); T(env.gain, soft ? 0.6 : 1, t, 0.002); T(env.gain, 0, t + 0.01, soft ? 0.05 : 0.03); T(env2.gain, 0.6, t, 0.003); T(env2.gain, 0, t + 0.015, 0.04); } };
   }
 
   const G = {
     ac, master, outside, outG,
     driven: driven(), veh: [], siren: [], bell: [], horn: horn(), sea: sea(), wind: wind(), rain: rain(), cicadas: cicadasV(), murmur: murmur(), steps: stepsV(),
     indoor: false,
-    setIndoor(t, on) { if (on === G.indoor) return; G.indoor = on; T(outside.frequency, on ? pv('snd_indoor_lp') : 20000, t, 0.25); T(outG.gain, on ? 10 ** (pv('snd_indoor_db') / 20) : 1, t, 0.25); },
+    setIndoor(t, on) {
+      if (on === G.indoor) return; G.indoor = on; bypassAt = on ? 0 : t + 1.5;   // back outdoors the filter opens, then leaves the path (gate)
+      if (on && !filtered) { pre.disconnect(); pre.connect(outside); outside.connect(outG); filtered = true; }
+      T(outside.frequency, on ? pv('snd_indoor_lp') : OPEN, t, 0.25); T(outG.gain, on ? 10 ** (pv('snd_indoor_db') / 20) : 1, t, 0.25);
+    },
     setMute(t, m) { T(mute.gain, m ? 0 : 1, t, 0.1); },
     setDry(d) { dry = d; },
+    gate,   // gate(t): silent voices leave the graph (see spatial)
+    voicesOn: () => { let k = 0; for (const sp of all) if (sp.on) k++; return k; },
   };
   for (let i = 0; i < N_VEH; i++) G.veh.push(vehicle());
   for (let i = 0; i < N_SIREN; i++) G.siren.push(siren());

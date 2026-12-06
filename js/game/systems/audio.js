@@ -8,17 +8,22 @@
 // indoors (the outside low-passed and quieter), and where the bells and the horn are. On the hour the churches ring
 // (mix.js bellPlan); the ferry's horn sounds once as she pulls off the ramp. Before the first key press or click
 // nothing is built and nothing runs; built but not yet playing (a ?sounddemo before any gesture) the rules run and
-// nothing is scheduled. M mutes.
+// nothing is scheduled. M mutes: muted, or with the page hidden, the audio context is suspended and costs nothing.
+// A voice that falls silent leaves the graph after three seconds and rejoins when it sounds (graph.js gate): only what
+// is heard is rendered. The context runs at 32 kHz (graph.js RATE).
 // ?nosound leaves the system out; ?sounddemo=siren|bell|cicadas|storm|harbour builds the graph at once and sets a
 // scene up round the camera for review (a police car passing with its siren, a bell ringing 120 m off, a July
 // afternoon among the pines, a storm, the harbour with the ferry's horn every 40 s).
+// Measurement switches (js/game/audio.js): ?soundhold (the graph built, the audio thread still), ?soundrate=48000,
+// ?soundlat=playback|interactive.
 // Reads: ctx.camera, ctx.clock, ctx.calendar (shell), ctx.isl (coastDist, coreW, surface), ctx.traffic.near
 //   (systems/traffic.js), ctx.police.cars (beacon, cur.p, cur.q, sim.vf; systems/police.js), ctx.rides (systems/rides.js),
 //   ctx.lead(), ctx.rideOf (leads, rides), ctx.weather (rate, rain, overcast, wind, sea; systems/weather.js),
 //   ctx.crowd.near (systems/crowd.js), ctx.interior() (systems/interiors.js), ctx.places (churches; systems/dressing.js),
 //   ctx.dressing.ferry, the ferry of mission 8 (ctx.setpieces.ferry(); systems/setpieces.js); all optional.
 // Stats: soundMs and soundMsMed (p95 and median of this system's frame over the last 120 frames), soundVoices (voices
-// playing), soundState (the audio context's state). Probes: window.__game.sound (the voices' gains and emitters).
+// playing), soundJoined (voices joined to the graph: the rest are silent and cost nothing), soundState (the audio
+// context's state). Probes: window.__game.sound (the voices' gains and emitters).
 import { createAudio } from '../audio.js';
 import { N_VEH, N_SIREN, N_BELL } from '../sound/graph.js';
 import { pv } from '../../sim/params.js';
@@ -115,6 +120,7 @@ export function create(ctx) {
       G.bell[b].sp.place(t, gainOf(dbAt(pv('snd_bell'), 1, d)), panOf(x, z, d), 0.2);
     }
     if (hornOn) { const d = hyp(hornX - cx, hornZ - cz); G.horn.sp.place(t, gainOf(dbAt(pv('snd_horn'), 1, d)), panOf(hornX, hornZ, d), 0.2); }
+    G.gate(t);   // voices that have fallen silent leave the graph (js/game/sound/graph.js)
   }
 
   function blast(G, t, x, z) { hornOn = true; hornX = x; hornZ = z; ambience(G, t); for (let i = 0; i < pv('snd_horn_leave'); i++) G.horn.blast(t + 0.05, pv('snd_horn_s')); }
@@ -189,6 +195,6 @@ export function create(ctx) {
     murmur: g(G.murmur), steps: g(G.steps), bells: G.bell.map(g), horn: g(G.horn), veh: G.veh.map((V, i) => [vid[i], V.kind, g(V)]), sirens: G.siren.map((S, i) => [SIDV[i], S.on, g(S)]) } : { state: audio.state }; } });
   return {
     frame(dt) { const t0 = performance.now(); frame(dt); cost[ci++ % cost.length] = performance.now() - t0; },
-    stats() { const s = Array.from(cost).sort((a, b) => a - b); return { soundMs: +s[Math.floor(0.95 * (s.length - 1))].toFixed(3), soundMsMed: +s[s.length >> 1].toFixed(3), soundVoices: voices, soundState: audio.state }; },
+    stats() { const s = Array.from(cost).sort((a, b) => a - b); return { soundMs: +s[Math.floor(0.95 * (s.length - 1))].toFixed(3), soundMsMed: +s[s.length >> 1].toFixed(3), soundVoices: voices, soundJoined: audio.G ? audio.G.voicesOn() : 0, soundState: audio.state }; },
   };
 }

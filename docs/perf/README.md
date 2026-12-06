@@ -244,8 +244,46 @@ Look comparison (`docs/look/*-p6b.webp`): no change from the last push in any of
 
 Found while checking this group, and fixed in it: a car or a lead left far from the lead being played stood on ground whose colliders were not loaded, and fell through it (cars were put back on the nearest road point; a lead on foot kept falling). Both now stay where they were left (`systems/vehicles.js`, `systems/leads.js`).
 
+## The sound's cost, and the push check after it (2026-12-06)
+
+The sound package (synthesised WebAudio, 18 voices) passed every per-package check: its own code takes 0.13 ms a frame on the game's thread. The push rotation still read the harbour 3 to 5 ms a frame slower with sound running, on the main thread, in the simulation and on the GPU alike. With the graph built but the audio context held still (`?soundhold`) the cost was gone, and two profiles of the game's thread showed the same work with and without sound. The cost was the browser's audio thread: its load slows everything else on this laptop.
+
+How it was measured, since neither the CPU profile nor the offline render sees that thread:
+
+- The processor time of the browser's renderer process, read before and after 30 s of the game: about 22 s without sound, about 30 s with it, so about a quarter of a core.
+- `tools/audioload.py`: the game's graph on a live AudioContext in an empty page, and the renderer's processor time over 20 s. Steady readings, repeatable to about one point.
+
+What the empty-page tool showed (share of one core):
+
+| | before | after |
+|---|---|---|
+| the graph, nothing sounding | 12 (offline render; about twice that live) | 1 to 2 |
+| a usual harbour moment (sea, wind, murmur, four vehicles) | 14 offline, about 27 in the game | 7 to 8 |
+
+- Every voice was rendered whether it sounded or not (oscillators and filters run on silence). **Silent voices now leave the graph** (`spatial` and `gate` in `js/game/sound/graph.js`) and rejoin when they are given a gain or an event; three seconds of silence takes one out.
+- Filters, panners and oscillators with a moving parameter worked their coefficients out for every sample. **Their parameters are now k-rate** (one value a render quantum): a quarter less work.
+- **The context runs at 32 kHz** instead of 48 kHz: a third less work (11 to 12 % against 7 to 8.5 % for the same scene). 24 kHz gave little more. The voices' trims were recalibrated for it (noise-based voices read 1 to 2 dB louder at the lower rate).
+- No help: the latency hint `playback`, removing the limiter, and how often parameters are changed (30 times a second costs the same as never).
+- What remains: each voice that sounds costs about 1.3 % of a core at 48 kHz, about 1 % at 32 kHz, and the first one about 2 % more.
+
+Push check against the last pushed commit (a9a8868, from a second checkout on port 8953), `tools/rotate.py`, four rounds of 30 s, medians, main thread p50 / p95, GPU p50, simulation p50, in ms (processor load 7 % before the rotation):
+
+| View | sound idle | sound running (`?sounddemo=harbour`) | pushed |
+|---|---|---|---|
+| harbour | 12.4 / 17.6, GPU 20.0, sim 3.5 | 13.1 / 19.0, GPU 20.7, sim 3.8 | 12.7 / 17.8, GPU 20.2, sim 3.5 |
+| night | | 11.7 / 20.5, GPU 20.5, sim 3.2 | 10.2 / 15.4, GPU 19.5, sim 2.8 |
+
+Level with sound idle. With sound running the harbour costs 0.7 ms at the median and 1.4 ms at the 95th percentile; the night view about 1 ms at the median in three rounds (the fourth run had a spike: 15.4 / 43.0) and more in its slowest frames (p95 16.4 to 24.0 against 15.2 to 17.3). That is the price of the sound as it stands. In the tools nothing presses a key, so the sound is idle unless `?sounddemo=` builds it; a player's first key press starts it. Muted (M), or with the page hidden, the audio context is suspended and costs nothing.
+
+Earlier rotations the same evening are not used: the laptop slept in one (its battery ran out), and others ran while a disk clean-up and the charger held the processor at 45 to 88 %; single runs then read 15 to 30 ms for the same build.
+
+`tools/cpuprof.py` divided by the summary's frame count, which stops at 900, so a profile longer than 900 frames read too high per frame (a two-minute profile about four times). It now divides by the frames really drawn. Per-frame figures above this section that came from profiles of a minute or more are upper bounds.
+
+Look comparison (`docs/look/*-p7a.webp`): no change from the last push in any of the four views (the key hint line is shorter); still behind the mockup on the items the plan lists.
+
 ## Next levers
 
+- The steady ambience (sea, wind, the murmur) as two or three pre-rendered loops in place of live synthesis: each live voice costs the audio thread about 1 % of a core, and the sound running costs the game about 1 ms a frame.
 - Let the idle player car (the lead not driving) sleep: its wheel rays and handling are about a third of `vehicles.physics`.
 - Smooth the `cap=30` pacing so fewer frames run three fixed steps.
 

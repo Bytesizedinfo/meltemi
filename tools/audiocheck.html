@@ -14,12 +14,12 @@
 // Results: window.__audiocheck { done, liveState, tones, bellF, results: [{ name, what, dBA, gain, laf, rms, peaks,
 //   envPeriod, pitchPeriod, img }] }. The limiter is left out so that the levels are the mix's own.
 import { pv } from '../js/sim/params.js';
-import { buildGraph, NORM } from '../js/game/sound/graph.js';
+import { buildGraph, NORM, RATE } from '../js/game/sound/graph.js';
 import { dbAt, gainOf, vehicleDb, firing, doppler, bellPartials, seaDb, rainDb, windDb, talkDb, murmurDb, cadence } from '../js/sim/audio/mix.js';
 
-const SR = 48000, Q = new URLSearchParams(location.search), ONLY = Q.get('only') ? Q.get('only').split(',') : null, CALIB = Q.has('calib');
+const SR = RATE, Q = new URLSearchParams(location.search), ONLY = Q.get('only') ? Q.get('only').split(',') : null, CALIB = Q.has('calib');
 const D0 = pv('snd_passby_d'), cents = (r) => 1200 * Math.log2(r);
-const at = (V, g) => { V.sp.g.gain.cancelScheduledValues(0); V.sp.g.gain.setValueAtTime(g, 0); V.sp.lg = g; };
+const at = (V, g) => { V.sp.open(); V.sp.g.gain.cancelScheduledValues(0); V.sp.g.gain.setValueAtTime(g, 0); V.sp.lg = g; };
 // a pass along x, `side` m ahead of the listener (facing -z, right +x), at v m/s, from -half to +half
 function pass(G, kind, v, side, half, dur) {
   const V = G.veh[0], L = vehicleDb(kind, v);
@@ -100,7 +100,7 @@ function analyse(buf) {
 function spectrogram(m, title) {
   const N = 2048, H = 512, W = 960, Hh = 360, PADL = 52, PADB = 22, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
   const g = cv.getContext('2d'), frames = Math.floor((m.length - N) / H), cols = W - PADL, rows = Hh - PADB - 18, re = new Float64Array(N), im = new Float64Array(N);
-  const img = new Float32Array(cols * rows), f0 = Math.log(40), f1 = Math.log(16000); let mx = -Infinity;
+  const img = new Float32Array(cols * rows), f0 = Math.log(40), f1 = Math.log(Math.min(16000, 0.49 * SR)); let mx = -Infinity;
   for (let c = 0; c < cols; c++) {
     const s = Math.floor(c / cols * frames) * H; for (let i = 0; i < N; i++) { re[i] = m[s + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; } fft(re, im);
     for (let r = 0; r < rows; r++) { const fa = Math.exp(f0 + (f1 - f0) * (rows - 1 - r) / rows), fb = Math.exp(f0 + (f1 - f0) * (rows - r) / rows); let p = 0; const ka = Math.floor(fa / SR * N), kb = Math.max(ka, Math.floor(fb / SR * N));
