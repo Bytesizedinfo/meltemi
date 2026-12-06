@@ -1,8 +1,8 @@
-// The town's buildings on screen. Every building is a box in one merged mesh: its shader draws each wall as a flat
+// The town's buildings on screen. Every building is a box in one merged set of buffers: its shader draws each wall as a flat
 // picture of the detailed facade (facades.js layoutBuilding: the same openings in the same places, shutters as they
 // stand, doors, shop arches and awnings, balcony slabs and rails, the cornice, the plaster's tone) from vertex
-// attributes, and lights the same windows after dark. That mesh is one draw call for the whole island and casts every
-// building's shadow; stair heads and tanks stand on its roofs. Around the camera, chunks swap their boxes for detailed
+// attributes, and lights the same windows after dark. The boxes are drawn block by block (BLOCK, 23 meshes for the
+// island, each culled by the pass's frustum) and cast every building's shadow; stair heads and tanks stand on its roofs. Around the camera, chunks swap their boxes for detailed
 // facades built in a worker; box and facade trade places over about half a second by a screen-door dither
 // (complementary patterns: each pixel shows one or the other), and a box hides itself in its vertex shader once its
 // chunk's facades are fully showing.
@@ -25,6 +25,10 @@ import '../sim/world/lighting.js';
 
 // detailed facades for the chunks within DETAIL_R metres of the camera (one to five of the 128 m chunks); boxes beyond
 const MAXDET = 16, RING = 1, DETAIL_R = 80, FADE_S = 0.5;
+// The boxes are drawn as one mesh per BLOCK m square (all on the same vertex buffers), so the view's and the shadow's
+// frustums leave far blocks out: on the Iris Xe the frame's GPU time follows the triangles drawn, and one mesh for the
+// whole island put all 80 thousand through every pass (main, shadow, the sea's mirror).
+const BLOCK = 512;
 const flag = (name) => typeof location !== 'undefined' && new RegExp('[?&]' + name + '(&|=|$)').test(location.search || '');
 const NOFADE = flag('nofade');   // ?nofade: swap boxes and facades at once (A/B)
 
@@ -242,7 +246,9 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     const F = [[pt(-1, -1, 1), pt(1, -1, 1), pt(1, 1, 1), pt(-1, 1, 1), W3], [pt(1, -1, -1), pt(-1, -1, -1), pt(-1, 1, -1), pt(1, 1, -1), [-W3[0], 0, -W3[2]]], [pt(1, -1, 1), pt(1, -1, -1), pt(1, 1, -1), pt(1, 1, 1), U3], [pt(-1, -1, -1), pt(-1, -1, 1), pt(-1, 1, 1), pt(-1, 1, -1), [-U3[0], 0, -U3[2]]], [pt(-1, 1, 1), pt(1, 1, 1), pt(1, 1, -1), pt(-1, 1, -1), [0, 1, 0]]];
     for (const [a, b, c, d, n] of F) quad(a, b, c, d, n, col, null, w2, Z4, Z4, ch);
   };
+  const blocks = new Map();   // block key -> { I: its triangles' indices, lo, hi: its bounds }
   for (const b of buildings) {
+    const i0 = I.length, v0 = nv;
     const Lb = layoutBuilding(b), shed = b.kind === 'shed', hgt = b.height - b.y0, ch = b.chunk;
     Lb.walls.forEach((wl, wi) => {
       const [ax, az] = wl.A, [bx, bz] = wl.B, L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L, nz = (bx - ax) / L;
@@ -262,11 +268,12 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     const c = Math.cos(b.yaw), s = Math.sin(b.yaw), U3 = [c, 0, -s], W3 = [s, 0, c];
     if (rl.stair) { const [x, z] = Lb.W(...rl.stair); roofBox(x, ry, z, U3, W3, 2.2, 2.2, 2.6, Lb.col.map((q) => q * 0.95), F_PL, ch); }
     if (rl.tank) { const [x, z] = Lb.W(...rl.tank); roofBox(x, ry, z, [1, 0, 0], [0, 0, 1], 1.0, 1.1, 1.0, TANK, F_TRIM, ch); }
+    const bk = Math.floor(b.x / BLOCK) + ',' + Math.floor(b.z / BLOCK); let bl = blocks.get(bk); if (!bl) blocks.set(bk, bl = { I: [], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] });
+    for (let k = i0; k < I.length; k++) bl.I.push(I[k]);
+    for (let v = v0; v < nv; v++) for (let a = 0; a < 3; a++) { const q = P[v * 3 + a]; if (q < bl.lo[a]) bl.lo[a] = q; if (q > bl.hi[a]) bl.hi[a] = q; }
   }
-  const g = new THREE.BufferGeometry(), F32 = (a, n) => new THREE.BufferAttribute(new Float32Array(a), n);
-  g.setAttribute('position', F32(P, 3)); g.setAttribute('normal', F32(N, 3)); g.setAttribute('color', F32(K, 3)); g.setAttribute('uv', F32(U, 2));
-  g.setAttribute('aWin', F32(A, 4)); g.setAttribute('aWin2', F32(A2, 4)); g.setAttribute('aWin3', F32(A3, 4));
-  g.setAttribute('aChunk', F32(CH, 2)); g.setIndex(new THREE.BufferAttribute(nv > 65535 ? new Uint32Array(I) : new Uint16Array(I), 1)); g.computeBoundingSphere();
+  const F32 = (a, n) => new THREE.BufferAttribute(new Float32Array(a), n);
+  const boxAttrs = { position: F32(P, 3), normal: F32(N, 3), color: F32(K, 3), uv: F32(U, 2), aWin: F32(A, 4), aWin2: F32(A2, 4), aWin3: F32(A3, 4), aChunk: F32(CH, 2) };
   // shop openings: the share of each kind open, and how bright a lit interior is seen through its opening (luminance
   // rho E / pi in scene units, over the lit-window colours' mean)
   const litMean = LITW.reduce((a, c) => a + (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]), 0) / LITW.length;
@@ -296,7 +303,13 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
     return applyLampLight(m);
   };
   const boxMat = boxMaterial();
-  const boxes = new THREE.Mesh(g, boxMat); boxes.castShadow = true; boxes.receiveShadow = true; boxes.frustumCulled = false; scene.add(boxes);
+  const boxes = new THREE.Group(); scene.add(boxes);
+  for (const bl of blocks.values()) {
+    const gb = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(boxAttrs)) gb.setAttribute(k, a);
+    gb.setIndex(new THREE.BufferAttribute(nv > 65535 ? new Uint32Array(bl.I) : new Uint16Array(bl.I), 1));
+    gb.boundingSphere = new THREE.Sphere(new THREE.Vector3((bl.lo[0] + bl.hi[0]) / 2, (bl.lo[1] + bl.hi[1]) / 2, (bl.lo[2] + bl.hi[2]) / 2), Math.hypot(bl.hi[0] - bl.lo[0], bl.hi[1] - bl.lo[1], bl.hi[2] - bl.lo[2]) / 2 + 1);
+    const m = new THREE.Mesh(gb, boxMat); m.castShadow = true; m.receiveShadow = true; boxes.add(m);
+  }
 
   // ---- detailed facades: materials shared by every chunk (and a set per chunk while it fades) ----
   const loader = new THREE.TextureLoader();
