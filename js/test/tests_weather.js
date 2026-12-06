@@ -3,7 +3,7 @@
 // film's drying, the calendar, forced weather and saves.
 import { pv, P } from '../sim/params.js';
 import { createWeather, gripFactor, gripTable, streetLife, whitecap, windDir, fromDeg, PRESETS } from '../sim/weather.js';
-import { createCalendar, isLeap, daysIn, dayOfWeek, dayOfYear, addDays, parseDate } from '../sim/calendar.js';
+import { createCalendar, isLeap, daysIn, dayOfWeek, dayOfYear, addDays, parseDate, easter, isHoliday } from '../sim/calendar.js';
 import { GRIP } from '../sim/vehicle/tyre.js';
 import { supermini } from '../sim/vehicle/specs.js';
 import { Vehicle } from '../sim/vehicle/vehicle.js';
@@ -165,6 +165,20 @@ export const TESTS_WEATHER = [
       const jul = dryTime(2026, 7, 15, 720, 0.1), jan = dryTime(2026, 1, 15, 780, 0.95);
       const pass = jul.wetAfterMin !== null && jul.wetAfterMin <= 10 && jul.film0 === pv('wx_film_cap') && typeof jul.dryAfterH === 'number' && within(jul.dryAfterH, 1, 3) && (typeof jan.dryAfterH !== 'number' || jan.dryAfterH > 4);
       return { pass, info: { july: jul, january: jan } };
+    },
+  },
+  {
+    name: 'calendar_holidays', tag: 'V', covers: [],
+    run() {
+      // Easter Sunday against four known years (2026: 5 April, two days after the story's Good Friday); the public holidays:
+      // Sundays, the eleven fixed national days, Easter Monday and the island's patronal day, and no other day
+      const E = [[2024, 3, 31], [2025, 4, 20], [2026, 4, 5], [2027, 3, 28]].every(([y, m, d]) => { const e = easter(y); return e[0] === m && e[1] === d; });
+      const yes = [[2026, 1, 1], [2026, 1, 6], [2026, 4, 6], [2026, 4, 25], [2026, 5, 1], [2026, 5, 8], [2026, 6, 2], [2026, 8, 15], [2026, 10, 4], [2026, 11, 1], [2026, 12, 8], [2026, 12, 25], [2026, 12, 26], [2026, 7, 12]];
+      const no = [[2026, 4, 3], [2026, 4, 7], [2026, 6, 13], [2026, 7, 15], [2026, 12, 24], [2027, 4, 6]];
+      let n = 0; for (let m = 1; m <= 12; m++) for (let d = 1; d <= daysIn(2026, m); d++) if (isHoliday(2026, m, d) && dayOfWeek(2026, m, d) !== 0) n++;
+      const cal = createCalendar(2026, 4, 5), a = cal.holiday; cal.next(); const b = cal.holiday; cal.next(); const c = cal.holiday;
+      const pass = E && yes.every((q) => isHoliday(...q)) && !no.some((q) => isHoliday(...q)) && n === 11 && a && b && !c;   // 11 weekday holidays in 2026: 13 dated ones less 4 October and 1 November, both Sundays
+      return { pass, info: { easter2026: easter(2026), weekdayHolidays2026: n, calendar: [a, b, c] } };
     },
   },
   {

@@ -221,7 +221,7 @@ export function create(ctx) {
       const p = P(), car = L.car;
       let v = car ? Math.abs(car.sim.vf) : Number.isNaN(px) ? 0 : Math.hypot(p.x - px, p.z - pz) / Math.max(dt, 1e-3);
       px = p.x; pz = p.z;
-      S.x = p.x; S.z = p.z; S.v = v; S.gmin = dt * ctx.timeScale / 60; S.date = ctx.DATE; S.minute = ctx.clock; S.holiday = !!(ctx.calendar && ctx.calendar.dow === 0);
+      S.x = p.x; S.z = p.z; S.v = v; S.gmin = dt * ctx.timeScale / 60; S.date = ctx.DATE; S.minute = ctx.clock; S.holiday = !!(ctx.calendar && ctx.calendar.holiday);
       S.ok = J.kind === 'taxi' ? !!(car && own.has(car)) : !car;
       S.crash = !!car && isCrash(vPrev, v, dt); vPrev = car ? v : 0;
       if (J.kind === 'taxi' && J.phase === 'ride' && (heatT -= dt) <= 0) { heatT = 0.5; const st = ctx.police && ctx.police.status ? ctx.police.status() : null; heat = !!(st && st.known > 0); }

@@ -44,7 +44,7 @@ export const PRICES = [
   ['taxi_km', 2.5, 'EUR/km', 'S', 'art_parere9', 'taxi: per kilometre (proposed)'],
   ['taxi_wait', 0.5, 'EUR/min', 'S', 'art_parere9', 'taxi: per minute of waiting (proposed); the meter charges time below the speed where a minute and the distance covered cost the same, 0.50 / 2.50 km a minute = 12 km/h'],
   ['taxi_min', 9.0, 'EUR', 'S', 'art_parere9', 'taxi: minimum fare (proposed)'],
-  ['taxi_holiday', 0.8, 'EUR', 'S', 'art_parere9', 'taxi: holiday supplement (Sundays here)'],
+  ['taxi_holiday', 0.8, 'EUR', 'S', 'art_parere9', 'taxi: holiday supplement (Sundays and public holidays: js/sim/calendar.js isHoliday)'],
   ['taxi_first_old', 4.3, 'EUR', 'S', 'art_parere9', 'taxi: first charge (the existing tariff)'],
   ['taxi_km_old', 1.5, 'EUR/km', 'S', 'art_parere9', 'taxi: per kilometre (existing)'],
   ['taxi_wait_old', 0.35, 'EUR/min', 'S', 'art_parere9', 'taxi: per minute of waiting (existing)'],
