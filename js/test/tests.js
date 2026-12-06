@@ -87,6 +87,7 @@ const GROUPS = [CORE, TESTS_VEHICLE, TESTS_WORLD, TESTS_PEDS, TESTS_TRAFFIC, TES
 export function addTests(list) { GROUPS.push(list); }
 import { TESTS_AUDIO } from './tests_audio.js'; addTests(TESTS_AUDIO);
 import { TESTS_SETTINGS } from './tests_settings.js'; addTests(TESTS_SETTINGS);
+import { TESTS_JUNCTIONS } from './tests_junctions.js'; addTests(TESTS_JUNCTIONS);
 const ALL = () => GROUPS.flat();
 
 export async function runAll(write, filter) {

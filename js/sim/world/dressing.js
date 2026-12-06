@@ -50,6 +50,7 @@ import { register, S, C, pv } from '../params.js';
 import { makeRng } from '../rng.js';
 import { footprintIndex } from './flora.js';
 import { placeLamps } from './lamps.js';
+import { nearJunction } from './junctions.js';
 import { placeStory } from './places.js';
 
 register({
@@ -148,7 +149,12 @@ export function buildDressing(isl, buildings) {
   for (const b of buildings) { const R = Math.hypot(b.w, b.d) / 2 + 1; for (let i = Math.floor((b.x - R) / BG); i <= Math.floor((b.x + R) / BG); i++) for (let j = Math.floor((b.z - R) / BG); j <= Math.floor((b.z + R) / BG); j++) { const k = bkey(i, j); if (!bgrid.has(k)) bgrid.set(k, []); bgrid.get(k).push(b); } }
   const buildingAt = (x, z, m = 0) => { for (const b of bgrid.get(bkey(Math.floor(x / BG), Math.floor(z / BG))) || []) { const c = Math.cos(b.yaw), s = Math.sin(b.yaw), dx = x - b.x, dz = z - b.z; if (Math.abs(dx * c - dz * s) <= b.w / 2 + m && Math.abs(dx * s + dz * c) <= b.d / 2 + m) return b; } return null; };
   const carriage = (x, z) => { const r = isl.road(x, z); return r ? r.excess : Infinity; };   // distance beyond the nearest carriageway's edge
-  const onDisc = (x, z, m = 0) => isl.junctions.some((J) => Math.abs(J.x - x) < J.r + m && Math.abs(J.z - z) < J.r + m && Math.hypot(J.x - x, J.z - z) < J.r + m);
+  // on a junction's paved outline (js/sim/world/junctions.js: the streets' own shape with rounded inner corners, not the
+  // whole disc) or within m of it
+  const onDisc = (x, z, m = 0) => isl.junctions.some((J) => Math.abs(J.x - x) < J.r + m && Math.abs(J.z - z) < J.r + m && Math.hypot(J.x - x, J.z - z) < J.r + m && nearJunction(J, x, z, m));
+  // the whole disc: parking bays and the stops keep off the junction and its approaches, as before the outlines (no
+  // stopping on or close to an intersection)
+  const onWholeDisc = (x, z, m = 0) => isl.junctions.some((J) => Math.hypot(J.x - x, J.z - z) < J.r + m);
   const occ = [];   // circles already taken by furniture: [x, z, r]
   const free = (x, z, r) => !occ.some((o) => Math.hypot(o[0] - x, o[1] - z) < o[2] + r);
   const take = (x, z, r, obstacle = true) => { occ.push([x, z, r]); if (obstacle) D.obstacles.push({ x: r2(x), z: r2(z), r: r2(r) }); };
@@ -318,7 +324,7 @@ export function buildDressing(isl, buildings) {
   const kerbS = [0]; for (let i = 1; i < n; i++) kerbS.push(kerbS[i - 1] + Math.hypot(rows[i].k.x - rows[i - 1].k.x, rows[i].k.z - rows[i - 1].k.z));
   const kerbAt = (s) => { let i = 1; while (i < n - 1 && kerbS[i] < s) i++; const a = rows[i - 1], b = rows[i], t = Math.min(1, Math.max(0, (s - kerbS[i - 1]) / (kerbS[i] - kerbS[i - 1] || 1)));
     const tx = b.k.x - a.k.x, tz = b.k.z - a.k.z, tl = Math.hypot(tx, tz) || 1; return { x: a.k.x + tx * t, z: a.k.z + tz * t, ux: a.k.ux + (b.k.ux - a.k.ux) * t, uz: a.k.uz + (b.k.uz - a.k.uz) * t, tx: tx / tl, tz: tz / tl, r: t < 0.5 ? a : b, i: t < 0.5 ? i - 1 : i }; };
-  const bayOK = (k, w, e0, e1) => { for (const [a2, e] of [[-w / 2, e0], [w / 2, e0], [-w / 2, e1], [w / 2, e1], [0, (e0 + e1) / 2]]) { const x = k.x + k.tx * a2 + k.ux * e, z = k.z + k.tz * a2 + k.uz * e; if (inDeck(x, z, 2) || onDisc(x, z, 1) || !free(x, z, 0.3)) return false; } return k.r.k.E >= e1 + 12; };
+  const bayOK = (k, w, e0, e1) => { for (const [a2, e] of [[-w / 2, e0], [w / 2, e0], [-w / 2, e1], [w / 2, e1], [0, (e0 + e1) / 2]]) { const x = k.x + k.tx * a2 + k.ux * e, z = k.z + k.tz * a2 + k.uz * e; if (inDeck(x, z, 2) || onWholeDisc(x, z, 1) || !free(x, z, 0.3)) return false; } return k.r.k.E >= e1 + 12; };
   const bay = (k, kind, w, l, e0, list) => { const e = e0 + l / 2, x = k.x + k.ux * e, z = k.z + k.uz * e, y = deckY(x, z, e), yaw = Math.atan2(-k.uz, k.ux);
     list.push({ x: r2(x), z: r2(z), y: r2(y), yaw: Math.round(yaw * 1000) / 1000, kind, w, l }); take(x, z, Math.min(w, l) / 2, false); };
   { let sm = kerbS[Math.max(0, moleI)] + 16; while (sm < kerbS[Math.max(0, moleI)] + 160 && !(bayOK(kerbAt(sm), stopL, bayE0, bayE0 + 3) && bayOK(kerbAt(sm + stopL / 2 + 6), 5, bayE0, bayE1))) sm += 4;   // the first room east of the mole's root
@@ -385,7 +391,7 @@ export function buildDressing(isl, buildings) {
     for (const along of [0, 2.3, -2.3]) for (const d of [setR + 0.6, setR + 1.4]) {
       if (placed >= 2) break;
       const x = f.x + f.nx * d + tx * along, z = f.z + f.nz * d + tz * along, h = isl.height(x, z);
-      if (carriage(x, z) < setR + pass || onDisc(x, z, setR + pass) || blocked(x, z, setR) || promAt(x, z).inside || !free(x, z, setR)) continue;
+      if (carriage(x, z) < setR + pass || onWholeDisc(x, z, setR + pass) || blocked(x, z, setR) || promAt(x, z).inside || !free(x, z, setR)) continue;
       let flat = true; for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (Math.abs(isl.height(x + ox, z + oz) - h) > 0.12) flat = false; if (!flat) continue;
       cafeSet(x, h, z, Math.atan2(f.nx, f.nz) + rng.range(-0.4, 0.4), rng.next() < 0.3 ? 2 : 4, rng.next() < 0.7, (cx, cz) => isl.height(cx, cz)); placed++; break;
     }
@@ -506,7 +512,7 @@ export function buildDressing(isl, buildings) {
         const cx = f.a.x + ux * s, cz = f.a.z + uz * s, y = yAt(s);
         const wall = (sg) => { for (let d = W / 2; d < W / 2 + 3; d += 0.1) { const x = cx + vx * sg * d, z = cz + vz * sg * d, b = buildingAt(x, z); if (b) return { b, x, z, d }; } return null; };
         const L1 = wall(-1), R1 = wall(1);
-        if (L1 && R1 && L1.b !== R1.b && L1.b.floors >= 2 && R1.b.floors >= 2 && Math.hypot(L1.x - R1.x, L1.z - R1.z) < pv('laundry_gap') && rng.next() < 0.8) {
+        if (L1 && R1 && L1.b !== R1.b && L1.b.floors >= 2 && R1.b.floors >= 2 && Math.hypot(L1.x - R1.x, L1.z - R1.z) < pv('laundry_gap') - 0.015 && rng.next() < 0.8) {   // room for the 1 cm rounding of the baked ends
           const k = rng.next() < 0.7 ? 1 : rng.int(1, Math.min(L1.b.floors, R1.b.floors) - 1), yl = Math.max(Math.max(L1.b.floor0, R1.b.floor0) + L1.b.gh + (k - 1) * L1.b.fh + 1.9, y + pv('laundry_min_h'));
           if (yl < Math.min(L1.b.height, R1.b.height) - 0.7) laundryLine(L1.x, L1.z, R1.x, R1.z, yl);
         }
@@ -678,7 +684,7 @@ export function buildDressing(isl, buildings) {
       // laundry: across to a facing building less than laundry_gap away, at an upper floor of both
       if (rng.next() < 0.17) {
         const t = rng.range(-sd.len / 2 + 0.8, sd.len / 2 - 0.8), p = facadePt(b, sd, t); let d = 0.3, o = null;
-        while (d < gapMax + 0.01) { o = buildingAt(p.x + sd.nx * d, p.z + sd.nz * d); if (o) break; d += 0.1; }
+        while (d < gapMax - 0.015) { o = buildingAt(p.x + sd.nx * d, p.z + sd.nz * d); if (o) break; d += 0.1; }
         if (o && o !== b && o.kind !== 'shed' && o.floors >= 2 && d > 1.2) {
           const key = Math.min(b.id, o.id) + ':' + Math.max(b.id, o.id); if (!lineKeys.has(key)) {
             const k = rng.int(1, Math.min(b.floors, o.floors) - 1), floorY = Math.max(b.floor0, o.floor0) + b.gh + (k - 1) * b.fh + 1.9, ground = Math.max(isl.height(p.x, p.z), isl.height(p.x + sd.nx * d, p.z + sd.nz * d));

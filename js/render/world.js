@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { fbm } from '../sim/rng.js';
 import { chunkArrays, CHUNK, COL } from './chunk_geom.js';
 import { applyLampLight } from './lampmap.js';   // street lamps and lit shopfronts light the ground and roads after dark
+import { inJunction } from '../sim/world/junctions.js';
 
 export { CHUNK };
 const LODS = [{ n: 64, ring: 1 }, { n: 32, ring: 3 }, { n: 8, ring: 1e9 }];   // cells per side; used within `ring` chunks of the camera
@@ -30,22 +31,24 @@ function roadMeshes(isl) {
   isl.roads.forEach((r) => {
     const lift = r.lane ? 0.03 : 0.036, hw = r.width / 2, n = r.pts.length, M = SURF[r.surface] || SURF.asphalt, { P, K, U, I } = M, tint = r.surface === 'cobble' ? 1.15 : 1.0;
     const side = (i, off, dy = 0) => { const a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(n - 1, i + 1)], tx = b.x - a.x, tz = b.z - a.z, L = Math.hypot(tx, tz) || 1, p = r.pts[i]; return [p.x - (tz / L) * off, p.y + lift + dy, p.z + (tx / L) * off]; };
-    const near = isl.junctions.filter((J) => J.members.includes(r.id)), inDisc = (q) => near.some((J) => Math.hypot(q[0] - J.x, q[2] - J.z) < J.r);
+    // an edge line stops only where the junction's paving goes on beyond the road's edge (a side street's mouth and
+    // its corner arcs); along the far side of a T it runs through
+    const near = isl.junctions.filter((J) => J.members.includes(r.id)), open = (q) => near.some((J) => Math.hypot(q[0] - J.x, q[2] - J.z) < J.r + 1 && inJunction(null, J, q[0], q[2]));
     for (let i = 0; i < n - 1; i++) {
       const o = P.length / 3; P.push(...side(i, hw), ...side(i + 1, hw), ...side(i + 1, -hw), ...side(i, -hw)); I.push(o, o + 1, o + 2, o, o + 2, o + 3);
       const s0 = r.pts[i].s * M.s, s1 = r.pts[i + 1].s * M.s; U.push(-hw * M.s, s0, -hw * M.s, s1, hw * M.s, s1, hw * M.s, s0);
       const k = (0.9 + 0.2 * fbm(r.pts[i].x / 6, r.pts[i].z / 6, 2)) * tint; for (let q = 0; q < 4; q++) K.push(k, k, k);
       if (r.surface !== 'asphalt' || r.lane) continue;   // narrow town lanes carry no markings
-      const eL = side(i, hw - 0.31), eR = side(i, -hw + 0.31);
-      if (!inDisc(eL)) quad(PP, PI, side(i, hw - 0.25, 0.012), side(i + 1, hw - 0.25, 0.012), side(i + 1, hw - 0.37, 0.012), side(i, hw - 0.37, 0.012));
-      if (!inDisc(eR)) quad(PP, PI, side(i, -hw + 0.37, 0.012), side(i + 1, -hw + 0.37, 0.012), side(i + 1, -hw + 0.25, 0.012), side(i, -hw + 0.25, 0.012));
+      if (!open(side(i, hw + 0.6)) && !open(side(i + 1, hw + 0.6))) quad(PP, PI, side(i, hw - 0.25, 0.012), side(i + 1, hw - 0.25, 0.012), side(i + 1, hw - 0.37, 0.012), side(i, hw - 0.37, 0.012));
+      if (!open(side(i, -hw - 0.6)) && !open(side(i + 1, -hw - 0.6))) quad(PP, PI, side(i, -hw + 0.37, 0.012), side(i + 1, -hw + 0.37, 0.012), side(i + 1, -hw + 0.25, 0.012), side(i, -hw + 0.25, 0.012));
       if (Math.floor(r.pts[i].s / 4) % 3 === 0) quad(PP, PI, side(i, 0.06, 0.012), side(i + 1, 0.06, 0.012), side(i + 1, -0.06, 0.012), side(i, -0.06, 0.012));
     }
   });
-  // junction discs: the paved area where roads meet, level or tilted with the parent road (isl.discY)
-  for (const J of isl.junctions) { const M = SURF[J.surface] || SURF.asphalt, { P, K, U, I } = M, o = P.length / 3, seg = 28, y = (x, z) => isl.discY(J, x, z) + 0.042, k = J.surface === 'cobble' ? 1.15 : 1;
+  // junctions: the paved area where roads meet (J.outline, js/sim/world/junctions.js: the arms' carriageways with
+  // rounded inner corners, star-shaped from the centre), a fan level or tilted with the parent road (isl.discY)
+  for (const J of isl.junctions) { const M = SURF[J.surface] || SURF.asphalt, { P, K, U, I } = M, o = P.length / 3, F = J.outline, seg = F.length / 2, y = (x, z) => isl.discY(J, x, z) + 0.042, k = J.surface === 'cobble' ? 1.15 : 1;
     P.push(J.x, y(J.x, J.z), J.z); K.push(k, k, k); U.push(J.x * M.s, J.z * M.s);
-    for (let q = 0; q <= seg; q++) { const a = (q / seg) * Math.PI * 2, x = J.x + Math.cos(a) * J.r, z = J.z - Math.sin(a) * J.r; P.push(x, y(x, z), z); K.push(k, k, k); U.push(x * M.s, z * M.s); }
+    for (let q = 0; q <= seg; q++) { const x = F[(q % seg) * 2], z = F[(q % seg) * 2 + 1]; P.push(x, y(x, z), z); K.push(k, k, k); U.push(x * M.s, z * M.s); }
     for (let q = 0; q < seg; q++) I.push(o, o + 1 + q, o + 2 + q); }
   const out = [];
   for (const [name, M] of Object.entries(SURF)) {

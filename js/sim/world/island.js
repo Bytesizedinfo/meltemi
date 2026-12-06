@@ -5,6 +5,7 @@
 //   isl.road(x, z)    nearest road within reach: { road, dist, y, t, tangent } or null
 //   isl.roads         [{ id, name, width, surface, limit, pts: [{x, z, y, s}], length }]
 import { fbm, makeRng } from '../rng.js';
+import { buildOutlines, inJunction } from './junctions.js';
 
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // closest point of a road's centreline to (x, z): distance and the road's height there
@@ -214,7 +215,14 @@ export function buildIsland(spec) {
     if (J) { const wj = 1 - sstep(J.r, J.r + 12, JD); if (wj > w) { w = wj; y = discY(J, x, z); } }
     return n + (y - n) * w;
   };
-  const paved = (x, z) => { const J = junctionAt(x, z); return J && JD < J.r ? J.surface : null; };
+  // paved where streets meet: inside the junction's outline (js/sim/world/junctions.js: the arms' carriageways with
+  // rounded inner corners), tested only inside its disc; where two discs overlap, the other junction's outline too
+  const paved = (x, z) => {
+    const J = junctionAt(x, z); if (!J || JD >= J.r) return null; if (inJunction(null, J, x, z)) return J.surface;
+    const list = jgrid.get(key(Math.floor(x / JC), Math.floor(z / JC)));
+    for (let i = 0; i < list.length; i++) { const K = list[i], dx = x - K.x, dz = z - K.z; if (K !== J && dx * dx + dz * dz < K.r * K.r && inJunction(null, K, x, z)) return K.surface; }
+    return null;
+  };
   // inside a dense settlement core the open ground is paved with volcanic stone slabs (lanes, yards, small squares)
   const coreW = (x, z) => { const Z = zoneAt(x, z), w = ZW; return Z && Z.infill && natural(x, z) > 1.2 ? Math.min(1, Math.max(0, (w - 0.5) / 0.1)) : 0; };
   const core = (x, z) => coreW(x, z) > 0.5;
@@ -237,5 +245,6 @@ export function buildIsland(spec) {
   };
   const spawnRoad = roads.find(r => r.id === spec.spawn.road), si = Math.floor(spawnRoad.pts.length * spec.spawn.at);
   const sp = spawnRoad.pts[si], sq = spawnRoad.pts[si + 1];
-  return { spec, roads, junctions, discY, core, coreW, natural, height, surface, groundSurface, road, coastDist, spawn: { x: sp.x, z: sp.z, y: sp.y, yaw: Math.atan2(-(sq.z - sp.z), sq.x - sp.x) } };
+  buildOutlines({ roads, junctions });   // each junction's paved outline, kept on it (J.outline)
+  return { spec, roads, junctions, discY, core, coreW, natural, height, paved, surface, groundSurface, road, coastDist, spawn: { x: sp.x, z: sp.z, y: sp.y, yaw: Math.atan2(-(sq.z - sp.z), sq.x - sp.x) } };
 }
