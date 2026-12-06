@@ -17,7 +17,7 @@
 //     'bar', id, lead, eur }]. A calendar set back only moves the day on.
 //   opensOn(shop, y, m, d) -> the shop keeps hours that day (js/sim/world/lighting.js dayWindows with its offset)
 //   wakeMinute() -> "morning": the first five minutes after 03:00 when fewer than half the people are asleep
-//     (js/sim/daily.js, Italy's time-use survey); eveningMinute() -> prop_evening
+//     (js/sim/daily.js, Italy's time-use survey); eveningMinute() -> prop_evening; restOffered(clock) -> bool
 //   sleepPlan(clock, until) -> { minutes, days, end }: to the next time the clock reads `until` (days: midnights crossed)
 //   sleepRefusal({ piece, quiet, talk, known, clock, minutes, windows: [[from, to] minutes of a pending scene] })
 //     -> null or { why: 'piece' | 'quiet' | 'talk' | 'police' | 'scene', at (the scene's minute) }: a set piece runs, a
@@ -38,6 +38,8 @@ register({}, {
   prop_rent_ref_m2: C(82.5, 'm2', 'quifinanza_islands', 'ESTIMATE: the floor area the research\'s monthly rents are for: the raw notes\' listings were flats of 70-95 m2 (aggregators the report does not cite); the middle', [70, 95]),
   prop_bar_margin: C(0.15, '', 'businessonline_bar', 'ESTIMATE: the share of a day\'s takings the owner keeps as net income: the guides give turnover and running costs, no margin', [0.05, 0.25]),
   prop_evening: C(18, 'h', 'eurostat_tus', 'ESTIMATE (design): resting "until evening" ends at this hour', [17, 20]),
+  prop_rest_from: C(60, 'min', 'eurostat_tus', 'ESTIMATE (design): a rest until evening is offered from this long before the morning hour (an early riser lies down again)', [0, 120]),
+  prop_rest_min: C(30, 'min', 'eurostat_tus', 'ESTIMATE (design): a rest until evening is offered while at least this much of it is left', [10, 60]),
   prop_story_gap: C(30, 'm', 'realadvisor_procida', 'ESTIMATE (design): a let\'s door is at least this far from every story place and the story\'s own lets', [20, 60]),
   prop_door_road: C(2, 'm', 'realadvisor_procida', "ESTIMATE (design): a let's street door is at most this far outside a street's or lane's edge (a country house stands back from its road; its door a metre out is 1.5 m from the edge)", [1, 3]),
   prop_shop_gap: C(8, 'm', 'realadvisor_procida', 'ESTIMATE (design): no shopfront within this of a let\'s door, so E there is the door\'s', [5, 15]),
@@ -133,6 +135,8 @@ export function wakeMinute() {
   return WAKE;
 }
 export const eveningMinute = () => Math.round(pv('prop_evening') * 60);
+// a rest until evening is offered from prop_rest_from before morning until prop_rest_min before evening
+export const restOffered = (clock) => clock >= wakeMinute() - pv('prop_rest_from') && clock < eveningMinute() - pv('prop_rest_min');
 export function sleepPlan(clock, until) {
   const c = ((clock % 1440) + 1440) % 1440, minutes = (((until - c) % 1440) + 1440) % 1440;
   return { minutes, days: Math.floor((c + minutes) / 1440), end: (c + minutes) % 1440 };

@@ -158,7 +158,8 @@ export function create(ctx) {
       if (at) { ui.chip(''); chipKey = ''; if (dirty || ctx.frames % 60 === 0) { ui.render(model()); dirty = false; } return; }
       const k = near ? near.id + '|' + Math.floor(ctx.clock) : '';
       if (k === chipKey) return; chipKey = k;
-      ui.chip(near ? `${isOpen(near) ? '<span class="key">E</span>' : ''}${near.name} · ${near.label} · <em>${status(near)}</em>` : '');
+      const yours = near && ctx.property && ctx.property.owns && ctx.property.owns(near.id) ? ' · yours' : '';   // a bar the played lead bought (systems/property.js)
+      ui.chip(near ? `${isOpen(near) ? '<span class="key">E</span>' : ''}${near.name} · ${near.label}${yours} · <em>${status(near)}</em>` : '');
     },
     stats: () => ({ shops: shops.length }),
   };

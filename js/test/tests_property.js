@@ -6,7 +6,7 @@
 import { P, pv } from '../sim/params.js';
 import { price } from '../sim/economy/prices.js';
 import { PLACE_IDS, BAR_ID, place, rentWeek, salePrice, barNet, dayNum, createEstate, holder, rent, buy, dayTurn, saveEstate, loadEstate,
-  opensOn, wakeMinute, eveningMinute, sleepPlan, sleepRefusal, pickPlaces, pickBar } from '../sim/economy/property.js';
+  opensOn, wakeMinute, eveningMinute, restOffered, sleepPlan, sleepRefusal, pickPlaces, pickBar } from '../sim/economy/property.js';
 import { asleepShare } from '../sim/daily.js';
 import { createWallet, money, owed, pay, earn, ledger } from '../sim/economy/wallet.js';
 import { createCalendar } from '../sim/calendar.js';
@@ -180,6 +180,15 @@ export const TESTS_PROPERTY = [
       const apart = PLACES.every((p, i) => PLACES.every((q, j) => i === j || Math.hypot(p.x - q.x, p.z - q.z) > 100));
       const pass = same && ag.length === 1 && ag[0].type === 'other' && /^(Immobiliare|Agenzia Immobiliare) /.test(ag[0].name) && !nearer.length && homes && apart;
       return { pass, info: { same, places: now.map((p) => `${p.id} b${p.b} ${p.m2} m2`), bar, agency: ag.map((s) => `${s.id} ${s.name} ${Math.round(d(s))} m`), homes, apart, fix: same ? undefined : 'node tools/bake_property.mjs --write' } };
+    },
+  },
+  {
+    name: 'property_rest_offered', tag: 'F', covers: ['prop_rest_from', 'prop_rest_min'],
+    run() {
+      // a rest until evening: offered from prop_rest_from before the morning hour until prop_rest_min before evening, not at night
+      const w = wakeMinute(), e = eveningMinute(), a = pv('prop_rest_from'), b = pv('prop_rest_min');
+      const pass = restOffered(w - a) && !restOffered(w - a - 1) && restOffered(12 * 60) && restOffered(e - b - 1) && !restOffered(e - b) && !restOffered(23 * 60) && !restOffered(60);
+      return { pass, info: { from: w - a, until: e - b } };
     },
   },
 ];

@@ -23,7 +23,7 @@
 // Saves: property (the estate: lets with their paid weeks, owned flats, the bar's owner, the last day turned).
 import { createShopUI } from '../../ui/shop.js';
 import { BAR_ID, BAR_SHOP, rentWeek, salePrice, createEstate, holder, rent, buy, dayTurn, saveEstate, loadEstate,
-  opensOn, wakeMinute, eveningMinute, sleepPlan, sleepRefusal, dayNum } from '../../sim/economy/property.js';
+  opensOn, wakeMinute, eveningMinute, restOffered, sleepPlan, sleepRefusal, dayNum } from '../../sim/economy/property.js';
 import { outfit } from '../../sim/economy/outfits.js';
 import { PLACES, HOMES } from '../../../data/property.js';
 import { PLACE_LABELS } from '../../sim/world/places.js';
@@ -104,7 +104,7 @@ export function create(ctx) {
     && !(ctx.shops && ctx.shops.near && ctx.shops.near(L.cur.x, L.cur.z));   // a shopfront's E is the shop's
   function rows() {
     const lead = key(ctx.active), C = ctx.clothes, out = [];
-    const ev = eveningMinute(), restOk = ctx.clock < ev - 30 && ctx.clock >= wakeMinute() - 60;
+    const ev = eveningMinute(), restOk = restOffered(ctx.clock);
     out.push({ act: 'sleep', name: 'Sleep until morning', price: hhmm(wakeMinute()) });
     out.push({ act: 'rest', name: 'Rest until evening', price: restOk ? hhmm(ev) : 'not now' });
     if (C) {
@@ -179,6 +179,7 @@ export function create(ctx) {
     list: () => [...PLACES.map((p) => ({ id: p.id, label: p.label, m2: p.m2, week: rentWeek(p.id), price: salePrice(p.id), holder: holder(E, p.id), x: p.x, z: p.z })),
       ...(barShop ? [{ id: BAR_ID, label: barShop.name, m2: 0, week: 0, price: salePrice(BAR_ID), holder: holder(E, BAR_ID), x: barShop.x, z: barShop.z }] : [])],
     estate: () => E, agency: () => agency,
+    owns: (shopId) => !!(barShop && shopId === barShop.id && E.bar === key(ctx.active)),   // the played lead's own bar (the shop's chip says so)
   };
   ctx.property = api;
   if (ctx.expose) ctx.expose({ property: api, get propClock() { return ctx.clock; }, set propClock(v) { ctx.clock = v; } });
