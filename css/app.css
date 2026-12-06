@@ -9,6 +9,14 @@
   --display: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif; --body: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif; }
 html, body { height: 100%; margin: 0; background: var(--ink); color: var(--paper); font: 14px/1.4 var(--body); overflow: hidden; }
 #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#load { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: var(--ink); transition: opacity .6s; }
+#load.done { opacity: 0; pointer-events: none; }
+.ld-box { width: min(420px, 80vw); text-align: center; }
+#load h1 { margin: 0; font: 700 68px/1 var(--display); letter-spacing: .16em; text-indent: .16em; text-transform: uppercase; }
+.ld-place { margin: 8px 0 30px; font: 500 14px var(--display); letter-spacing: .32em; text-indent: .32em; text-transform: uppercase; color: var(--sea); }
+.ld-bar { height: 2px; background: rgba(241, 236, 225, .16); overflow: hidden; }
+.ld-bar i { display: block; height: 100%; background: var(--sun); transform: scaleX(0); transform-origin: left; }
+.ld-step { margin: 12px 0 0; min-height: 1.4em; font-size: 12px; color: var(--mute); }
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, .75); }
 .chip { background: rgba(11, 18, 22, .62); border: 1px solid rgba(241, 236, 225, .22); border-radius: 3px; padding: 6px 10px; backdrop-filter: blur(3px); }
 .hud-road { font: 600 13px var(--display); letter-spacing: .1em; text-transform: uppercase; }
