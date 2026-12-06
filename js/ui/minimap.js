@@ -1,7 +1,7 @@
 // The minimap: the island drawn once to an offscreen canvas (sea, land, buildings, streets), then a disc of it around
 // the player, turned so the view direction points up, with markers for the leads and the cars.
 //   const map = createMinimap(canvasEl, isl, buildings); map.draw(x, z, heading, markers)
-//   heading: compass radians of the view (0 north, clockwise); markers: [{ x, z, kind: 'lead' | 'car' | 'police' | 'place' }]
+//   heading: compass radians of the view (0 north, clockwise); markers: [{ x, z, kind: 'lead' | 'car' | 'police' | 'place' | 'home' }]
 //   ('place': a story place of the current mission, a gold diamond kept at the disc's edge when it is further off)
 //   map.draw(x, z, heading, markers, search): search { x, z, r } (metres) is the police search area, a translucent blue circle
 const PX = 2;   // metres per pixel of the base map
@@ -46,6 +46,7 @@ export function createMinimap(canvas, isl, buildings) {
         if (m.kind === 'car') { ctx.fillStyle = '#3cc4b9'; ctx.fillRect(-4, -6, 8, 12); }
         else if (m.kind === 'police') { ctx.fillStyle = '#5f9bff'; ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill(); }
         else if (m.kind === 'lead') { ctx.fillStyle = '#ffc45a'; ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill(); }
+        else if (m.kind === 'home') { ctx.fillStyle = '#f2cd6e'; ctx.strokeStyle = '#0b1216'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(6, -1); ctx.lineTo(6, 6); ctx.lineTo(-6, 6); ctx.lineTo(-6, -1); ctx.closePath(); ctx.fill(); ctx.stroke(); }   // a small house: the lead's home, flats and bar
         else if (m.kind === 'place') { ctx.fillStyle = m.mine === false ? 'rgba(242,205,110,0.55)' : '#f2cd6e'; ctx.strokeStyle = '#0b1216'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(7, 0); ctx.lineTo(0, 8); ctx.lineTo(-7, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#0b1216'; ctx.beginPath(); ctx.arc(0, 0, 2, 0, Math.PI * 2); ctx.fill(); }
         ctx.restore();
       }

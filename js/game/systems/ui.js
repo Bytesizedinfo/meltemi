@@ -36,7 +36,7 @@ export function create(ctx) {
     heat(n, banner) { manualHeat = n; manualBanner = banner || ''; },
     say: (speaker, line, colour) => subs.say(speaker, line, colour),
     skip: () => subs.clear(),
-    waypoint(key, p) { if (p) { wp[key] = wp[key] || { x: 0, z: 0, kind: 'lead', waypoint: key }; wp[key].x = p.x; wp[key].z = p.z; } else wp[key] = null; marks.length = 0; for (const k in wp) if (wp[k]) marks.push(wp[k]); },
+    waypoint(key, p, kind) { if (p) { wp[key] = wp[key] || { x: 0, z: 0, kind: kind || 'lead', waypoint: key }; wp[key].x = p.x; wp[key].z = p.z; } else wp[key] = null; marks.length = 0; for (const k in wp) if (wp[k]) marks.push(wp[k]); },
     choices: (texts, opt) => ch.open(texts, opt),
     clear() { P.objective(''); subs.clear(); ch.clear(); },
     mapExtras: () => extras,

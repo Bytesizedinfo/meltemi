@@ -31,6 +31,8 @@ export const money = (W, lead) => (W.leads[lead] ? W.leads[lead].c / 100 : 0);
 export const owed = (W, lead) => (W.leads[lead] ? W.leads[lead].owed / 100 : 0);
 export const ledger = (W, lead) => (W.leads[lead] ? W.leads[lead].log : []);
 
+// a line on the ledger with no amount (a let that lapsed: nothing paid, nothing owed)
+export function note(W, lead, what) { entry(account(W, lead), what, 0, W.day); }
 export function pay(W, lead, eur, what) {
   const c = cents(eur); if (c <= 0) return c === 0;
   const A = account(W, lead); if (A.c < c) return false;

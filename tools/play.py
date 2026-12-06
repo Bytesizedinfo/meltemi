@@ -479,6 +479,129 @@ def looks_check(b):   # systems/looks.js with real keys: E out of the car, W up 
           and s6["face"] == "shades_round" and s6["mesh"] and "shades_round" in s6["own"] and abs(s6["money"] - s5["money"]) < 0.005)
     pg.close(); return { "ok": ok, "errors": errs }
 
+def property_check(b):   # systems/property.js with real keys: Lena (given an outfit through ?wear and changed out of it through ctx.clothes) put 4 m out from her home's door at 21:00, walks up with W (the door's chip shows), E the home's panel, E sleeps until morning (the clock reads the morning hour, the calendar is the next day), S S to the outfit, E changes into it
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&nostory&notraffic&nopolice&wear=lena:f02", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    ST = """() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(), d = g.property.at(f.x, f.z), P = g.property.panel(), chip = [...document.querySelectorAll('#hud .ui-tl .chip')].filter((c) => !c.hidden).map((c) => c.textContent).join(' | ');
+      return { active: g.active, y: +f.y.toFixed(2), x: +f.x.toFixed(2), z: +f.z.toFixed(2), at: d ? d.id : null, panel: P ? P.id : null, last: g.property.last, clock: +g.propClock.toFixed(1), date: g.calendar.key, wearing: g.clothes.wearing(0), owned: g.clothes.owned(0), chip }; }"""
+    home = pg.evaluate("""() => { const g = window.__game, L = g.leads[0], h = g.property.homes(0).find((d) => d.kind === 'home');
+      g.clothes.wear('lena', null); g.propClock = 21 * 60;   // the outfit stays in her wardrobe; the evening
+      const x = h.x + h.nx * 3.5, z = h.z + h.nz * 3.5; L.walker.place(x, Math.max(g.isl.height(x, z), h.y) + 0.3, z, Math.atan2(-h.nx, -h.nz)); L.prev = L.walker.feet(); L.cur = { ...L.prev };
+      const c = g.calendar, t = new Date(Date.UTC(c.y, c.m - 1, c.d + 1));
+      return { id: h.id, label: h.label, hx: h.x, hz: h.z, x0: x, z0: z, wake: g.property.wake, date: c.key, next: t.toISOString().slice(0, 10) }; }""")
+    # the ground colliders there stream in around her (the world system): she is put down again until she stands at the door's height (a fixed wait was too short on a busy laptop)
+    PUT = """() => { const g = window.__game, L = g.leads[0], h = g.property.homes(0).find((d) => d.kind === 'home'), x = h.x + h.nx * 3.5, z = h.z + h.nz * 3.5, y = Math.max(g.isl.height(x, z), h.y);
+      const f = L.walker.feet(), stood = Math.hypot(f.x - x, f.z - z) < 0.3 && Math.abs(f.y - y) < 0.25;
+      if (!stood) { L.walker.place(x, y + 0.3, z, Math.atan2(-h.nx, -h.nz)); L.prev = L.walker.feet(); L.cur = { ...L.prev }; }
+      return stood; }"""
+    t0 = time.time(); stood = 0
+    while time.time() - t0 < 20 and stood < 2: pg.wait_for_timeout(700); stood = stood + 1 if pg.evaluate(PUT) else 0
+    print("put down     ", {"stood": stood, "secs": round(time.time() - t0, 1)}, pg.evaluate("() => { const g = window.__game, L = g.leads[0], h = g.property.homes(0).find((d) => d.kind === 'home'), f = L.walker.feet(); return { feetY: +f.y.toFixed(2), doorY: +h.y.toFixed(2), groundY: +g.isl.height(f.x, f.z).toFixed(2) }; }"))
+    pg.wait_for_timeout(800); pg.keyboard.press("Tab"); pg.wait_for_timeout(300); pg.keyboard.press("Tab"); pg.wait_for_timeout(700)   # the view behind her
+    pg.keyboard.down("KeyW"); t0 = time.time(); s1 = pg.evaluate(ST)
+    while time.time() - t0 < 8 and s1["near"] != bar["id"]: pg.wait_for_timeout(100); s1 = pg.evaluate(ST)
+    pg.wait_for_timeout(250); pg.keyboard.up("KeyW"); pg.wait_for_timeout(900); s1 = pg.evaluate(ST); print("at the bar   ", bar["name"], {k: s1[k] for k in ("near", "chip", "money", "clock")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(700); s2 = pg.evaluate(ST); print("counter      ", {k: s2[k] for k in ("panel", "last")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(2500); s3 = pg.evaluate(ST); print("espresso     ", {k: s3[k] for k in ("last", "money", "clock")})
+    pg.keyboard.press("KeyA"); pg.wait_for_timeout(400)
+    pg.evaluate("() => { window.__game.shopClock = 3 * 60; }"); pg.wait_for_timeout(900)   # 03:00: the bar shut at about 01:00
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(900); s4 = pg.evaluate(ST); print("after closing", {k: s4[k] for k in ("near", "panel", "last", "money", "chip")})
+    ok = (s1["near"] == bar["id"] and bar["name"] in s1["chip"] and s2["panel"] == bar["id"] and s3["last"] and s3["last"]["what"] == "bought" and s3["last"]["item"] == "espresso"
+          and abs(s3["money"] - (s1["money"] - bar["price"])) < 0.005 and s3["clock"] >= s2["clock"] + 2.5
+          and s4["panel"] is None and s4["last"]["what"] == "closed" and s4["last"]["id"] == bar["id"] and abs(s4["money"] - s3["money"]) < 0.005 and "closed" in s4["chip"])
+    pg.close(); return { "ok": ok, "errors": errs }
+
+def clothes_check(b):   # systems/clothes.js with real keys: E out of the car, W up to an open clothes shop, E the counter, E buys the first outfit (the wallet drops by its price, the look has the grafted body), the save on hide, a reload: still worn
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&notraffic&nopolice", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(1200)   # out of her car
+    ST = """() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(), n = g.shops.near(f.x, f.z), P = g.shops.panel(); let body = null; L.look.root.traverse((o) => { if (o.isSkinnedMesh && o.name.endsWith('_body')) body = o.name; });
+      return { car: !!L.car, x: +f.x.toFixed(2), z: +f.z.toFixed(2), near: n ? n.id : null, panel: P ? P.id : null, last: g.shops.last, money: g.economy.money(0), clock: +g.shopClock.toFixed(1), wearing: g.clothes.wearing(0), body, ms: g.clothes.lastMs }; }"""
+    s0 = pg.evaluate(ST); print("out of the car", {k: s0[k] for k in ("car", "money", "wearing", "body")})
+    pg.evaluate("() => { window.__game.shopClock = 10 * 60 + 30; }"); pg.wait_for_timeout(400)   # mid-morning: the shops open
+    shop = pg.evaluate("""() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(), d = (s) => Math.hypot(s.x - f.x, s.z - f.z), mole = g.places.get('ferry_mole');
+      const s = g.shops.list().filter((s) => s.type === 'clothes' && g.shops.open(s) && (!mole || Math.hypot(s.x - mole.x, s.z - mole.z) > 12) && g.clothes.stock(s).length).sort((a, c) => d(a) - d(c))[0];
+      const x = s.x + s.nx * 3.5, z = s.z + s.nz * 3.5; L.walker.place(x, Math.max(g.isl.height(x, z), s.y - 1.3) + 0.15, z, Math.atan2(-s.nx, -s.nz)); L.prev = L.walker.feet(); L.cur = { ...L.prev };
+      const first = g.clothes.stock(s).find((id) => !id.startsWith('m') && !id.startsWith('bm'));
+      return { id: s.id, name: s.name, first, price: g.clothes.price(first) }; }""")
+    pg.wait_for_timeout(800); pg.keyboard.press("Tab"); pg.wait_for_timeout(300); pg.keyboard.press("Tab"); pg.wait_for_timeout(700)   # the view behind her
+    pg.keyboard.down("KeyW"); t0 = time.time(); s1 = pg.evaluate(ST)
+    while time.time() - t0 < 8 and s1["near"] != shop["id"]: pg.wait_for_timeout(100); s1 = pg.evaluate(ST)
+    pg.wait_for_timeout(250); pg.keyboard.up("KeyW"); pg.wait_for_timeout(900); s1 = pg.evaluate(ST); print("at the shop   ", shop, {k: s1[k] for k in ("near", "money", "clock")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(700); s2 = pg.evaluate(ST); print("counter       ", {k: s2[k] for k in ("panel", "last")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(3000); s3 = pg.evaluate(ST); print("bought        ", {k: s3[k] for k in ("last", "money", "clock", "wearing", "body", "ms")})
+    pg.keyboard.press("KeyA"); pg.wait_for_timeout(400)
+    pg.evaluate("() => dispatchEvent(new Event('pagehide'))"); pg.wait_for_timeout(300)   # the save the game makes when the page is hidden
+    pg.reload(wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(4000)
+    s4 = pg.evaluate(ST); print("after reload  ", {k: s4[k] for k in ("money", "wearing", "body", "car")})
+    ok = (not s0["car"] and s1["near"] == shop["id"] and s2["panel"] == shop["id"] and s3["last"] and s3["last"]["what"] == "bought" and s3["last"]["item"] == "cl_" + shop["first"]
+          and abs(s3["money"] - (s1["money"] - shop["price"])) < 0.005 and s3["wearing"] == shop["first"] and s3["body"] == shop["first"] + "_body" and s3["clock"] >= s2["clock"] + 10
+          and s4["wearing"] == shop["first"] and s4["body"] == shop["first"] + "_body" and abs(s4["money"] - s3["money"]) < 0.005)
+    pg.close(); return { "ok": ok, "errors": errs }
+
+def looks_check(b):   # systems/looks.js with real keys: E out of the car, W up to an open optician, E the counter, E buys the first sunglasses (the wallet drops by its price, the look has the accessory mesh), A leaves, C takes them off and C puts them on (each after a moment), the save on hide, a reload: still worn
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&notraffic&nopolice", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(1200)   # out of her car
+    ST = """() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(), n = g.shops.near(f.x, f.z), P = g.shops.panel(), m = L.look.root.getObjectByName('accessories');
+      return { car: !!L.car, near: n ? n.id : null, panel: P ? P.id : null, last: g.shops.last, money: g.economy.money(0), clock: +g.shopClock.toFixed(1), face: g.looks.worn(0).face, own: g.looks.owned(0),
+        mesh: !!(m && m.visible && m.geometry.attributes.position.count > 3), verts: m ? m.geometry.attributes.position.count : 0 }; }"""
+    s0 = pg.evaluate(ST); print("out of the car", {k: s0[k] for k in ("car", "money", "face", "mesh")})
+    pg.evaluate("() => { window.__game.shopClock = 10 * 60 + 30; }"); pg.wait_for_timeout(400)   # mid-morning: the shops open
+    shop = pg.evaluate("""() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(), d = (s) => Math.hypot(s.x - f.x, s.z - f.z), mole = g.places.get('ferry_mole');
+      const s = g.shops.list().filter((s) => s.trade === 'optician' && g.shops.open(s) && (!mole || Math.hypot(s.x - mole.x, s.z - mole.z) > 12)).sort((a, c) => d(a) - d(c))[0];
+      const x = s.x + s.nx * 3.5, z = s.z + s.nz * 3.5; L.walker.place(x, Math.max(g.isl.height(x, z), s.y - 1.3) + 0.15, z, Math.atan2(-s.nx, -s.nz)); L.prev = L.walker.feet(); L.cur = { ...L.prev };
+      return { id: s.id, name: s.name, price: g.economy.price('acc_sunglasses') }; }""")
+    pg.wait_for_timeout(800); pg.keyboard.press("Tab"); pg.wait_for_timeout(300); pg.keyboard.press("Tab"); pg.wait_for_timeout(700)   # the view behind her
+    pg.keyboard.down("KeyW"); t0 = time.time(); s1 = pg.evaluate(ST)
+    while time.time() - t0 < 8 and s1["near"] != shop["id"]: pg.wait_for_timeout(100); s1 = pg.evaluate(ST)
+    pg.wait_for_timeout(250); pg.keyboard.up("KeyW"); pg.wait_for_timeout(900); s1 = pg.evaluate(ST); print("at the optician", shop, {k: s1[k] for k in ("near", "money", "clock")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(700); s2 = pg.evaluate(ST); print("counter       ", {k: s2[k] for k in ("panel", "last")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(2500); s3 = pg.evaluate(ST); print("bought        ", {k: s3[k] for k in ("last", "money", "clock", "face", "mesh", "verts")})
+    pg.keyboard.press("KeyA"); pg.wait_for_timeout(600)
+    pg.keyboard.press("KeyC"); pg.wait_for_timeout(2600); s4 = pg.evaluate(ST); print("C: off       ", {k: s4[k] for k in ("face", "mesh")})
+    pg.keyboard.press("KeyC"); pg.wait_for_timeout(2600); s5 = pg.evaluate(ST); print("C: on        ", {k: s5[k] for k in ("face", "mesh")})
+    pg.evaluate("() => dispatchEvent(new Event('pagehide'))"); pg.wait_for_timeout(300)   # the save the game makes when the page is hidden
+    pg.reload(wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(4000)
+    s6 = pg.evaluate(ST); print("after reload  ", {k: s6[k] for k in ("money", "face", "own", "mesh", "car")})
+    ok = (not s0["car"] and s0["face"] is None and not s0["mesh"] and s1["near"] == shop["id"] and s2["panel"] == shop["id"] and s3["last"] and s3["last"]["what"] == "bought" and s3["last"]["item"] == "lk_shades_round"
+          and abs(s3["money"] - (s1["money"] - shop["price"])) < 0.005 and s3["face"] == "shades_round" and s3["mesh"]
+          and s4["face"] is None and not s4["mesh"] and s5["face"] == "shades_round" and s5["mesh"]
+          and s6["face"] == "shades_round" and s6["mesh"] and "shades_round" in s6["own"] and abs(s6["money"] - s5["money"]) < 0.005)
+    pg.close(); return { "ok": ok, "errors": errs }
+
+def property_check(b):   # systems/property.js with real keys: Lena (given an outfit through ?wear and changed out of it through ctx.clothes) put 4 m out from her home's door at 21:00, walks up with W (the door's chip shows), E the home's panel, E sleeps until morning (the clock reads the morning hour, the calendar is the next day), S S to the outfit, E changes into it
+    pg = b.new_page(viewport={"width": 1280, "height": 720}); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+    pg.goto("http://127.0.0.1:8951/index.html?debug&foot&fresh&nostory&notraffic&nopolice&wear=lena:f02", wait_until="load")
+    pg.wait_for_function("() => /RENDER ok|ERROR/.test(document.getElementById('diag').textContent)", timeout=150000); pg.wait_for_timeout(2500)
+    ST = """() => { const g = window.__game, L = g.leads[0], f = L.walker.feet(), d = g.property.at(f.x, f.z), P = g.property.panel(), chip = [...document.querySelectorAll('#hud .ui-tl .chip')].filter((c) => !c.hidden).map((c) => c.textContent).join(' | ');
+      return { active: g.active, y: +f.y.toFixed(2), x: +f.x.toFixed(2), z: +f.z.toFixed(2), at: d ? d.id : null, panel: P ? P.id : null, last: g.property.last, clock: +g.propClock.toFixed(1), date: g.calendar.key, wearing: g.clothes.wearing(0), owned: g.clothes.owned(0), chip }; }"""
+    home = pg.evaluate("""() => { const g = window.__game, L = g.leads[0], h = g.property.homes(0).find((d) => d.kind === 'home');
+      g.clothes.wear('lena', null); g.propClock = 21 * 60;   // the outfit stays in her wardrobe; the evening
+      const x = h.x + h.nx * 3.5, z = h.z + h.nz * 3.5; L.walker.place(x, Math.max(g.isl.height(x, z), h.y) + 0.3, z, Math.atan2(-h.nx, -h.nz)); L.prev = L.walker.feet(); L.cur = { ...L.prev };
+      const c = g.calendar, t = new Date(Date.UTC(c.y, c.m - 1, c.d + 1));
+      return { id: h.id, label: h.label, hx: h.x, hz: h.z, x0: x, z0: z, wake: g.property.wake, date: c.key, next: t.toISOString().slice(0, 10) }; }""")
+    pg.wait_for_timeout(1500)   # the ground colliders there stream in around her (the world system); then she is put down again on them
+    pg.evaluate("""() => { const g = window.__game, L = g.leads[0], h = g.property.homes(0).find((d) => d.kind === 'home'), x = h.x + h.nx * 3.5, z = h.z + h.nz * 3.5;
+      L.walker.place(x, Math.max(g.isl.height(x, z), h.y) + 0.3, z, Math.atan2(-h.nx, -h.nz)); L.prev = L.walker.feet(); L.cur = { ...L.prev }; }""")
+    pg.wait_for_timeout(800); pg.keyboard.press("Tab"); pg.wait_for_timeout(300); pg.keyboard.press("Tab"); pg.wait_for_timeout(700)   # the view behind her
+    pg.keyboard.down("KeyW"); t0 = time.time(); s1 = pg.evaluate(ST)
+    while time.time() - t0 < 8 and s1["at"] != home["id"]: pg.wait_for_timeout(100); s1 = pg.evaluate(ST)
+    pg.wait_for_timeout(250); pg.keyboard.up("KeyW"); pg.wait_for_timeout(900); s1 = pg.evaluate(ST); print("at home      ", home, {k: s1[k] for k in ("active", "y", "x", "z", "at", "chip", "clock", "date", "wearing", "owned")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(700); s2 = pg.evaluate(ST); print("panel        ", {k: s2[k] for k in ("panel", "last")})
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(4500); s3 = pg.evaluate(ST); print("slept        ", {k: s3[k] for k in ("last", "clock", "date", "panel")})
+    pg.keyboard.press("KeyS"); pg.wait_for_timeout(250); pg.keyboard.press("KeyS"); pg.wait_for_timeout(250)   # past "Rest until evening" to the outfit
+    pg.keyboard.press("KeyE"); pg.wait_for_timeout(3500); s4 = pg.evaluate(ST); print("changed      ", {k: s4[k] for k in ("last", "wearing", "clock")})
+    pg.keyboard.press("KeyA"); pg.wait_for_timeout(400)
+    ok = (s1["at"] == home["id"] and "Home" in s1["chip"] and s1["wearing"] is None and "f02" in s1["owned"] and s2["panel"] == home["id"]
+          and s3["last"] and s3["last"]["what"] == "slept" and s3["last"]["days"] == 1 and s3["last"]["clock"] == home["wake"] and 0 <= s3["clock"] - home["wake"] < 10 and s3["date"] == home["next"]
+          and s4["wearing"] == "f02" and s4["last"]["what"] == "wear")
+    pg.close(); return { "ok": ok, "errors": errs }
 with sync_playwright() as p:
     b = p.chromium.launch(channel="msedge", headless=True, args=["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"])
     pg = b.new_page(viewport={"width": 1280, "height": 720})
@@ -507,6 +630,7 @@ with sync_playwright() as p:
     shops = shops_check(b) if "--noshops" not in sys.argv else {}
     clothes = clothes_check(b) if "--noclothes" not in sys.argv else {}
     looks = looks_check(b) if "--nolooks" not in sys.argv else {}
+    prop = property_check(b) if "--noproperty" not in sys.argv else {}
     b.close()
 checks = {
     "starts at rest on the road": abs(s0["kmh"]) < 1 and s0["onRoad"],
@@ -557,6 +681,9 @@ if clothes:
 if looks:
     checks["looks: walks Lena to an open optician with real keys, buys sunglasses (the wallet drops by its price), wears them, C takes them off and puts them on, and still wears them after a reload"] = looks["ok"]
     errs += looks["errors"]
+if prop:
+    checks["property: walks Lena to her home's door with real keys, sleeps until morning (the clock reads the morning hour, the calendar is the next day) and changes into an outfit she owns"] = prop["ok"]
+    errs += prop["errors"]
 for k, v in checks.items(): print(("PASS " if v else "FAIL ") + k)
 if errs: print("page errors:", errs[:3])
 sys.exit(0 if all(checks.values()) and not errs else 1)

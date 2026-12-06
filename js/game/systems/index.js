@@ -28,5 +28,6 @@ export const SYSTEMS = [
   ['shops', () => import('./shops.js')],         // every shopfront a shop: types, names, hours, the counter (ctx.shops); ?noshops
   ['clothes', () => import('./clothes.js')],     // outfits the leads buy and wear (every one clip-checked), what witnesses see (ctx.clothes); ?noclothes
   ['looks', () => import('./looks.js')],         // hair dye and accessories the leads buy and wear (C on foot), a covered face harder to recognise (ctx.looks); ?nolooks
+  ['property', () => import('./property.js')],   // homes (sleep, rest, change), four flats to let or buy, a bar to buy, the agency's counter (ctx.property); ?noproperty
   ['saves', () => import('./saves.js')],         // load at start, save every 20 s and on hide (keep last)
 ];

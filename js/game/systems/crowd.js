@@ -116,6 +116,7 @@ export async function create(ctx) {
     stats: () => peds.stats(),
     hold: (uid) => { const h = peds.hold(uid); if (!h) return null; HOLD.av = look.cast[h.av].id; HOLD.x = h.x; HOLD.y = h.y; HOLD.z = h.z; HOLD.yaw = h.yaw; return HOLD; },
     release: (uid, x, z, yaw) => peds.release(uid, x, z, yaw),
+    pause: (uid, secs, fx, fz) => peds.pause(uid, secs, fx, fz),   // stands and waits (a fare who hailed the taxi: systems/economy.js)
   };
   ctx.expose({ crowd: peds, crowdLook: look });
 

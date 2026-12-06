@@ -30,6 +30,10 @@ export const OTHER = {
   perfumery: { label: 'perfumery', prefix: ['Profumeria'] },
   florist: { label: 'florist', prefix: ['Fiori'] },
 };
+// the estate agent (js/game/systems/property.js lists the lets and what is for sale at its counter): not drawn with the
+// trades above; the untyped shop nearest the centre of the zone named `near` (data/island.js zones), other than a
+// hairdresser or pharmacy, takes it (js/sim/economy/shops.js)
+export const AGENCY = { label: 'estate agent', prefix: ['Immobiliare', 'Agenzia Immobiliare'], near: 'Marina Grande' };
 // the names after the prefix: things of the sea, the winds, the plants and the lanes of a Gulf island
 export const NAMES = [
   'il Gabbiano', 'la Vela', "l'Ancora", 'il Timone', 'lo Scoglio', 'la Lanterna', 'la Nassa', 'il Gozzo', 'la Rete',

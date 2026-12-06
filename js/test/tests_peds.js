@@ -276,6 +276,25 @@ export const TESTS_PEDS = [
       return { pass, info: { carriageway: road, promenade: onProm, elsewhere: between, shareInCarriageway: +(100 * share).toFixed(1), shareOnPromenade: +(100 * onProm / Math.max(1, all)).toFixed(1), wrongHeight: wrongY, maxHeightError: +maxErr.toFixed(3), links: peds.debug.links } };
     },
   },
+  {
+    name: 'peds_pause_waits', tag: 'F',
+    covers: [],
+    run() {
+      // someone asked to wait (a fare who hailed a taxi) stands where they are while the wait is renewed, and walks on
+      // once it is not; someone who has gone cannot be asked
+      const isl = island(), peds = createPeds({ isl, buildings: town(), cast: CAST, seed: 5 }), env = makeEnv(HARBOUR.x, HARBOUR.z, 18 * 60 + 30), dt = 1 / 30;
+      for (let k = 0; k < 30 * 20; k++) peds.step(dt, env);
+      const who = peds.people.find((p) => p.active && !p.held && p.react === 0 && p.seat < 0 && p.speed > 0.8);
+      if (!who) return { pass: false, info: { why: 'nobody walking' } };
+      const uid = who.uid, x0 = who.x, z0 = who.z; let asked = true, drift = 0;
+      for (let k = 0; k < 30 * 10; k++) { asked = peds.pause(uid, 2, 1, 0) && asked; peds.step(dt, env); drift = Math.max(drift, Math.hypot(who.x - x0, who.z - z0)); }
+      const reactHeld = who.react;
+      for (let k = 0; k < 30 * 8; k++) peds.step(dt, env);
+      const walked = Math.hypot(who.x - x0, who.z - z0), gone = peds.pause(-7, 2);
+      const pass = asked && drift < 0.5 && reactHeld === 1 && who.react === 0 && walked > 2 && gone === false;
+      return { pass, info: { driftWhileWaiting: +drift.toFixed(2), walkedAfter: +walked.toFixed(2), asked, reactAfter: who.react } };
+    },
+  },
 ];
 
 void ANIM;

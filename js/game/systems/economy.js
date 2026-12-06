@@ -17,7 +17,7 @@
 //   ctx.leads, ctx.active, ctx.player(), ctx.cars, ctx.ui (say, waypoint, money), ctx.calendar, ctx.clock, ctx.DATE.
 // Saves: economy { wallet, job }.
 import * as THREE from 'three';
-import { createWallet, restoreWallet, carryOver, bindWallet, money, owed, pay, earn, owe, ledger, LEADS } from '../../sim/economy/wallet.js';
+import { createWallet, restoreWallet, carryOver, bindWallet, money, owed, pay, earn, owe, ledger, note as noteLine, LEADS } from '../../sim/economy/wallet.js';
 import { price } from '../../sim/economy/prices.js';
 import { createJob, restoreJob, stepJob, nextFare, frontDoors, pickDoor, isCrash, jobRand } from '../../sim/economy/jobs.js';
 import { routeLanes, routeAnyWay, makePath, laneNear } from '../../sim/police/pursuit.js';
@@ -53,6 +53,7 @@ export function create(ctx) {
   const V = new THREE.Vector3(), VP = new THREE.Vector3(), AH = { x: 0, z: 0 };
   const ahead = (m = 60) => { ctx.camera.getWorldDirection(V); ctx.camera.getWorldPosition(VP); const l = Math.hypot(V.x, V.z) || 1; AH.x = VP.x + V.x / l * m; AH.z = VP.z + V.z / l * m; return AH; };   // in view (demos, ?fare)
 
+  const HAIL_HOLD = 2;   // s a waiting fare stands on after the last step of the pick-up (the wait itself lasts as long as the pick-up)
   const hooks = {
     fare(J) {   // someone standing near the kerb within reach of the taxi (the demo and ?fare: the nearest to a point ahead)
       if (!ctx.crowd) return false;
@@ -68,7 +69,11 @@ export function create(ctx) {
       if (best < 0) return false;
       J.who = near[best].uid; J.ax = near[best].x; J.az = near[best].z; return true;
     },
-    where(J) { const o = ctx.crowd && ctx.crowd.person(J.who); if (!o) return false; J.ax = o.x; J.az = o.z; return true; },
+    where(J) {   // the fare who hailed the taxi waits where they stand, looking for it (asked again every step of the pick-up: they walk on a moment after it ends)
+      const o = ctx.crowd && ctx.crowd.person(J.who); if (!o) return false; J.ax = o.x; J.az = o.z;
+      if (ctx.crowd.pause) { const p = P(); ctx.crowd.pause(J.who, HAIL_HOLD, p.x - o.x, p.z - o.z); }
+      return true;
+    },
     dest(J) {
       if (quick && ctx.alongRoad) {   // ?fare: a short ride on along the start's road; where that way starts behind the stopped taxi (the fare was
         // found up a side street), the door nearest 120 m the other way instead: the play check's keys need no turning round in a narrow street
@@ -141,7 +146,7 @@ export function create(ctx) {
   ctx.onKey('KeyE', () => { const L = ctx.lead(); if (!J && L && !inCarLast && !L.car && !L.ride && atStand()) start('taxi'); });
 
   ctx.economy = {
-    money: (l) => money(W, leadId(l)), owed: (l) => owed(W, leadId(l)), ledger: (l) => ledger(W, leadId(l)),
+    money: (l) => money(W, leadId(l)), owed: (l) => owed(W, leadId(l)), ledger: (l) => ledger(W, leadId(l)), note: (l, what) => noteLine(W, leadId(l), what),
     pay: (l, v, what) => pay(W, leadId(l), v, what), earn: (l, v, what) => credit(leadId(l), v, what),
     owe: (l, v, what) => owe(W, leadId(l), v, what), price, job: () => J, start, end: () => end(),
     get wallet() { return W; },

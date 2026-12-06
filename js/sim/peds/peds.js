@@ -25,6 +25,9 @@
 //   peds.hold(uid) -> { av, x, y, z, yaw } | null   the game takes a person over (a fight, a fall): they are not
 //                        stepped, pushed, alarmed, drawn or listed by near() until peds.release(uid, x, z, yaw) puts
 //                        them back there (or ends them if their group left meanwhile)
+//   peds.pause(uid, secs, fx, fz) -> bool   that person stands where they are for secs, facing (fx, fz) (someone who
+//                        hailed a taxi and waits for it; called again while the wait lasts); a danger still makes
+//                        them flee; false once they have gone, are held or are reacting to something
 //   peds.hits[0..peds.nHits-1]   people a vehicle touched this step: { uid, x, z (the push, unit), speed (m/s) }
 //   peds.setSeats([{ x, y, z, yaw, kind: 'cafe' | 'bench' }]) (facing (sin yaw, cos yaw)),
 //   peds.setObstacles([{ x, z, r } | { x, z, hx, hz, yaw }]) (boxes turned by yaw like a building, half sizes)
@@ -853,6 +856,15 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
     }
     return null;
   }
+  function pause(uid, secs, fx = 0, fz = 0) {
+    for (let i = 0; i < CAP_MAX; i++) {
+      const p = people[i]; if (!p.active || p.held || p.uid !== uid) continue;
+      if (p.react !== R_NONE && p.react !== R_LOOK) return false;
+      if (p.seat >= 0) return true;   // seated: they stay where they are anyway
+      p.react = R_LOOK; p.rt = secs; p.anim = ANIM.look; if (fx || fz) { p.fdx = fx; p.fdz = fz; } return true;
+    }
+    return false;
+  }
   function release(uid, x, z, yaw) {
     for (let i = 0; i < CAP_MAX; i++) {
       const p = people[i]; if (!p.active || p.uid !== uid || !p.held) continue;
@@ -907,7 +919,7 @@ export function createPeds({ isl, buildings, cast, seed = 1, cap = null, paths =
   }
 
   return {
-    people, groups, step, alarm, near, setSeats, setObstacles, insideBuilding, nearRoad, hold, release, hits,
+    people, groups, step, alarm, near, setSeats, setObstacles, insideBuilding, nearRoad, hold, release, pause, hits,
     get nHits() { return nHits; },
     byUid(uid) { for (let i = 0; i < CAP_MAX; i++) { const p = people[i]; if (p.active && !p.held && p.uid === uid) return p.pub; } return null; },
     count: () => nPeople,

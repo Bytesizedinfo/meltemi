@@ -3,7 +3,8 @@
 // place), a type, a name and the hours it keeps. Kind 2 by frac: the lowest shop_types[0] / 43 are supermarkets, as
 // js/sim/world/lighting.js opens them through the day; the rest draw a type from the opening's own seed in the
 // research's proportions (convenience 5, clothes 5, bakery 4, other 22 of those 36), an `other` shop a trade (data/shops.js
-// OTHER, at least shop_min_trades hairdressers and pharmacies); kinds 3 and 4 are restaurants and bars. Names from
+// OTHER, at least shop_min_trades hairdressers and pharmacies; the one nearest the harbour zone's centre, not one of
+// those, is the estate agent, trade 'agency', data/shops.js AGENCY); kinds 3 and 4 are restaurants and bars. Names from
 // data/shops.js, none twice within shop_name_gap. Hours: lighting.js's week by class with the opening's own offset, so
 // a shop is open exactly while the facade lights its opening (frac < openShare(kind, minute, date)).
 //   const shops = buildShops(openings)   [{ id, i, kind, type, trade, label, name, x, y, z, nx, nz, frac, cls, off }]
@@ -26,7 +27,9 @@ import { hoursClass, hoursOffset, dayCode, dayWindows } from '../world/lighting.
 import { price } from './prices.js';
 import { leisure } from '../social/relations.js';   // also registers hall1966
 import '../daily.js';                               // registers eurostat_tus
-import { TYPES, OTHER, NAMES, PLACES, AVOID, ITEMS, GOODS, FOR_TWO } from '../../../data/shops.js';
+import { TYPES, OTHER, AGENCY, NAMES, PLACES, AVOID, ITEMS, GOODS, FOR_TWO } from '../../../data/shops.js';
+import { ISLAND } from '../../../data/island.js';
+const TRADES = { ...OTHER, agency: AGENCY };
 
 register({}, {
   ...Object.fromEntries(ITEMS.map(([id, , min, kind, src, note, range]) => ['shop_min_' + id, C(min, 'min', src, note, range)])),
@@ -58,7 +61,10 @@ export function buildShops(openings) {
     const spare = shops.filter((s) => s.type === 'other' && s.trade !== 'hairdresser' && s.trade !== 'pharmacy').sort((a, b) => a.w - b.w);
     while (have < pv('shop_min_trades') && spare.length) { spare.shift().trade = need; have++; }
   }
-  for (const s of shops) { s.label = s.trade ? OTHER[s.trade].label : TYPES[s.type].label; delete s.w; }
+  // the estate agent: the untyped shop nearest the harbour zone's centre that is not a hairdresser or pharmacy
+  const Z = (ISLAND.zones || []).find((z) => z.name === AGENCY.near);
+  if (Z) { let best = null, bd = Infinity; for (const s of shops) { if (s.type !== 'other' || s.trade === 'hairdresser' || s.trade === 'pharmacy') continue; const d = Math.hypot(s.x - Z.x, s.z - Z.z); if (d < bd) { bd = d; best = s; } } if (best) best.trade = 'agency'; }
+  for (const s of shops) { s.label = s.trade ? TRADES[s.trade].label : TYPES[s.type].label; delete s.w; }
   nameShops(shops);
   return shops;
 }
@@ -69,7 +75,7 @@ function nameShops(shops) {
   const gap = pv('shop_name_gap'), cells = new Map(), key = (cx, cz) => cx * 100003 + cz;
   const bad = (n) => { const l = n.toLowerCase(); return AVOID.some((a) => l.includes(a)); };
   for (const s of shops) {
-    const T = s.trade ? OTHER[s.trade] : TYPES[s.type], list = T.names === 'places' ? PLACES : NAMES, n = T.prefix.length * list.length;
+    const T = s.trade ? TRADES[s.trade] : TYPES[s.type], list = T.names === 'places' ? PLACES : NAMES, n = T.prefix.length * list.length;
     const cx = Math.floor(s.x / gap), cz = Math.floor(s.z / gap), rnd = makeRng(hashXZ(Math.round(s.x * 10) + 7, Math.round(s.z * 10) - 3)).next;
     let stride = 1 + Math.floor(rnd() * (n - 1)); while (gcd(stride, n) !== 1) stride++;
     const j0 = Math.floor(rnd() * n);

@@ -13,6 +13,7 @@ import { createWalker } from '../foot.js';
 import { pv } from '../../sim/params.js';
 
 const STILL = { fx: 0, fz: 0, run: false };
+const FALLEN = 15;   // m below the ground at which a lead on foot is taken to have fallen through it (decks and steps stand well within this of the ground under them)
 
 export async function create(ctx) {
   const { RAPIER, world, isl, scene, camera, start, q, auto, down, cars } = ctx, cr = start.right;
@@ -65,6 +66,9 @@ export async function create(ctx) {
       const L = lead();
       for (const W of leads) {
         if (W.car || W.ride) continue;
+        // the ground's colliders follow the played lead (systems/world.js): the other lead, where none is loaded, stands
+        // where they are instead of falling through the island (they used to, for as long as the player was away)
+        if (W !== L && !ctx.terrain.has(W.cur.x, W.cur.z)) continue;
         let input = STILL;
         if (W === L && !auto) {
           const f = (down('KeyW', 'ArrowUp') ? 1 : 0) - (down('KeyS', 'ArrowDown') ? 1 : 0), s = (down('KeyD', 'ArrowRight') ? 1 : 0) - (down('KeyA', 'ArrowLeft') ? 1 : 0);
@@ -74,7 +78,13 @@ export async function create(ctx) {
         W.walker.step(dt, input);
       }
     },
-    post() { for (const W of leads) if (!W.car && !W.ride) { W.prev = W.cur; W.cur = W.walker.feet(); } },
+    post() {
+      for (const W of leads) if (!W.car && !W.ride) {
+        W.prev = W.cur; W.cur = W.walker.feet();
+        // a lead far below the ground (a save made while one was falling, a gap in the colliders) is stood back on it
+        if (W.cur.y < isl.height(W.cur.x, W.cur.z) - FALLEN && !(ctx.interior && ctx.interior(W))) { const dk = ctx.dressing ? ctx.dressing.surfaceAt(W.cur.x, W.cur.z) : null; W.walker.place(W.cur.x, Math.max(ground(W.cur.x, W.cur.z), dk === null ? -1e9 : dk) + 0.05, W.cur.z); W.prev = W.walker.feet(); W.cur = { ...W.prev }; }   // on a deck (a mole, the promenade) where one covers the place
+      }
+    },
     // the people: interpolated feet, facing, and a clip chosen by speed and played at the matching rate
     frame(dt, a) {
       const L = lead();

@@ -24,6 +24,10 @@ export const PRICE_SOURCES = {
   decathlon_hats: { t: 'Decathlon Italia, caps and hats (2026): baseball caps EUR 17.99-23.99, sun and trekking hats with UV protection 9.99-19.99', u: 'https://www.decathlon.it/alimentazione-e-cura-sportiva/cappelli-e-cappellini' },
   drezzy_hats: { t: 'Drezzy, hats (2026, seen as a search summary): a women\'s wide-brim straw sun hat EUR 24.91; a set of six bandana-style headbands 10.79 (no single bandana found)', u: 'https://www.drezzy.it/accessori/cappelli/p/9?sconti=10%2C80' },
   decathlon_accessories: { t: 'Decathlon Italia, accessories selection (2026, seen as a search summary): sports sunglasses from EUR 6.99, branded sunglasses from about 59.99, a branded straw hat 59.99', u: 'https://www.decathlon.it/boutique/selezione-accessori' },
+  quifinanza_islands: { t: 'QuiFinanza on Immobiliare.it Insights (May 2026): homes on Procida EUR 3,524 per m2 (Ischia 3,550); the research pairs it with rents of EUR 800-950 a month (listings of flats of 70-95 m2 in the raw notes)', u: 'https://quifinanza.it/mercato-immobiliare/comprare-casa-isole-prezzi-maggio-2026/995117/amp/' },
+  realadvisor_procida: { t: 'RealAdvisor, the Procida property market: about EUR 4,089 per m2, the dearest street 4,426; rents of EUR 800-950 a month per the research', u: 'https://www.realadvisor.it/it/mercato-immobiliare/comune-procida-it/' },
+  moneyit_bar: { t: 'Money.it on what opening a bar costs (FIPE figures in a guide): an operating bar about EUR 100,000 to buy (licence and goodwill), start-up capital 70,000-130,000', u: 'https://www.money.it/quanto-costa-aprire-un-bar-ecco-quanti-soldi-servono' },
+  businessonline_bar: { t: 'Business Online on what a bar owner earns: established bars turn over about EUR 465,000 a year on average (range 50,000-500,000); running costs of a mid-size bar 11,000-16,000 a month (FIPE, 2026)', u: 'https://www.businessonline.it/articoli/quanto-guadagna-un-proprietario-di-un-bar-fatturato-ricavi-e-utili-medi-in-base-a-diversi-condizioni.html' },
 };
 
 // [id, value, unit, 'S' | 'C', source, note, range (estimates)]
@@ -79,4 +83,9 @@ export const PRICES = [
   ['acc_bandana', 4.0, 'EUR', 'C', 'drezzy_hats', 'ESTIMATE: one cotton bandana: no single bandana price found; between a sixth (1.80) and the whole (10.79) of a set of six headbands (a search summary)', [1.8, 10.79]],
   ['acc_sunglasses', 19.9, 'EUR', 'C', 'decathlon_accessories', 'ESTIMATE: plain sunglasses with a thin metal frame at an optician\'s: between the 6.99 sports pair and the 59.99 branded pairs (a search summary)', [6.99, 59.99]],
   ['acc_sunglasses_thick', 29.9, 'EUR', 'C', 'decathlon_accessories', 'ESTIMATE: sunglasses with a thick plastic frame at an optician\'s: inside the same 6.99-59.99', [6.99, 59.99]],
+  // homes, lets and a bar (js/sim/economy/property.js: a let's rent by the week, the price of a flat, the bar's day)
+  ['home_m2', 3524, 'EUR/m2', 'S', 'quifinanza_islands', 'a home on the island, per square metre of floor (Immobiliare.it, May 2026; RealAdvisor gives 4,089: the sources differ by 16-25%)'],
+  ['rent_month', 875, 'EUR/month', 'C', 'realadvisor_procida', 'ESTIMATE: a flat\'s rent a month: the middle of the research\'s 800-950 (asked for flats of 70-95 m2, prop_rent_ref_m2)', [800, 950]],
+  ['bar_buy', 100000, 'EUR', 'S', 'moneyit_bar', 'an operating small bar bought with its licence and goodwill (a national guide\'s figure)'],
+  ['bar_takings', 600, 'EUR/day', 'C', 'businessonline_bar', 'ESTIMATE: a small island bar\'s takings on a day it opens: no island figure exists; the research\'s 300-1,500 a day by season (an established bar\'s 465,000 a year is about 1,300 a day)', [300, 1500]],
 ];
