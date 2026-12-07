@@ -323,6 +323,22 @@ The audio thread: 7.8 to 9.2 % of a core for a usual harbour moment, the same as
 
 **Junctions and walls.** Junction lookups are below the profile's 0.05 ms reporting threshold. The roadside walls (1,212 m) read no cost at the coast: main thread 10.6 / 10.5 against 10.4 / 10.6 ms, GPU 15.1 / 15.9 against 15.3 / 16.1 in alternating profiles.
 
+## Push check after the far buildings, junctions, walls and shopfronts (2026-12-07)
+
+Against 27273f6 (the last push), served from a second checkout. Five rounds of 30 s, varied order, `scale=0.75&cap=30`. **The laptop was in use (19 to 34 % load from other programs), so every figure is inflated by about a half and only the pairs compare.** Medians, main thread p50 / p95, GPU p50 / p95, simulation p50, ms.
+
+| View | now (71bcb6e) | 27273f6 |
+|---|---|---|
+| harbour | 20.1 / 29.3, GPU 28.2 / 33.7, sim 6.0 | 21.9 / 33.4, GPU 29.1 / 33.6, sim 7.2 |
+| night | 17.7 / 40.3, GPU 28.1 / 35.8, sim 5.2 | 27.4 / 45.8, GPU 30.5 / 36.5, sim 5.4 |
+
+Level: the new build is not slower in either view (at the harbour it read lower in four rounds of five on both the main thread and the GPU). Draw calls 137 to 168 at the harbour against 127 to 152.
+
+- The gate itself was last read on a quiet laptop with the far buildings in (before the block split): harbour main thread 13.9 / 18.7, GPU 21.5 / 25.2 against 12.4 / 19.2 and 20.6 / 24.6 for the commit before.
+- A first try at this rotation is discarded: the laptop went onto battery and to 74 % load during it. Two play-check runs died with "Target crashed" while the lid was closed (Modern Standby in the Windows log), not from the code.
+- **Shopfronts:** their own main-thread time is under the profile's 0.05 ms threshold; one draw call, one program, 10 triangles a shop shown. At a street filled with them (the `?shopdemo=street` scene, 1080p, scale 0.75, in one page with the mesh shown and hidden) they add 1.9 ms of GPU time by day (41.6 against 39.7) and 1.8 ms at night (35.9 against 34.1). Where no shop is within 60 m (the harbour and night views) they add nothing.
+- **A heavy view found on the way:** that Centro shop street reads about 40 ms of GPU time at scale 0.75 with or without shopfronts (the harbour read 25 ms in the same minutes, so about 1.6 times the harbour). With the adaptive scale the game holds its frame rate there by dropping to about 0.72. To measure on a quiet laptop and trim in the final performance pass.
+
 ## Start-up (2026-12-06)
 
 Measured from navigation to the first drawn frames, headless Edge on the Iris Xe, a fresh browser profile each time, the laptop at about 10 % load. (The 34 to 41 s recorded with the loading screen was taken at 30 to 50 % load.)
