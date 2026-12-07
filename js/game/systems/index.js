@@ -26,6 +26,7 @@ export const SYSTEMS = [
   ['phone', () => import('./phone.js')],         // the phone: threads, replies, contacts and waypoints; P opens it (ctx.phone)
   ['economy', () => import('./economy.js')],     // wallets, prices, fines charged, the taxi and delivery jobs (ctx.economy); ?noeconomy
   ['shops', () => import('./shops.js')],         // every shopfront a shop: types, names, hours, the counter (ctx.shops); ?noshops
+  ['shopfronts', () => import('./shopfronts.js')], // name boards, goods in the windows, shutters down while shut, near the camera; ?noshopfronts
   ['clothes', () => import('./clothes.js')],     // outfits the leads buy and wear (every one clip-checked), what witnesses see (ctx.clothes); ?noclothes
   ['looks', () => import('./looks.js')],         // hair dye and accessories the leads buy and wear (C on foot), a covered face harder to recognise (ctx.looks); ?nolooks
   ['property', () => import('./property.js')],   // homes (sleep, rest, change), four flats to let or buy, a bar to buy, the agency's counter (ctx.property); ?noproperty

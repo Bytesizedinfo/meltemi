@@ -89,6 +89,7 @@ import { TESTS_AUDIO } from './tests_audio.js'; addTests(TESTS_AUDIO);
 import { TESTS_SETTINGS } from './tests_settings.js'; addTests(TESTS_SETTINGS);
 import { TESTS_JUNCTIONS } from './tests_junctions.js'; addTests(TESTS_JUNCTIONS);
 import { TESTS_FACADES } from './tests_facades.js'; addTests(TESTS_FACADES);
+import { TESTS_SHOPFRONTS } from './tests_shopfronts.js'; addTests(TESTS_SHOPFRONTS);
 const ALL = () => GROUPS.flat();
 
 export async function runAll(write, filter) {

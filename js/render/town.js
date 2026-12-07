@@ -439,6 +439,7 @@ export function createTown(scene, buildings, { texBase = 'assets/materials/' } =
       if (fading) { fading = stepFades(dt); applyDet(); }
     },
     arrived: () => arrivedN,
+    chunkFade(i, j) { for (let k = 0; k < detN.value; k++) { const v = det.value[k]; if (v.x === i && v.y === j) return v.z; } return 0; },   // a chunk's detailed facades shown 0..1 (systems/shopfronts.js)
     setLights(darkness, share) { night.value = darkness; lit.value = share; },
     setShops(open) { shopOpen.value.set(open[0], open[1], open[2]); },
     plaster(on) { PLASTER_ON.value = on ? 1 : 0; },
