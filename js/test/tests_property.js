@@ -23,7 +23,7 @@ import { ISLAND } from '../../data/island.js';
 import { buildIsland } from '../sim/world/island.js';
 import { TOWN } from '../../data/town.js';
 import { unpackTown } from '../sim/world/town.js';
-import { shopLights } from '../render/facades.js';
+import { shopLights, streetDoor } from '../render/facades.js';
 
 let WORLD = null;
 const world = () => WORLD || (WORLD = (() => { const buildings = unpackTown(TOWN); return { isl: buildIsland(ISLAND), buildings, shops: buildShops(shopLights(buildings)) }; })());
@@ -75,7 +75,8 @@ export const TESTS_PROPERTY = [
     run() {
       // a week in advance; at the end of the week the next is paid; when it cannot be, the let lapses with a ledger line
       // and no debt; an owned flat is never charged
-      const E = createEstate(), W = createWallet({ lena: 400, nico: 400000 }), d0 = D(2026, 4, 6), wk = rentWeek('harbour');
+      // (Lena starts with two weeks' rent and EUR 50 over, whatever the baked flat costs)
+      const wk = rentWeek('harbour'), start = Math.round((2 * wk + 50) * 100) / 100, E = createEstate(), W = createWallet({ lena: start, nico: 400000 }), d0 = D(2026, 4, 6);
       dayTurn(E, d0, books(W), open);
       const r1 = rent(E, 'lena', 'harbour', d0, purse(W, 'lena')), m1 = money(W, 'lena');
       const taken = rent(E, 'nico', 'harbour', d0, purse(W, 'nico'));
@@ -87,7 +88,7 @@ export const TESTS_PROPERTY = [
       // nico buys the hill house: no rent ever
       const b = buy(E, 'nico', 'hill', purse(W, 'nico')), mn = money(W, 'nico');
       for (let i = 15; i <= 40; i++) dayTurn(E, after(d0, i), books(W), open);
-      const pass = r1.ok && Math.abs(400 - m1 - wk) < 0.005 && !taken.ok && charges === 0 && ev7.length === 1 && ev7[0].what === 'rent' && Math.abs(m1 - m7 - wk) < 0.005
+      const pass = r1.ok && Math.abs(start - m1 - wk) < 0.005 && !taken.ok && charges === 0 && ev7.length === 1 && ev7[0].what === 'rent' && Math.abs(m1 - m7 - wk) < 0.005
         && ev14.length === 1 && ev14[0].what === 'lapse' && !E.lets.harbour && owed(W, 'lena') === 0 && money(W, 'lena') === 10 && last.c === 0 && /Let ended/.test(last.what)
         && b.ok && holder(E, 'hill').how === 'own' && money(W, 'nico') === mn && Math.abs(400000 - mn - salePrice('hill')) < 0.005;
       return { pass, info: { week: wk, first: r1.line, taken: taken.line, day7: ev7, day14: ev14, last, owed: owed(W, 'lena'), nicoAfterHill: mn } };
@@ -172,14 +173,17 @@ export const TESTS_PROPERTY = [
       const { isl, buildings, shops } = world();
       const story = []; for (const p of Object.values(DRESSING.places)) { story.push([p.x, p.z]); for (const l of p.lets || []) story.push([l.x, l.z]); }
       const anchors = (A) => (A.zone ? ISLAND.zones.find((z) => z.name === A.zone) : A.feature ? FEATURES[A.feature] : null);
-      const now = pickPlaces(buildings, isl, shops, story, anchors), centre = ISLAND.zones.find((z) => z.name === AGENCY.near), bar = pickBar(shops, story, centre);
+      const now = pickPlaces(buildings, isl, shops, story, anchors, streetDoor), centre = ISLAND.zones.find((z) => z.name === AGENCY.near), bar = pickBar(shops, story, centre);
       const same = JSON.stringify(now) === JSON.stringify(PLACES) && bar === BAR;
       const ag = shops.filter((s) => s.trade === 'agency'), d = (s) => Math.hypot(s.x - centre.x, s.z - centre.z);
       const nearer = ag.length === 1 ? shops.filter((s) => s.type === 'other' && s.trade !== 'hairdresser' && s.trade !== 'pharmacy' && s !== ag[0] && d(s) < d(ag[0])) : [1];
       const homes = Object.values(HOMES).every((id) => DRESSING.places[id]);
       const apart = PLACES.every((p, i) => PLACES.every((q, j) => i === j || Math.hypot(p.x - q.x, p.z - q.z) > 100));
-      const pass = same && ag.length === 1 && ag[0].type === 'other' && /^(Immobiliare|Agenzia Immobiliare) /.test(ag[0].name) && !nearer.length && homes && apart;
-      return { pass, info: { same, places: now.map((p) => `${p.id} b${p.b} ${p.m2} m2`), bar, agency: ag.map((s) => `${s.id} ${s.name} ${Math.round(d(s))} m`), homes, apart, fix: same ? undefined : 'node tools/bake_property.mjs --write' } };
+      // each flat stands a metre out from a door its building's facade really draws (the far box draws the same one)
+      const doorErr = PLACES.map((p) => { const b = buildings.find((q) => q.id === p.b), d = b && streetDoor(b); return d ? Math.round(Math.hypot(d[0] + p.nx - p.x, d[1] + p.nz - p.z) * 1000) / 1000 : 99; });
+      const doors = doorErr.every((e) => e < 0.02);
+      const pass = doors && same && ag.length === 1 && ag[0].type === 'other' && /^(Immobiliare|Agenzia Immobiliare) /.test(ag[0].name) && !nearer.length && homes && apart;
+      return { pass, info: { same, places: now.map((p) => `${p.id} b${p.b} ${p.m2} m2`), doorErr, bar, agency: ag.map((s) => `${s.id} ${s.name} ${Math.round(d(s))} m`), homes, apart, fix: same ? undefined : 'node tools/bake_property.mjs --write' } };
     },
   },
   {

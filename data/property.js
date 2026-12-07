@@ -23,9 +23,9 @@ export const AREAS = [
 ];
 
 export const PLACES = [
-  {id: 'harbour', area: 'harbour', label: 'Harbour-front flat', b: 14, x: 135.57, z: -812.26, nx: 0.6866, nz: -0.727, y: 2, gross: 68.7, m2: 55},
-  {id: 'oldtown', area: 'oldtown', label: 'Old-town room', b: 985, x: 753.56, z: -471.55, nx: 0.6518, nz: -0.7584, y: 90.34, gross: 46.5, m2: 37},
-  {id: 'corricella', area: 'corricella', label: 'Corricella flat', b: 1015, x: 891.86, z: -514.02, nx: -0.4743, nz: 0.8803, y: 83.16, gross: 114.5, m2: 92},
-  {id: 'hill', area: 'hill', label: 'House on the hill', b: 202, x: -296, z: -43.49, nx: 0, nz: -1, y: 68.71, gross: 91, m2: 73},
+  {id: 'harbour', area: 'harbour', label: 'Harbour-front flat', b: 52, x: 90.89, z: -803.26, nx: 0.9777, nz: 0.2101, y: 3.03, gross: 149.7, m2: 120},
+  {id: 'oldtown', area: 'oldtown', label: 'Old-town room', b: 682, x: 759.73, z: -487.41, nx: 0.8826, nz: 0.4702, y: 90.38, gross: 87.4, m2: 70},
+  {id: 'corricella', area: 'corricella', label: 'Corricella flat', b: 1016, x: 899.11, z: -510.16, nx: -0.4691, nz: 0.8831, y: 82.2, gross: 128.4, m2: 103},
+  {id: 'hill', area: 'hill', label: 'House on the hill', b: 242, x: -364, z: -52.5, nx: 0, nz: 1, y: 68.03, gross: 79.9, m2: 64},
 ];
 export const BAR = 's1432_-8030';

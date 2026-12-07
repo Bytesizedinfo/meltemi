@@ -156,14 +156,18 @@ export function sleepRefusal(o) {
 // or lane (isl.road excess under prop_door_road), in a building of the area's kinds with at least its floors and no shopfront, with no
 // shop opening within prop_shop_gap and no story point (a place, a story let) within prop_story_gap, not taken by an
 // area before it; the one nearest the area's anchor, or the highest above the sea. anchors(area) -> { x, z } | null.
-export function pickPlaces(buildings, isl, shops, story, anchors) {
+// doorOf(b) -> [x, z] | null is the door the facade really draws on the front wall (js/render/facades.js streetDoor):
+// with it a building whose front has no door is passed over and the point stands a metre out from that door, so the
+// prompt appears at a door and not at a plain wall.
+export function pickPlaces(buildings, isl, shops, story, anchors, doorOf = null) {
   const fb = buildings.filter((b) => b.open === undefined || (b.open & 1)), D = frontDoors(buildings), out = [], used = new Set();
   const sg = pv('prop_story_gap'), hg = pv('prop_shop_gap'), rg = pv('prop_door_road'), share = pv('prop_net_share');
   for (const A of AREAS) {
     const at = A.highest ? null : anchors(A); let best = null, bv = Infinity;
     for (let i = 0; i < fb.length; i++) {
-      const b = fb[i], x = D[2 * i], z = D[2 * i + 1];
+      const b = fb[i]; let x = D[2 * i], z = D[2 * i + 1];
       if (used.has(b.id) || b.shops || !A.kinds.includes(b.kind) || b.floors < A.minFloors) continue;
+      if (doorOf) { const d = doorOf(b); if (!d) continue; x = d[0] + Math.sin(b.yaw); z = d[1] + Math.cos(b.yaw); }
       const r = isl.road(x, z); if (!r || !(r.excess < rg)) continue;
       if (shops.some((s) => Math.hypot(s.x - x, s.z - z) < hg) || story.some((p) => Math.hypot(p[0] - x, p[1] - z) < sg)) continue;
       const v = A.highest ? -isl.height(x, z) : Math.hypot(x - at.x, z - at.z);

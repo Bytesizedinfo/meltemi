@@ -252,6 +252,15 @@ function building(M, b) {
   roof(M, Lb.roof, b, Lb.W, Lb.col);
 }
 
+// the street door the facade really has: the door on the building's front wall nearest the wall's middle, as [x, z] on
+// the wall, or null (two front walls in three have none: a door stands in a ground-floor bay about one time in three)
+export function streetDoor(b) {
+  const wl = layoutBuilding(b).walls[0]; let best = null, bd = Infinity;
+  for (const op of wl.open || []) if (op.kind === 'door') { const d = Math.abs(op.tc - wl.L / 2); if (d < bd) { bd = d; best = op; } }
+  if (!best) return null;
+  const t = best.tc / wl.L; return [wl.A[0] + (wl.B[0] - wl.A[0]) * t, wl.A[1] + (wl.B[1] - wl.A[1]) * t];
+}
+
 // every shop opening of the layout as a light source (as the facade builder lists them)
 export function shopLights(buildings) {
   const lights = [];
