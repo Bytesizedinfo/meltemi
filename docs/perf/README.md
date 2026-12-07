@@ -304,6 +304,25 @@ Quality is inside the gate (33 ms) on both. Without the frame cap its main threa
 
 The audio thread: 7.8 to 9.2 % of a core for a usual harbour moment, the same as 21b7d57 read in the same session (8.7 to 8.9 %).
 
+## Far buildings, junctions and roadside walls (2026-12-07)
+
+**What the far buildings cost.** The far box now draws the facade's own openings, one strip per storey: 79,996 triangles for the island where it had 29,660. As one mesh that no pass could cull, all of them went through the main pass, the shadow pass and (every other frame) the sea's mirror.
+
+| Coast view, box on minus box off (GPU p50, in one page) | 27273f6 | one mesh, per-storey strips | 23 blocks |
+|---|---|---|---|
+| scale 1 | 1.5 ms | 4.2 ms | not readable (the car drives on, the view drifts) |
+| scale 0.5 | 0.55 ms | 3.0 ms | inside the noise (14.6 with, 15.1 without) |
+
+- **The lesson: on the Iris Xe, GPU time follows the triangles drawn**, about 13 to 15 ns each at about a million a frame. A cost that stays the same at half resolution is geometry, not pixels. Taking the box out of the shadow pass alone gave back 1.2 ms; drawing a third of its triangles gave back all of it.
+- **The fix (67288cd):** the boxes are 23 meshes, one per 512 m block, on the same vertex buffers, each with its own bounding sphere. The shadow pass now draws 12 to 15 thousand box triangles a frame (lane and coast views). The main and mirror passes still see most of the town from the look views: at the lane view the boxes are 128 thousand triangles a frame over all passes (12 thousand of them shadow) against 68 thousand in 27273f6 (31 thousand shadow).
+- **At the harbour** (scale 0.75, `cap=30`, six rounds in one page): the boxes cost 1.75 ms of GPU time (20.66 with, 18.91 without) against 0.9 ms in 27273f6 (20.07, 19.18).
+- **Draw calls:** harbour 150 to 165, coast 180 to 210, lane 138 to 160 (budget 300).
+- **The lever that is left:** one quad per wall carrying every storey's openings (about seven vertex attributes in place of three), which would bring the box back to about 30 thousand triangles.
+
+**The cross-fade.** A first version compiled a second program for the box and for every facade material, used only while a fade ran: six more programs and 2.5 s more shader compiling at start (68 programs, ready in about 10.1 s against 7.6 s). The dither's `discard` is now always in the one program; a `discard` that never fires costs nothing measurable per frame here (0.2 ms inside the noise at the harbour). 62 programs, ready in 7.3 to 8.4 s. Read start-up changes from the console's "shaders ready in N ms" and `renderer.info.programs.length`: `tools/bootprof.py`'s step times vary by several seconds run to run.
+
+**Junctions and walls.** Junction lookups are below the profile's 0.05 ms reporting threshold. The roadside walls (1,212 m) read no cost at the coast: main thread 10.6 / 10.5 against 10.4 / 10.6 ms, GPU 15.1 / 15.9 against 15.3 / 16.1 in alternating profiles.
+
 ## Start-up (2026-12-06)
 
 Measured from navigation to the first drawn frames, headless Edge on the Iris Xe, a fresh browser profile each time, the laptop at about 10 % load. (The 34 to 41 s recorded with the loading screen was taken at 30 to 50 % load.)
